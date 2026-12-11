@@ -211,6 +211,14 @@ export const CHAT_WORDS = {
   keepIt: "Keep it",
 };
 
+/**
+ * Step 1.56, Lines' door 17: an app's own words for its chat. The title names the chat, at its head and to a screen
+ * reader. The prompt is the line an empty chat shows, the same on a phone. One left out, or blank, is the base's.
+ */
+export type ChatWords = { title?: string | undefined; prompt?: string | undefined };
+export const chatTitle = (agent: string, words?: ChatWords) => words?.title?.trim() || CHAT_WORDS.title(agent);
+export const chatPrompt = (agent: string, words?: ChatWords, phone = false) => words?.prompt?.trim() || (phone ? CHAT_WORDS.emptyPhone(agent) : CHAT_WORDS.empty(agent));
+
 /** Row A1: the toggle beside the ask box. Pressed, the chat is open. */
 export function ChatToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return (
@@ -254,6 +262,8 @@ export function ChatDropped() {
 export type ChatPanelProps = {
   state: ChatState;
   agent: string;
+  /** Step 1.56, Lines' door 17: the app's own title and prompt. None: the base's. */
+  words?: ChatWords | undefined;
   onEvent: (e: ChatEvent) => void;
   /** A draft that waits for a yes, drawn as the work's own card. */
   proposal?: (p: Proposal) => ReactNode;
@@ -282,18 +292,19 @@ export function chatSizesOffered(size: ChatSize, phone = false): ChatSize[] {
 }
 
 /** The chat itself: who it is with, its sizes, and its lines, which scroll. Row S12. Esc steps down, row A1. */
-export function ChatPanel({ state, agent, onEvent, proposal, phone, onSave, onNew, over, capped }: ChatPanelProps) {
+export function ChatPanel({ state, agent, words, onEvent, proposal, phone, onSave, onNew, over, capped }: ChatPanelProps) {
   const esc = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;
     e.preventDefault();
     onEvent({ type: "down" });
   };
   const sizes = chatSizesOffered(state.size, phone);
+  const title = chatTitle(agent, words);
   return (
-    <section aria-label={CHAT_WORDS.title(agent)} data-chat="" data-chat-size={state.size} onKeyDown={esc} className={cx("grid gap-2", capped ? "" : "min-h-0 grid-rows-[auto_minmax(0,1fr)]")}>
+    <section aria-label={title} data-chat="" data-chat-size={state.size} onKeyDown={esc} className={cx("grid gap-2", capped ? "" : "min-h-0 grid-rows-[auto_minmax(0,1fr)]")}>
       <div className="flex min-w-0 flex-wrap items-center gap-1">
         <h2 className="m-0 mr-auto grid text-sm font-label">
-          {CHAT_WORDS.title(agent)}
+          {title}
           {state.kept ? (
             <span data-chat-kept-as="" className="text-xs font-normal text-text-2 wrap-anywhere">
               {CHAT_WORDS.keptAs(state.kept.name)}
@@ -324,7 +335,7 @@ export function ChatPanel({ state, agent, onEvent, proposal, phone, onSave, onNe
           {over}
         </div>
       ) : (
-      <ol data-chat-lines="" data-scrolls="" tabIndex={0} aria-label={CHAT_WORDS.title(agent)} className={cx("m-0 grid list-none content-start gap-2 overflow-y-auto overscroll-contain p-0 text-sm", capped ? "max-h-[var(--wx-pane-cap)]" : "min-h-0")}>
+      <ol data-chat-lines="" data-scrolls="" tabIndex={0} aria-label={title} className={cx("m-0 grid list-none content-start gap-2 overflow-y-auto overscroll-contain p-0 text-sm", capped ? "max-h-[var(--wx-pane-cap)]" : "min-h-0")}>
         {state.lines.length ? (
           state.lines.map((l) => (
             <li key={l.id} data-chat-line={l.who} className={cx("grid gap-1 rounded-sm px-3 py-2 wrap-anywhere", l.who === "you" ? "bg-bg-2" : "")}>
@@ -334,7 +345,7 @@ export function ChatPanel({ state, agent, onEvent, proposal, phone, onSave, onNe
             </li>
           ))
         ) : (
-          <li className="text-text-2">{phone ? CHAT_WORDS.emptyPhone(agent) : CHAT_WORDS.empty(agent)}</li>
+          <li className="text-text-2">{chatPrompt(agent, words, phone)}</li>
         )}
       </ol>
       )}

@@ -33,6 +33,7 @@ import {
   chatUnsaved,
   chatWaits,
   ChatWaits,
+  type ChatWords,
   freshChat,
   type KeptChat,
   KeptChats,
@@ -150,6 +151,12 @@ export type AppMountProps = {
   plug?: AgentPort | undefined;
   /** The agent's name, as talk and the dock's chat say it. */
   agent: string;
+  /**
+   * Step 1.56, Lines' door 17: the dock's chat. The app's own words for it, its title and the prompt an empty one shows,
+   * each the base's if left out. Or false, and the app has no chat: no button, no key, and a tag only asks. None: the
+   * base's chat, in its own words. Read once, as the mount mounts.
+   */
+  chat?: ChatWords | false | undefined;
   places: readonly MountPlace[];
   /** The app's own parts, by name. For now what a Canvas draws. */
   surfaces?: Readonly<Record<string, MountSurface>> | undefined;
@@ -201,6 +208,9 @@ export type AppMountProps = {
 const NO_PLUG = "No agent is plugged in. An ask that names an action still works.";
 const NO_PLUG_UNREAD = "No agent is plugged in, so only an ask that names an action works. Try close, archive, or send a reminder about, then an item.";
 const readNothing: Reader = () => null;
+
+/** Step 1.56: the kept chats an app with no chat shows. */
+const NO_CHATS: KeptChat[] = [];
 
 /** Step 1.52: what an empty Collection says when its app gives no words of its own. */
 const EMPTY_LIST = "Nothing here yet.";
@@ -484,7 +494,7 @@ function BenchFrame({ draw, regions, figures, onOpen }: { draw: (parts: MountPar
 }
 
 /**
- * The app's mount. It reads app, me, seam, plug, agent, and store once, as it mounts: another person, or another
+ * The app's mount. It reads app, me, seam, plug, agent, chat, and store once, as it mounts: another person, or another
  * engine, is a new mount, with a new key, as the lab gives each person a fresh view.
  */
 export function AppMount(props: AppMountProps) {
@@ -496,7 +506,7 @@ export function AppMount(props: AppMountProps) {
   );
 }
 
-function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, places: given, surfaces, drafts: draftSurfaces, defaults, looks = baseLooks, store, settings: kept, apart, plant, bench }: AppMountProps) {
+function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: chatGiven, places: given, surfaces, drafts: draftSurfaces, defaults, looks = baseLooks, store, settings: kept, apart, plant, bench }: AppMountProps) {
   // The bench's parts, each read from the props as it is.
   const bar = bench?.bar;
   const benchSettings = bench?.settings;
@@ -506,6 +516,9 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, places
   const [app] = useState(() => appGiven);
   const [person] = useState<Person>(() => me);
   const [agent] = useState(() => ({ kind: "agent" as const, name: agentName, actingFor: me.name }));
+  // Step 1.56, Lines' door 17: an app with no chat, or with its own words for it.
+  const [noChat] = useState(() => chatGiven === false);
+  const [chatWords] = useState(() => (chatGiven ? chatGiven : undefined));
   const user = person.id;
   // Step 1.45, row L1: what it keeps names the app, wx.<app>.<what>.<person>. A value under an old key moves by itself.
   const [local] = useState<AppStore>(() => appStore(store ?? window.localStorage, app.id));
@@ -605,7 +618,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, places
   const [chatMark] = useState(() => chatReloadMark(tab));
   const [chat, setChat] = useState<ChatState>(() => freshChat(chatKept.read(user)));
   // Row S8: a reload drops an unsaved chat, and the dock says so.
-  const [dropped, setDropped] = useState(() => chatMark.take(user));
+  const [dropped, setDropped] = useState(() => chatMark.take(user) && !noChat);
   useEffect(() => {
     chatKept.write(user, chat);
     chatMark.set(user, chat.lines.length > 0);
@@ -694,7 +707,9 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, places
     const tagged = tag.test(raw);
     const text = tagged ? raw.replace(tag, "") : raw;
     setDropped(false);
-    if (tagged || chat.open) {
+    // Step 1.56, Lines' door 17: with no chat, a tag opens nothing, and its words fire as any ask does.
+    if (noChat && !text.trim()) return;
+    if (!noChat && (tagged || chat.open)) {
       if (tagged && !chat.open) chatDo({ type: "open" });
       setAskText("");
       setRefused(null);
@@ -1433,6 +1448,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, places
       <ChatPanel
         state={chat}
         agent={agent.name}
+        words={chatWords}
         onEvent={chatDo}
         phone={phone}
         onSave={openSave}
@@ -1536,6 +1552,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, places
     stage: chatAt === "split" ? <ChatSplit chat={chatPanel} side={placeOnStage} /> : chatAt === "full" ? <ChatFull chat={chatPanel} place={chatPlace} onBack={() => chatDo({ type: "swap" })} /> : placeOnStage,
     chatAt,
     phoneChat: chatScreen ? chatPanel : null,
+    noChat,
     steps: { canBack: places.canBack, canForward: places.canForward, onBack: places.back, onForward: places.forward },
     floats: (
       <>
@@ -1582,7 +1599,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, places
             onAsk={(t) => void sendAsk(t)}
             refused={refused}
             // Step 1.35, row A1: the toggle for the chat, and Esc steps it down while it is open.
-            chat={{ open: chat.open, onToggle: () => chatDo(chat.open ? { type: "close" } : { type: "open" }) }}
+            chat={noChat ? undefined : { open: chat.open, onToggle: () => chatDo(chat.open ? { type: "close" } : { type: "open" }) }}
             onEscape={chat.open ? () => chatDo({ type: "down" }) : undefined}
             aside={dockAside}
             // Step 1.35: on a phone the box's own words carry the line, in the same order.
@@ -1683,8 +1700,9 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, places
         kept={
           <Stopped region="pane" back={paneBack} plant={plant ? plant("pane") : null}>
             <div className="grid gap-4">
-              <KeptChats chats={keptChats} when={(at) => keptWhen.format(new Date(at))} onOpen={(c) => openKept(c)} onRecord={(c) => openKept(c, true)} onRemove={removeKept} />
-              {notes.length || !keptChats.length ? <KeptList notes={[...notes].sort((a, b) => b.at.localeCompare(a.at))} gone={(n) => !!gone[n.id]} onOpen={(n, from) => floats.open(noteRef(n), from)} /> : null}
+              {/* Step 1.56: an app with no chat shows none, and keeps them for when it has one. */}
+              <KeptChats chats={noChat ? NO_CHATS : keptChats} when={(at) => keptWhen.format(new Date(at))} onOpen={(c) => openKept(c)} onRecord={(c) => openKept(c, true)} onRemove={removeKept} />
+              {notes.length || noChat || !keptChats.length ? <KeptList notes={[...notes].sort((a, b) => b.at.localeCompare(a.at))} gone={(n) => !!gone[n.id]} onOpen={(n, from) => floats.open(noteRef(n), from)} /> : null}
             </div>
           </Stopped>
         }

@@ -120,6 +120,8 @@ export type ShellProps = {
    * the dock draws. One layer at a time. A desktop ignores it.
    */
   phoneChat?: ReactNode;
+  /** Step 1.56, Lines' door 17: the app leaves the dock's chat out, so the keys page does not list its key. */
+  noChat?: boolean;
 };
 
 /** Row S26, Nate's pick on Dec 5: "A phone's width, 412, while it holds a place." The side column's floor then. */
@@ -171,7 +173,7 @@ export function ShellPage({ children }: { children: ReactNode }) {
   );
 }
 
-export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null }: ShellProps) {
+export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false }: ShellProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const frame = useFrame(frameRef);
   // A phone's frame, Nate's Dec 7 handoff: a top row, the strip, the page, and a bottom row. The rail opens from the
@@ -609,7 +611,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
           {sideShown ? edge("pane") : null}
         </>
       ) : null}
-      <KeysPage />
+      <KeysPage noChat={noChat} />
     </div>
     </FilterDoor>
     </StripWays>

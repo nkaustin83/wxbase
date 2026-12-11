@@ -14,6 +14,8 @@ export type KeyRow = {
   codes: readonly string[];
   /** The files in the shell that handle it. None when the browser does it, like Enter in a form. */
   in: readonly string[];
+  /** Step 1.56, Lines' door 17: a key of the dock's chat alone. An app that leaves the chat out does not list it. */
+  chat?: true;
 };
 export type KeyGroup = { where: string; rows: readonly KeyRow[] };
 
@@ -28,7 +30,7 @@ export const KEYS: readonly KeyGroup[] = [
       { press: [["Esc"]], does: "Close what is on top: the menu, a preview, Find anything, this page, a phone's rail, the filter icon's menu, a phone's ask sheet, or the top float.", codes: ["Escape"], in: ["dock.tsx", "find.tsx", "floats.tsx", "keys.tsx", "mention.tsx", "menu.tsx", "shell.tsx"] },
       // Step 1.35, row A1: "Esc steps down." Its words live with the dock's chat parts, row S7e.
       // oxlint-disable-next-line wx/no-chat -- a file's name, which the keys check reads, and the page never shows.
-      { press: [["Esc"]], does: CHAT_WORDS.esc, codes: ["Escape"], in: ["chat.tsx"] },
+      { press: [["Esc"]], does: CHAT_WORDS.esc, codes: ["Escape"], in: ["chat.tsx"], chat: true },
       { press: [["Menu"], ["Shift", "F10"]], does: "Open the menu right click opens, for what has focus. The browser sends these keys as a right click. In a box you type in, its own menu.", codes: [], in: [] },
     ],
   },
@@ -148,7 +150,7 @@ function Press({ keys }: { keys: readonly string[] }) {
  * leaving every float under it as it was. It is the browser's own dialog, so it holds focus while open and gives it
  * back to where it was when it shuts.
  */
-export function KeysPage() {
+export function KeysPage({ noChat = false }: { noChat?: boolean | undefined }) {
   const open = useSyncExternalStore(watch, () => page.open, () => false);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -210,7 +212,7 @@ export function KeysPage() {
           <section key={g.where} data-key-group={g.where} className="col-span-full grid grid-cols-subgrid gap-y-1">
             <h3 className="col-span-full m-0 text-xs font-label text-text-2">{g.where}</h3>
             <dl className="col-span-full m-0 grid grid-cols-subgrid items-baseline gap-y-1">
-              {g.rows.map((r) => (
+              {g.rows.filter((r) => !(noChat && r.chat)).map((r) => (
                 <div key={r.does} data-key-row="" className="contents">
                   <dt className="flex flex-wrap items-center gap-1">
                     {r.press.map((p, i) => (

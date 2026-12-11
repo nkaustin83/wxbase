@@ -5,7 +5,7 @@
 export { Brief, briefCount, type BriefMarks, type BriefProps, countWords, lineMark, namedCount, noMarks } from "./brief";
 export { needsWords } from "./needs";
 export { AskBox, type AskBoxProps, chipsOf, Tray, type TrayProps, withoutChip } from "./dock";
-export { CHAT_WORDS, ChatDropped, type ChatEvent, ChatFull, type ChatLine, ChatPanel, type ChatPanelProps, chatRecords, chatReloadMark, ChatSaveAsChat, ChatSaveAsRecord, ChatSaveChoose, ChatSaveFirst, type ChatSize, chatSizes, chatSizesOffered, chatSizeStore, ChatSplit, type ChatState, chatStep, ChatToggle, chatUnsaved, chatWaits, ChatWaits, firstAsk, freshChat, type KeptChat, KeptChats, keptChatStore } from "./chat";
+export { CHAT_WORDS, ChatDropped, chatPrompt, chatTitle, type ChatWords, type ChatEvent, ChatFull, type ChatLine, ChatPanel, type ChatPanelProps, chatRecords, chatReloadMark, ChatSaveAsChat, ChatSaveAsRecord, ChatSaveChoose, ChatSaveFirst, type ChatSize, chatSizes, chatSizesOffered, chatSizeStore, ChatSplit, type ChatState, chatStep, ChatToggle, chatUnsaved, chatWaits, ChatWaits, firstAsk, freshChat, type KeptChat, KeptChats, keptChatStore } from "./chat";
 export { askSheet, toAsk, useAskSheet } from "./ask-sheet";
 export { browserRecognizer, type Recognizer, type Speech, SpeechProvider, standInRecognizer, useSpeech } from "./speech";
 export { EntityBody, type FloatItem, FloatLayer, type Floats, floatsInRail, type FloatUse, KEEP_OPEN, LASTS, unsentInRail, useFloats, usePhone } from "./floats";

@@ -86,6 +86,11 @@
       "version": "0.6.5",
       "date": "2026-12-09",
       "packages": "sha256:387a2b631b3ae9538471455ee2631528c3c48109832f65eed5b8a80401ad6d24"
+    },
+    {
+      "version": "0.6.6",
+      "date": "2026-12-11",
+      "packages": "sha256:36355334db57e88818be432668b400de0d13589fbba8d6308eb745aac5f664be"
     }
   ]
 }
