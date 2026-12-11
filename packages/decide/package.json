@@ -1,0 +1,21 @@
+{
+  "name": "@wxbase/decide",
+  "version": "0.6.5",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  },
+  "dependencies": {
+    "@wxbase/contracts": "workspace:*",
+    "zod": "catalog:"
+  }
+}

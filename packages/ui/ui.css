@@ -1,0 +1,131 @@
+/* @wxbase/ui: what the parts need that a utility class cannot say. Every value is a --wx token. Row L3.
+   Import it after tailwindcss and @wxbase/tokens/tailwind.css. It sits outside any layer, so it wins over utilities. */
+
+/* The focus ring. Row L3, amended Dec 4: two-tone, an ink ring with a paper gap, in the look's text color.
+   .wx-show-focus draws the same ring for the lab's focus cases, so it shows on a phone, which has no keyboard focus. */
+:focus-visible,
+.wx-show-focus {
+  outline: var(--wx-focus-width) solid var(--wx-focus-ink);
+  outline-offset: var(--wx-focus-gap);
+  box-shadow: 0 0 0 var(--wx-focus-gap) var(--wx-focus-paper);
+}
+
+/* A menu holds focus while it is open, and its highlighted item shows where, so the menu's own box wears no ring. */
+[data-wx-menu]:focus-visible {
+  outline: none;
+  box-shadow: var(--wx-shadow);
+}
+
+/* The blue, in its uses. Row L7. The proof note comes with the decision lane. */
+.wx-count {
+  color: var(--wx-attn-dot);
+}
+.wx-start-here {
+  color: var(--wx-yours);
+}
+.wx-outline {
+  border-color: var(--wx-yours);
+}
+.wx-proposal {
+  border-color: var(--wx-yours);
+}
+
+/* The count never moves. Row L6: no animation and no transition, whatever is around it. */
+.wx-count {
+  animation: none;
+  transition: none;
+}
+
+/* A press answers with a small give. Row L6: it answers an action, it is short, and it eases out. */
+.wx-btn {
+  transition: scale var(--wx-press) var(--wx-ease-out);
+}
+.wx-btn:active:not(:disabled) {
+  scale: 0.97;
+}
+
+/* The fold opens and closes in a short ease out. Base UI sets the panel's height while it moves. */
+.wx-fold-panel {
+  height: var(--collapsible-panel-height);
+  overflow: hidden;
+  transition: height var(--wx-open) var(--wx-ease-out);
+}
+.wx-fold-panel[data-starting-style],
+.wx-fold-panel[data-ending-style] {
+  height: 0;
+}
+
+/* What opens a record: a mention, a crumb, a record's name, an evidence link, and the glance sentence's numbers.
+   Row S21, Nate's pick on Dec 5: "Dotted." A dotted line under the words, solid when pointed at. Never the blue, row L7.
+   A record's name inside a row turns solid with its row. */
+.wx-opens {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--wx-border-2);
+  text-decoration-thickness: calc(var(--wx-line) * 1.5);
+  text-underline-offset: calc(var(--wx-line) * 3);
+}
+.wx-opens:focus-visible {
+  text-decoration-style: solid;
+  text-decoration-color: currentColor;
+}
+/* Only where a pointer can rest. A phone keeps a tapped thing hovered, and its line would stay solid. */
+@media (hover: hover) {
+  .wx-opens:hover,
+  button:hover > .wx-opens {
+    text-decoration-style: solid;
+    text-decoration-color: currentColor;
+  }
+}
+
+/* The fold's own mark, row S21: "The fold gets a mark that says it opens in place." No line, and a small triangle
+   that turns down when it opens. */
+.wx-fold-mark::before {
+  content: "▸";
+  display: inline-block;
+  margin-inline-end: var(--wx-space-1);
+  transition: transform var(--wx-open) var(--wx-ease-out);
+}
+.wx-fold-mark[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
+/* A float that a person just opened grows from what opened it, never from nothing.
+   One already on screen when the page loads does not: something seen all day does not animate in. */
+.wx-float[data-grows] {
+  transform-origin: var(--wx-float-from, top left);
+  animation: wx-grow var(--wx-open) var(--wx-ease-out);
+}
+@keyframes wx-grow {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+/* On a touch screen a field's text is large enough that the phone does not zoom into it. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: var(--wx-field-text);
+  }
+}
+
+/* Row L6: the reduced motion setting turns every one of these off. */
+@media (prefers-reduced-motion: reduce) {
+  .wx-btn,
+  .wx-fold-panel,
+  .wx-fold-mark::before,
+  .wx-float[data-grows] {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* An icon, from Icon. Its size is a token, and it takes the ink of the words around it. */
+.wx-icon {
+  width: var(--wx-icon);
+  height: var(--wx-icon);
+  flex: none;
+}

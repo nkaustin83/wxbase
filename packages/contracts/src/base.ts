@@ -1,0 +1,155 @@
+// The small pieces every contract is built from.
+import { z } from "zod";
+
+/** A non-empty id. */
+export const Id = z.string().min(1, "needs an id");
+
+/** A word an app owns, like "gap" or "proposal". Lowercase words joined by dashes. */
+export const Slug = z.string().regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, "must be lowercase words joined by dashes");
+
+/** Words a person reads. Never empty. */
+export const Words = z.string().trim().min(1, "cannot be empty");
+
+/** A moment, as an ISO date and time with its offset. */
+export const When = z.iso.datetime({ offset: true });
+
+/**
+ * Who did something. One list for the trail, the evidence, and the caller. Rows S7b and A5, as amended Dec 4.
+ * A model scores and never writes, so a model is never a caller. Row J10.
+ */
+export const ActorKind = z.enum(["person", "agent", "model", "rule", "system"]);
+export type ActorKind = z.infer<typeof ActorKind>;
+
+/**
+ * A person. Row S7b, Nate's answer on Dec 5: "Yes. A person has an id, and actors are compared by it." So two people
+ * with one name are never one.
+ */
+export const Person = z.object({ kind: z.literal("person"), id: Id, name: Words, role: Words.optional() });
+export type Person = z.infer<typeof Person>;
+
+export const Actor = z.discriminatedUnion("kind", [
+  Person,
+  /** The agent names who it acted for. */
+  z.object({ kind: z.literal("agent"), name: Words, actingFor: Words }),
+  /** A model names itself and its version. */
+  z.object({ kind: z.literal("model"), name: Words, version: Words }),
+  /** A rule names its owner. */
+  z.object({ kind: z.literal("rule"), name: Words, owner: Words }),
+  z.object({ kind: z.literal("system"), name: Words }),
+]);
+export type Actor = z.infer<typeof Actor>;
+
+/** Whether two actors are the same one. A person by their id, row S7b. The others by their name. */
+export const sameActor = (a: Actor, b: Actor): boolean => (a.kind === "person" && b.kind === "person" ? a.id === b.id : a.kind === b.kind && a.name === b.name);
+
+/** Where a thing lives: an app, a type, and an id. This is what a request names. Row A2. */
+export const Pointer = z.strictObject({ app: Slug, type: Slug, id: Id });
+export type Pointer = z.infer<typeof Pointer>;
+
+/**
+ * A pointer with the words a person sees, so it can show as a chip or a link. Rows A15 and S5.
+ * A request names a bare Pointer instead, so the words cannot make two callers' requests differ.
+ */
+export const Ref = z.strictObject({ ...Pointer.shape, label: Words });
+export type Ref = z.infer<typeof Ref>;
+
+/** A record named in a sentence: the words as the sentence says them, and the record they name. Row S21. */
+export const Mention = z.strictObject({ words: Words, to: Ref });
+export type Mention = z.infer<typeof Mention>;
+
+/** Where each mention's words start in the text, each found after the one before. -1 for one that is not there. */
+const startsOf = (text: string, mentions: readonly Mention[]): number[] => {
+  let from = 0;
+  return mentions.map((m) => {
+    const at = text.indexOf(m.words, from);
+    if (at >= 0) from = at + m.words.length;
+    return at;
+  });
+};
+
+/**
+ * Words a person reads, which may name records. Row S21, Dec 4: "A sentence that names a record carries the link: a
+ * mention." Plain words name none. With mentions, each one names a record, and its words are in the text, after the
+ * one before, so a sentence draws the same way every time.
+ */
+export const Sentence = z.union(
+  [
+    Words,
+    z.strictObject({ text: Words, mentions: z.array(Mention).min(1, "a sentence with mentions names at least one") }).superRefine((s, ctx) => {
+      startsOf(s.text, s.mentions).forEach((at, i) => {
+        if (at < 0) ctx.addIssue({ code: "custom", path: ["mentions", i, "words"], message: `"${s.mentions[i]?.words}" is not in the sentence, after the mention before it` });
+      });
+    }),
+  ],
+  { error: "a sentence is words, or words with mentions that each name a record" },
+);
+export type Sentence = z.infer<typeof Sentence>;
+
+/** The words alone, for where a mention cannot go, like a button's own words or a label read aloud. */
+export const textOf = (s: Sentence): string => (typeof s === "string" ? s : s.text);
+
+/** One piece of a sentence: plain words, or the words of a mention and the record they name. */
+export type Piece = { text: string; to?: Ref };
+
+/** A sentence in order, in pieces, for drawing. A mention whose words are not there is drawn as plain words. */
+export function piecesOf(s: Sentence): Piece[] {
+  if (typeof s === "string") return [{ text: s }];
+  const out: Piece[] = [];
+  let from = 0;
+  startsOf(s.text, s.mentions).forEach((at, i) => {
+    const m = s.mentions[i];
+    if (!m || at < 0) return;
+    if (at > from) out.push({ text: s.text.slice(from, at) });
+    out.push({ text: m.words, to: m.to });
+    from = at + m.words.length;
+  });
+  if (from < s.text.length) out.push({ text: s.text.slice(from) });
+  return out;
+}
+
+/**
+ * A sentence that names records by their own words: each record's label, where the text says it. The engine writes
+ * a sentence this way, so a record's name and its mention cannot differ. A label the text does not say is a mistake in
+ * the engine, so it throws, and the engine's tests find it.
+ */
+export function said(text: string, ...records: readonly Ref[]): Sentence {
+  if (!records.length) return text;
+  const mentions = records.map((to) => ({ words: to.label, to }));
+  const missing = startsOf(text, mentions).findIndex((at) => at < 0);
+  if (missing >= 0) throw new Error(`"${records[missing]?.label}" is not in "${text}", after the record before it`);
+  return { text, mentions };
+}
+
+/** Words before and after a sentence. Its mentions stay, since each is found by its words. Like "Done by you. " first. */
+export const around = (before: string, s: Sentence, after = ""): Sentence =>
+  typeof s === "string" ? `${before}${s}${after}` : { text: `${before}${s.text}${after}`, mentions: s.mentions };
+
+/**
+ * One labeled value, and what it opens. Row S5, as amended Dec 4: every row opens a float.
+ * What it opens is required, so a number never ships without it.
+ */
+export const Row = z.object({ label: Words, value: z.string(), opens: Ref });
+export type Row = z.infer<typeof Row>;
+
+/**
+ * Where a piece of evidence leads. Row A5, as amended Dec 4.
+ * One of our own records is a pointer, and opens as a float. An outside address is the fallback, web pages only.
+ */
+export const Link = z.union([
+  z.strictObject({ record: Ref }),
+  z.strictObject({ address: z.url({ protocol: /^https?$/, error: "an outside address is a web page, http or https" }) }),
+]);
+export type Link = z.infer<typeof Link>;
+
+/**
+ * Where a fact came from, and how fresh it is. Row A5.
+ * The engine decides, per source, when old is too old, and says so in `stale`.
+ */
+export const Evidence = z.object({
+  source: Words,
+  asOf: When,
+  by: ActorKind,
+  stale: z.boolean(),
+  link: Link.optional(),
+});
+export type Evidence = z.infer<typeof Evidence>;

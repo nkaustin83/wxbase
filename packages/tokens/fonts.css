@@ -1,0 +1,17 @@
+/* The looks' fonts, served from this package. Each family's license sits beside it in fonts/, under the SIL Open Font License.
+   IBM Plex Sans is from IBM's own repo. Geist, Spectral, and IBM Plex Mono are the files Sesh-M ships.
+   Geist Mono is from Vercel's geist package on npm, 1.9.2, served for an app's own look.
+   Made by tools/fonts/fit.mjs from fonts.json and the font files. Do not edit it by hand: pnpm check fails a hand edit.
+   Row L2: each font a look changes takes vanilla's width, so a look moves the frame nowhere. Its size-adjust is measured
+   from the files, on one sample of plain English. */
+@font-face { font-family: 'IBM Plex Sans'; src: url('./fonts/ibm-plex-sans-400.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'IBM Plex Sans'; src: url('./fonts/ibm-plex-sans-500.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: 'IBM Plex Sans'; src: url('./fonts/ibm-plex-sans-600.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: 'IBM Plex Mono'; src: url('./fonts/ibm-plex-mono-400.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'IBM Plex Mono'; src: url('./fonts/ibm-plex-mono-500.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: 'IBM Plex Mono'; src: url('./fonts/ibm-plex-mono-600.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Spectral'; src: url('./fonts/spectral-400.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; size-adjust: 100.8%; }
+@font-face { font-family: 'Spectral'; src: url('./fonts/spectral-500.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: swap; size-adjust: 102%; }
+@font-face { font-family: 'Spectral'; src: url('./fonts/spectral-600.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; size-adjust: 101.9%; }
+@font-face { font-family: 'Geist'; src: url('./fonts/geist-variable.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; size-adjust: 97%; }
+@font-face { font-family: 'Geist Mono'; src: url('./fonts/geist-mono-variable.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; size-adjust: 100%; }

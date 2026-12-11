@@ -1,0 +1,13 @@
+{
+  "owner": "Nate",
+  "model": "typesafe-ai/jev-1.14.0",
+  "rules": {
+    "minCases": { "state": "unset" },
+    "undoLimit": { "state": "unset" },
+    "window": { "state": "unset" },
+    "floorLimit": { "state": "unset" }
+  },
+  "jobs": {
+    "copy": { "call": null, "file": null, "evidence": null, "signed": null }
+  }
+}

@@ -1,0 +1,302 @@
+import { around, type EffectState, type Evidence, type HistoryEntry, type Output, type ProgressEvent, type Proposal, type Ref, type Result, type Run, type Sentence, type Snapshot, textOf, type WorkState } from "@wxbase/contracts";
+import { Button, cx, FloatFrame, Notice, Tag } from "@wxbase/ui";
+import type { ReactNode } from "react";
+import { Said } from "./mention";
+import { opensRef } from "./opens";
+
+// The work pane. Step 1.9. Row W2: three lists, Progress, Outputs, and Used. Then the proposal, the effect, and the trail.
+// Row A3: a proposal shows what changes, what it causes, and how to take it back. Row A4: where the work is, and what
+// really happened, side by side and never in one word. Row W1: an output's start and finish, blown up in place.
+
+export const stageWords: Record<Run["stage"], string> = {
+  queued: "Queued",
+  working: "Working",
+  "needs-you": "Needs you",
+  stuck: "Stuck",
+  done: "Done",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+const effectWords: Record<EffectState, string> = {
+  none: "Nothing has happened yet.",
+  pending: "It has left. Nobody has confirmed it arrived.",
+  happened: "It happened.",
+  partly: "Part of it happened.",
+  failed: "It did not happen.",
+  undone: "It was taken back.",
+};
+const workWords: Record<WorkState, string> = { draft: "A draft", ready: "Ready", finished: "Finished" };
+
+/**
+ * One event, said as a sentence or two: its stage, unless its words already start with it, then how far along.
+ * Row S21: a record it names stays a mention.
+ */
+export function eventLine(e: ProgressEvent): Sentence {
+  const stage = stageWords[e.stage];
+  const text = textOf(e.says);
+  const end = /[.!?]$/.test(text) ? "" : ".";
+  const head = text.startsWith(stage) ? "" : `${stage}. `;
+  const far = e.partial ? ` ${e.partial.done} of ${e.partial.total ?? "all"} done${e.partial.failed ? `, ${e.partial.failed} failed` : ""}.` : "";
+  return around(head, e.says, `${end}${far}`);
+}
+const when = (iso: string) => new Date(iso).toLocaleString("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** How a piece of work looked at one moment. */
+export function SnapshotView({ snapshot, large }: { snapshot: Snapshot; large: boolean }) {
+  const size = large ? "text-sm" : "text-xs";
+  if (snapshot.kind === "empty") return <p className={cx("m-0 text-text-2", size)}>{snapshot.says}</p>;
+  if (snapshot.kind === "text") return <p className={cx("m-0 whitespace-pre-wrap wrap-anywhere", size, !large && "line-clamp-3")}>{snapshot.text}</p>;
+  if (snapshot.kind === "image") return <img src={snapshot.src} alt={snapshot.alt} className="block max-w-full" />;
+  return <p className={cx("m-0", size)}>{snapshot.name}</p>;
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="grid gap-2">
+      <h3 className="m-0 text-sm font-label text-text-2">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** A proposal, waiting for a person's yes. Its frame is the blue, one of the blue's uses, row L7. */
+export function ProposalCard({ proposal, busy, onDecide, onOpen }: { proposal: Proposal; busy: boolean; onDecide: (yes: boolean) => void; onOpen: (r: Ref, from?: DOMRect) => void }) {
+  const r = proposal.review;
+  const block = proposal.causes.some((c) => c.level === "block");
+  const takeBack = proposal.action.takeBack;
+  const drafted = r.draftedBy.kind === "agent" ? `${r.draftedBy.name}, for ${r.draftedBy.actingFor}` : r.draftedBy.name;
+  return (
+    <section aria-label="A proposal" data-proposal={r.state} className="wx-proposal grid gap-2 rounded-lg border bg-surface px-3 py-2 text-sm">
+      <h3 className="m-0 font-label wrap-anywhere">
+        <Said s={proposal.says} />
+      </h3>
+      <p className="m-0 text-xs text-text-2" data-review="">
+        Drafted by {drafted}. {r.state === "waiting" ? "It waits for a yes." : r.state === "approved" ? `${r.decidedBy.name} said yes.` : `${r.decidedBy.name} said no.`}
+      </p>
+      <div className="grid gap-1" data-changes="">
+        <b className="font-label">What changes</b>
+        <ul className="m-0 grid list-none gap-px p-0">
+          {proposal.changes.map((c) => (
+            <li key={`${c.record.id}${c.field}`}>
+              {/* Row S5: a change names a number, so it opens the record it changes. */}
+              <button type="button" data-row="" ref={opensRef(c.record)} onClick={(e) => onOpen(c.record, e.currentTarget.getBoundingClientRect())} className="wx-btn text-left wrap-anywhere hover:text-text">
+                <span className="wx-opens">{c.record.label}</span>: {c.field}, from {c.from} to {c.to}.
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {proposal.causes.length ? (
+        <div className="grid gap-1" data-causes="">
+          <b className="font-label">What it causes</b>
+          {proposal.causes.map((c) =>
+            c.level === "block" ? (
+              <Notice key={textOf(c.says)} kind="block" clears={c.clears}>
+                <Said s={c.says} />
+              </Notice>
+            ) : c.level === "warn" ? (
+              <Notice key={textOf(c.says)} kind="warning">
+                <Said s={c.says} />
+              </Notice>
+            ) : (
+              <p key={textOf(c.says)} className="m-0">
+                <Said s={c.says} />
+              </p>
+            ),
+          )}
+        </div>
+      ) : null}
+      <p className="m-0" data-undo="">
+        <b className="font-label">Undo. </b>
+        {takeBack.way === "undo" ? takeBack.how : takeBack.way === "compensate" ? `It cannot be undone. ${takeBack.how}` : "It cannot be taken back."}
+      </p>
+      {r.state === "waiting" ? (
+        <div className="flex flex-wrap gap-2">
+          <Button tone="primary" verb disabled={busy || block} onClick={() => onDecide(true)}>
+            Do it
+          </Button>
+          <Button tone="quiet" disabled={busy} onClick={() => onDecide(false)}>
+            Not this
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export type WorkPaneProps = {
+  proposal: Proposal | null;
+  busy: boolean;
+  onDecide: (yes: boolean) => void;
+  run: Run | null;
+  events: readonly ProgressEvent[];
+  result: Result | null;
+  outputs: readonly Output[];
+  trail: readonly HistoryEntry[];
+  /** Whether a trail line can still be taken back. */
+  canUndo: (line: HistoryEntry) => boolean;
+  onResume: () => void;
+  onUndo: (line: HistoryEntry) => void;
+  onOpenOutput: (o: Output) => void;
+  onOpen: (r: Ref, from?: DOMRect) => void;
+};
+
+/** Where the work is, said apart from what really happened. Row A4. */
+function workOf(proposal: Proposal | null, run: Run | null): WorkState {
+  if (!run) return proposal?.review.state === "waiting" ? "draft" : "ready";
+  return run.stage === "done" || run.stage === "failed" || run.stage === "cancelled" ? "finished" : "ready";
+}
+
+export function WorkPane(p: WorkPaneProps) {
+  const used: Evidence[] = p.result?.evidence ?? [];
+  const work = workOf(p.proposal, p.run);
+  const effect: EffectState = p.result?.effect ?? "none";
+  return (
+    <div className="grid gap-4" data-work-pane="">
+      {p.proposal ? <ProposalCard proposal={p.proposal} busy={p.busy} onDecide={p.onDecide} onOpen={p.onOpen} /> : null}
+
+      <p className="m-0 grid gap-px text-sm" data-work={work} data-effect={effect}>
+        <span>
+          <b className="font-label">Work. </b>
+          {workWords[work]}.
+        </span>
+        <span>
+          <b className="font-label">What really happened. </b>
+          {effectWords[effect]}
+        </span>
+      </p>
+
+      <Section title="Progress">
+        {p.run ? (
+          <>
+            <p className="m-0 flex flex-wrap items-center gap-2 text-sm">
+              <Tag tone={p.run.stage === "done" ? "good" : p.run.stage === "failed" ? "failure" : p.run.stage === "stuck" || p.run.stage === "needs-you" ? "caution" : "plain"}>{stageWords[p.run.stage]}</Tag>
+              <span className="min-w-0 wrap-anywhere">
+                <Said s={p.run.title} />
+              </span>
+            </p>
+            <ol className="m-0 grid list-none gap-px p-0 text-xs text-text-2" data-events="">
+              {p.events.map((e) => (
+                <li key={e.seq} className="wrap-anywhere">
+                  <Said s={eventLine(e)} />
+                </li>
+              ))}
+            </ol>
+            {p.run.trouble.trouble === "stale" ? <Notice kind="warning">It worked from a list last synced {when(p.run.trouble.asOf)}. Check it before you act on it.</Notice> : null}
+            {p.run.trouble.trouble === "partly-failed" ? (
+              <Notice kind="warning">
+                {p.run.trouble.failed} failed. {p.run.trouble.why} {p.run.trouble.kept}
+              </Notice>
+            ) : null}
+            {p.run.trouble.trouble === "interrupted" && p.run.trouble.canResume ? (
+              <div>
+                <Button onClick={p.onResume} disabled={p.busy}>
+                  Pick up where it stopped
+                </Button>
+              </div>
+            ) : null}
+            {p.result ? (
+              <p className="m-0 text-sm" data-result="">
+                <Said s={p.result.says} />
+              </p>
+            ) : null}
+          </>
+        ) : (
+          <p className="m-0 text-sm text-text-2">Nothing is running. Ask for something, or act on a card.</p>
+        )}
+      </Section>
+
+      <Section title="Outputs">
+        {p.outputs.length ? (
+          <ul className="m-0 grid list-none gap-2 p-0">
+            {p.outputs.map((o) => (
+              <li key={o.id}>
+                <button type="button" onClick={() => p.onOpenOutput(o)} aria-label={`Open ${o.title}, its start and its finish`} data-output={o.id} className="wx-btn grid w-full gap-1 rounded-sm border border-border bg-surface p-2 text-left hover:border-border-2">
+                  <span className="text-sm font-label wrap-anywhere">{o.title}</span>
+                  <span className="grid grid-cols-2 gap-2">
+                    <span className="grid gap-px">
+                      <span className="text-xs text-text-2">Start</span>
+                      <SnapshotView snapshot={o.start} large={false} />
+                    </span>
+                    <span className="grid gap-px">
+                      <span className="text-xs text-text-2">Finish</span>
+                      <SnapshotView snapshot={o.finish} large={false} />
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="m-0 text-sm text-text-2">Nothing made yet.</p>
+        )}
+      </Section>
+
+      <Section title="Used">
+        {used.length ? (
+          <ul className="m-0 grid list-none gap-1 p-0 text-sm" data-used="">
+            {used.map((e, i) => (
+              <li key={`${e.source}${i}`} className="wrap-anywhere">
+                {e.link && "record" in e.link ? (
+                  <button type="button" ref={opensRef(e.link.record)} onClick={(ev) => e.link && "record" in e.link && p.onOpen(e.link.record, ev.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens">
+                    {e.source}
+                  </button>
+                ) : (
+                  e.source
+                )}
+                <span className="text-text-2">
+                  , as of {when(e.asOf)}
+                  {e.stale ? ". Stale" : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="m-0 text-sm text-text-2">Nothing used yet.</p>
+        )}
+      </Section>
+
+      <Section title="The trail">
+        {p.trail.length ? (
+          <ol className="m-0 grid list-none gap-1 p-0 text-sm" data-trail="">
+            {[...p.trail].reverse().map((h) => (
+              <li key={h.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                <span className="grid gap-px">
+                  <span className="wrap-anywhere">
+                    <Said s={h.did} />
+                  </span>
+                  <span className="text-xs text-text-2">
+                    {h.who.name}, {when(h.at)}
+                  </span>
+                </span>
+                {p.canUndo(h) ? (
+                  <Button tone="quiet" onClick={() => p.onUndo(h)} disabled={p.busy}>
+                    Undo
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </Section>
+    </div>
+  );
+}
+
+/** An output blown up: its start and its finish, side by side, in a float that grows from what opened it. Row W1. */
+export function OutputFloat({ output, onClose }: { output: Output; onClose: () => void }) {
+  return (
+    <FloatFrame crumb="Output" title={output.title} onClose={onClose} className="pointer-events-auto absolute top-4 right-4 w-[calc(100%-var(--wx-space-6))] max-w-[calc(var(--wx-space-7)*12)] @max-wide:inset-x-0 @max-wide:top-auto @max-wide:right-auto @max-wide:bottom-0 @max-wide:w-full @max-wide:max-w-none @max-wide:rounded-b-none">
+      <div className="grid gap-3 @wide:grid-cols-2" data-output-float="">
+        <section aria-label="Start" className="grid content-start gap-1">
+          <h3 className="m-0 text-xs font-label text-text-2">Start</h3>
+          <SnapshotView snapshot={output.start} large />
+        </section>
+        <section aria-label="Finish" className="grid content-start gap-1">
+          <h3 className="m-0 text-xs font-label text-text-2">Finish</h3>
+          <SnapshotView snapshot={output.finish} large />
+        </section>
+      </div>
+    </FloatFrame>
+  );
+}

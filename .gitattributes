@@ -1,0 +1,2 @@
+# The pull reads these bytes as committed. Git must never change their line endings.
+* -text

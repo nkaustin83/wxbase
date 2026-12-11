@@ -1,0 +1,829 @@
+import { around, type Call, type Card, type Feed, type Line, type Ref, type Sentence, textOf } from "@wxbase/contracts";
+import { Button, Card as Box, cx, Fold, FoldKeep, Notice, StartHere, Tag } from "@wxbase/ui";
+import { type FocusEvent, type MouseEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type BriefFilter, briefFilterNames, briefFilterOn, briefMatches, briefSort, type BriefThing, briefTypes, NAMED_TYPE, noBriefFilter } from "./brief-filter";
+import { BriefFrame, type BriefOnly } from "./layouts";
+import { Mention, Said } from "./mention";
+import { NoteSpot } from "./notes";
+import { opensRef } from "./opens";
+import { useStripWay } from "./strip";
+import { LineWords, saidBy } from "./talk";
+
+// The Brief. Step 1.7. Rows F1 to F10, S12, A1, A5, and J3.
+// The feed is the main surface. Decisions come first, each leading with its call. Then one folded section for
+// what was filed for you, and one for what needs nothing from you. Then the end, which says so.
+
+type DecideCard = Extract<Card, { section: "decide" }>;
+type FiledCard = Extract<Card, { section: "filed" }>;
+type NothingCard = Extract<Card, { section: "nothing" }>;
+
+/** What a person has done on the Brief: decided, set aside for later, unfiled, or put first. Kept by the page that shows it. */
+export type BriefMarks = {
+  /** Each card's receipt. Row S21: a record it names is a mention. */
+  done: Readonly<Record<string, Sentence>>;
+  later: Readonly<Record<string, true>>;
+  unfiled: Readonly<Record<string, true>>;
+  /** Row F9, from step 1.19: the one decision a person put first with Do this first. One card at a time. */
+  first: string | null;
+};
+export const noMarks: BriefMarks = { done: {}, later: {}, unfiled: {}, first: null };
+
+/** Done's receipt. Only a card marked done this way gets Undo: a call that ran went through the app. */
+const MARKED_DONE = "Marked done by you.";
+/** Row F9, Nate's answer on first-motion: "the cards glide for 180 ms". None under reduced motion, row L6. */
+export const GLIDE_MS = 180;
+/** Row S10: the Brief's presses, kept on the device. back is Put it back, and undo is Undo on Done. */
+export type BriefUse = "first" | "later" | "done" | "back" | "undo";
+const without = <T,>(r: Readonly<Record<string, T>>, id: string): Record<string, T> => Object.fromEntries(Object.entries(r).filter(([k]) => k !== id));
+
+/** Row F7: the count is decisions still to make. Cards that need nothing do not add to it, and neither do filed ones. */
+export const briefCount = (feed: Feed, marks: BriefMarks): number => feed.cards.filter((c) => c.section === "decide" && !marks.done[c.id]).length;
+
+/** A line's place in the marks, beside the cards'. Row S7e: Later and Done work on a line as they do on a card. */
+export const lineMark = (l: Pick<Line, "id">) => `line:${l.id}`;
+/**
+ * Row S7e, with row L4: a line that names you counts, as everything that needs you, until it is answered in its
+ * channel or Done is pressed on it. Nate's answer, Dec 5. The app drops an answered one. Later keeps it in the count.
+ */
+export const namedCount = (lines: readonly Line[], marks: BriefMarks): number => lines.filter((l) => !marks.done[lineMark(l)]).length;
+
+const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+const whole = new Intl.NumberFormat("en");
+/** A small count in words, the way a person says it. Past ten, in figures. */
+export const countWords = (n: number): string => WORDS[n] ?? whole.format(n);
+
+const byWords = { person: "A person", agent: "The agent", model: "A model", rule: "A rule", system: "The app" } as const;
+
+export type BriefProps = {
+  feed: Feed;
+  marks: BriefMarks;
+  /** Step 1.35, row S16: in Split, the Brief shows the feed or the index, with a switch. */
+  split?: BriefOnly | undefined;
+  /** Takes a change to the marks, so two calls that finish together both land. */
+  setMarks: (change: (m: BriefMarks) => BriefMarks) => void;
+  /**
+   * Row A1: the Brief is prepared by the agent. What it checked, in a few words, like "the item list". Step 1.54, Lines'
+   * door 12: null leaves it out, and the hello says its line alone, like "Nothing needs you right now."
+   */
+  checked: string | null;
+  greeting: string;
+  /** The time of the last check, said for a person, like 9:41. */
+  lastChecked: string;
+  /** Row A5: when a source is stale, what to say about it, in the open. */
+  stale: string | null;
+  /** Do a call. It goes through the seam, and comes back as the words of a receipt. */
+  onCall: (card: Card, call: Call) => Promise<Sentence>;
+  onAsk: (card: Card) => void;
+  /** The plus on a card puts what it is about in the tray. From the planning doc's keys: plus on any card adds to the tray. */
+  tray: { has: (card: Card) => boolean; toggle: (card: Card) => void };
+  /** Row S7a: pin what a card is about to the rail. Its words are what it does now. */
+  pin?: { has: (card: Card) => boolean; toggle: (card: Card) => void } | undefined;
+  /** Row S5: a row opens what it names. Floats come at step 1.10. */
+  onOpen: (r: Ref, from?: DOMRect) => void;
+  /** Row F1: the id of the person looking. A card that waits on them leads with Open it, or the app's call for them. */
+  me?: string | undefined;
+  /**
+   * Row S7e: the lines that name this person, from the app. Each one opens its channel to answer it. gone: its record
+   * is gone, so its channel is read only, and only Done takes it off.
+   */
+  named?: { lines: readonly Line[]; answer: (l: Line, from?: DOMRect) => void; gone: (l: Line) => boolean; thread?: (l: Line) => string | null } | undefined;
+  /**
+   * Row F11: where a person is, by the id of the card or line they clicked. The page keeps it with the place, row S20.
+   * A line that names you is lineMark(line).
+   */
+  here?: { at: string | null; set: (id: string | null) => void } | undefined;
+  /** Row S10: each press of Do this first, Later, Done, Put it back, and Undo, for the page to keep on the device. */
+  use?: ((did: BriefUse, what: { card: Card } | { line: Line }) => void) | undefined;
+  /**
+   * Step 1.25, row F9: the person's filter and sort, kept by the page for the visit, as Later and Done are. The filter
+   * icon's menu changes it. The page says what it hides, with Clear.
+   */
+  filter?: { value: BriefFilter; set: (f: BriefFilter) => void } | undefined;
+};
+
+function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (r: Ref, from?: DOMRect) => void }) {
+  return (
+    <Fold label="Show the work" openLabel="Hide the work" keep={`${card.id}.work`}>
+      <div className="grid gap-2 border-t border-border pt-2 text-sm">
+        {card.rows.length ? (
+          <ul className="m-0 grid list-none gap-1 p-0">
+            {card.rows.map((r) => (
+              <li key={r.label}>
+                <button type="button" data-row="" ref={opensRef(r.opens)} onClick={(e) => onOpen(r.opens, e.currentTarget.getBoundingClientRect())} className="wx-btn grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-3 text-left hover:text-text">
+                  <span className="text-text-2">{r.label}</span>
+                  <span className="wrap-anywhere">{r.value}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {call ? (
+          <p className="m-0 text-text-2">
+            {call.action.takeBack.way === "undo" ? `Undo: ${call.action.takeBack.how}` : call.action.takeBack.way === "compensate" ? `It cannot be undone. ${call.action.takeBack.how}` : "It cannot be taken back."}
+          </p>
+        ) : null}
+        <p className="m-0 text-xs text-text-2" data-evidence="">
+          From:{" "}
+          {card.evidence.map((e, i) => (
+            <span key={`${e.source}${i}`}>
+              {i ? ", " : ""}
+              {e.source}, as of {new Date(e.asOf).toLocaleString("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+              {e.stale ? <b className="font-normal text-attn"> Check how fresh it is.</b> : null}
+            </span>
+          ))}
+        </p>
+      </div>
+    </Fold>
+  );
+}
+
+/**
+ * Row S7a: a card's pin. It sits in the card's top line, so the row of verbs keeps its width, row S16. Nate's pick of
+ * Dec 7 for row R7: "Build it now, kept on the device". A phone's pins are tabs in its top row, so it pins too.
+ */
+function Pin({ card, pin }: { card: Card; pin: BriefProps["pin"] }) {
+  if (!pin) return null;
+  return (
+    <Button tone="quiet" data-pin-toggle="" data-menu-item="" className="ml-auto" onClick={() => pin.toggle(card)}>
+      {pin.has(card) ? "Unpin from the rail" : "Pin to the rail"}
+    </Button>
+  );
+}
+
+/**
+ * What a card's own row can do beside its verb, rows F9 and F10. Each is there or not, by the card's state: no Do this
+ * first on the outlined card or on one set aside, and no Later on one set aside, whose way back is Put it back.
+ */
+type Acts = { first?: (() => void) | undefined; later?: (() => void) | undefined; done?: (() => void) | undefined };
+
+function Footer({ card, acts, onAsk, tray, children }: { card: Card; acts: Acts; onAsk: (c: Card) => void; tray: BriefProps["tray"]; children?: ReactNode }) {
+  return (
+    <footer className="flex flex-wrap items-center gap-2 pt-1 @wide:flex-nowrap">
+      {children}
+      <Button tone="quiet" onClick={() => onAsk(card)}>
+        Ask
+      </Button>
+      {/* Nate, Dec 5: "A worded button beside Later. The row reads Ask, Do this first, Later, Done." Row F10. */}
+      {acts.first ? (
+        <Button tone="quiet" data-first="" onClick={acts.first}>
+          Do this first
+        </Button>
+      ) : null}
+      {acts.later ? (
+        <Button tone="quiet" onClick={acts.later}>
+          Later
+        </Button>
+      ) : null}
+      {acts.done ? (
+        <Button tone="quiet" onClick={acts.done}>
+          Done
+        </Button>
+      ) : null}
+      {/* Nate, Dec 4: "The plus on a card has no words. It adds the card to the tray. Say so on the screen."
+          Its words are what it does now, so there is no pressed state to guess at. */}
+      <Button tone="quiet" data-tray-toggle="" data-menu-item="" className="ml-auto" onClick={() => tray.toggle(card)}>
+        {tray.has(card) ? "Take out of the tray" : "Add to the tray"}
+      </Button>
+    </footer>
+  );
+}
+
+/**
+ * A card or a line once it is done. Nate's answer on later-done-back, Dec 6: "Done gets Undo, as a filed card has". Only
+ * Done's receipt has it. A call that ran went through the app, and its own words say how to take it back.
+ */
+function Receipt({ id, says, undo }: { id: string; says: Sentence; undo?: (() => void) | undefined }) {
+  return (
+    <p id={`card-${id}`} data-card={id} data-receipt="" data-glide={id} className="m-0 flex scroll-mt-3 items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm text-text-2">
+      <span aria-hidden="true">✓</span>
+      <span className="min-w-0 flex-1 wrap-anywhere">
+        <Said s={says} />
+      </span>
+      {undo ? (
+        <Button tone="quiet" data-undo="" onClick={undo}>
+          Undo
+        </Button>
+      ) : null}
+    </p>
+  );
+}
+
+/**
+ * Rows F9 and F10: a card put first, or set aside, says so, with its way back. Nate's answer on later-done-back: "A card
+ * set aside gets Put it back, as a card put first has".
+ */
+function Aside({ says, back }: { says: string; back: () => void }) {
+  return (
+    <p data-aside="" className="m-0 flex flex-wrap items-center gap-x-2 text-xs text-text-2">
+      <span>{says}</span>
+      <Button tone="quiet" data-put-back="" onClick={back}>
+        Put it back
+      </Button>
+    </p>
+  );
+}
+
+/**
+ * Row F11: a click on a card's body says where a person is. A click on a button, a fold, a mention, or a link does not,
+ * and neither does choosing words to copy. Outside the component, so both compilers leave it as written, row P6.
+ */
+const bodyClick = (e: MouseEvent<HTMLElement>): boolean => !(e.target as Element).closest("button, a, input, textarea, select, summary, label, [role=button], [role=link]") && !window.getSelection()?.toString();
+/** Row F11, Nate's answer on here-keys: "It follows the keyboard". Focus a mouse gives does not move it. */
+const keyFocus = (e: FocusEvent<HTMLElement>): boolean => (e.target as Element).matches(":focus-visible");
+
+/** What the Brief hands each card and line it draws: where it stands, and what each of its buttons does. */
+type CardState = {
+  /** Row F5: the outlined card, the first open decision. */
+  current: boolean;
+  moved: boolean;
+  /** Row F11: the ring that says where a person is. Not on the outlined card, which already says where to start. */
+  ringed: boolean;
+  done: Sentence | undefined;
+  later: boolean;
+  first: boolean;
+  canFirst: boolean;
+  acts: { first: () => void; later: () => void; done: () => void; back: () => void; undo: () => void; decided: (says: Sentence) => void; here: () => void };
+};
+
+function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "onCall" | "onAsk" | "onOpen" | "tray" | "pin" | "me">) {
+  const { card, s, onCall, onAsk, onOpen, tray, pin, me } = props;
+  const [busy, setBusy] = useState(false);
+  const { current, moved } = s;
+  if (s.done) return <Receipt id={card.id} says={s.done} undo={s.done === MARKED_DONE ? s.acts.undo : undefined} />;
+  const act = async (call: Call) => {
+    setBusy(true);
+    s.acts.decided(await onCall(card, call));
+  };
+  // Row F1, Nate's answer on waits-on-me: a card that waits on the person looking leads with the app's call for them, or
+  // with Open it, the floor. Null is Open it. It opens what the card is about, where its own actions are.
+  const theirs = !!card.waitsOn && me !== undefined && card.waitsOn.who === me;
+  const lead: Call | null = theirs ? (card.waitsOn?.call ?? null) : card.call;
+  const openIt = (e: MouseEvent<HTMLElement>) => {
+    const about = card.about[0];
+    if (about) onOpen(about, e.currentTarget.getBoundingClientRect());
+  };
+  const openButton = (
+    <Button key="open-it" data-open-it="" disabled={busy} onClick={openIt}>
+      Open it
+    </Button>
+  );
+  const sure = card.band === "likely";
+  const outside = lead?.action.effect.reach === "outside" ? lead.action.effect : null;
+  // Only a model can be not sure. An unsure card a rule prepared, as a job's floor with the model off, says the rule did.
+  const by = card.band === "unsure" && card.evidence[0]?.by === "model" ? "A model was not sure" : byWords[card.evidence[0]?.by ?? "system"];
+  return (
+    <Box
+      startHere={current}
+      id={`card-${card.id}`}
+      data-card={card.id}
+      data-band={card.band}
+      data-glide={card.id}
+      data-later={s.later ? "" : undefined}
+      data-put-first={s.first ? "" : undefined}
+      data-here={s.ringed ? "" : undefined}
+      data-menu-target={textOf(card.title)}
+      onClick={(e) => (bodyClick(e) ? s.acts.here() : undefined)}
+      onFocus={(e) => (keyFocus(e) ? s.acts.here() : undefined)}
+      className={cx("relative scroll-mt-3", s.ringed && "wx-show-focus")}
+    >
+      {/* Row S28: a note on the card's record shows at the card's corner. */}
+      {card.about[0] ? <NoteSpot of={card.about[0]} /> : null}
+      <header className="flex min-w-0 flex-wrap items-center gap-2">
+        {current ? <StartHere next={moved} /> : null}
+        <Tag>{card.kind}</Tag>
+        <span className="text-xs text-text-2 @max-wide:hidden">{by}</span>
+        <Pin card={card} pin={pin} />
+      </header>
+      <h3 className="m-0 font-display text-md font-label wrap-anywhere" data-call="">
+        {sure ? (lead ? lead.says : "It waits on you. Open it.") : "Not sure. Pick one."}
+      </h3>
+      <p className="m-0 text-sm text-text-2 wrap-anywhere" data-situation="">
+        <Said s={card.title} />.
+      </p>
+      {sure && outside ? <Notice kind="outside">Outside effect: {outside.what}.</Notice> : null}
+      {sure ? null : (
+        <div className="grid gap-2 pt-1 @wide:flex @wide:flex-wrap" data-short-list="">
+          {lead ? null : openButton}
+          {[...(lead ? [lead] : []), ...card.alternates].map((c) => (
+            <Button key={c.action.id + c.says} disabled={busy} onClick={() => void act(c)}>
+              {c.says}
+            </Button>
+          ))}
+          <Button tone="quiet" onClick={() => onAsk(card)}>
+            Something else
+          </Button>
+        </div>
+      )}
+      {sure && card.alternates.length ? (
+        <Fold label="Not this?" openLabel="Keep this call" keep={`${card.id}.alternates`}>
+          <div className="grid gap-2 pt-1 @wide:flex @wide:flex-wrap">
+            {card.alternates.map((c) => (
+              <Button key={c.action.id + c.says} disabled={busy} onClick={() => void act(c)}>
+                {c.says}
+              </Button>
+            ))}
+            <Button tone="quiet" onClick={() => onAsk(card)}>
+              Something else
+            </Button>
+          </div>
+        </Fold>
+      ) : null}
+      <Work card={card} call={lead} onOpen={onOpen} />
+      {/* Row S16, Nate on Dec 5: "On a desktop, the narrow form keeps the verb at its own width. Full width is for touch." */}
+      <Footer card={card} acts={{ first: s.canFirst ? s.acts.first : undefined, later: s.later ? undefined : s.acts.later, done: s.acts.done }} onAsk={onAsk} tray={tray}>
+        {sure && lead ? (
+          <Button tone="primary" verb disabled={busy} className="@max-wide:pointer-coarse:w-full" onClick={() => void act(lead)}>
+            {lead.action.verb}
+          </Button>
+        ) : sure ? (
+          <Button tone="primary" verb data-open-it="" className="@max-wide:pointer-coarse:w-full" onClick={openIt}>
+            Open it
+          </Button>
+        ) : null}
+      </Footer>
+      {/* Nate, Dec 5: the card says "First by you." with Put it back. Row F10. */}
+      {s.first ? <Aside says="First by you." back={s.acts.back} /> : null}
+      {/* Row F9, from his notes on f9-words: "the card says it was set aside". */}
+      {s.later ? <Aside says="Set aside for later. It still counts until you decide it or mark it done." back={s.acts.back} /> : null}
+    </Box>
+  );
+}
+
+function Nothing(props: { card: NothingCard; ringed: boolean; onHere: () => void } & Pick<BriefProps, "marks" | "setMarks" | "onAsk" | "onOpen" | "tray" | "pin">) {
+  const { card, ringed, onHere, marks, setMarks, onAsk, onOpen, tray, pin } = props;
+  const done = marks.done[card.id];
+  if (done) return <Receipt id={card.id} says={done} />;
+  return (
+    <Box
+      id={`card-${card.id}`}
+      data-card={card.id}
+      data-band="nothing"
+      data-glide={card.id}
+      data-here={ringed ? "" : undefined}
+      data-menu-target={textOf(card.title)}
+      onClick={(e) => (bodyClick(e) ? onHere() : undefined)}
+      onFocus={(e) => (keyFocus(e) ? onHere() : undefined)}
+      className={cx("relative scroll-mt-3", ringed && "wx-show-focus")}
+    >
+      {card.about[0] ? <NoteSpot of={card.about[0]} /> : null}
+      <header className="flex min-w-0 flex-wrap items-center gap-2">
+        <Tag>{card.kind}</Tag>
+        <Pin card={card} pin={pin} />
+      </header>
+      <h3 className="m-0 font-display text-md font-label wrap-anywhere" data-call="">
+        Nothing to do. <Said s={card.title} />.
+      </h3>
+      <Work card={card} call={null} onOpen={onOpen} />
+      <Footer card={card} acts={{}} onAsk={onAsk} tray={tray}>
+        <Button onClick={() => setMarks((m) => ({ ...m, done: { ...m.done, [card.id]: around("Seen by you. ", card.title, ".") } }))}>Got it</Button>
+      </Footer>
+    </Box>
+  );
+}
+
+function FiledRow({ card, marks, setMarks }: { card: FiledCard; marks: BriefMarks; setMarks: BriefProps["setMarks"] }) {
+  const undone = marks.unfiled[card.id];
+  return (
+    <li data-filed={card.id} data-unfiled={undone ? "" : undefined} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border py-2 text-sm last:border-b-0">
+      <span className="grid min-w-0 wrap-anywhere">
+        <b className="font-label">
+          <Said s={card.title} />
+        </b>
+        <span className="text-text-2">{undone ? "Unfiled by you. It comes back as a decision." : `Filed: ${card.call.says}`}</span>
+      </span>
+      {undone ? null : (
+        <Button tone="quiet" onClick={() => setMarks((m) => ({ ...m, unfiled: { ...m.unfiled, [card.id]: true } }))}>
+          Undo
+        </Button>
+      )}
+    </li>
+  );
+}
+
+const when = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** The lines that name this person, or none. Outside the component, so both compilers leave it as written, row P6. */
+const linesOf = (named: BriefProps["named"]): readonly Line[] => named?.lines ?? [];
+/** The thread a line is in, by its title, or null for a record's channel. Outside the component, row P6. */
+const threadName = (named: BriefProps["named"], l: Line): string | null => named?.thread?.(l) ?? null;
+
+/** A line that names you, as the Brief shows it: who, on what, and its words. Answer it, set it aside, or mark it done. */
+function NamedLine({ line, gone, thread, s, answer }: { line: Line; gone: boolean; thread: string | null; s: CardState; answer: (l: Line, from?: DOMRect) => void }) {
+  const k = lineMark(line);
+  // Nate's note on later-done-back: "The same on a line that names me, for Done and for Later. One Later, one way back."
+  if (s.done) return <Receipt id={k} says={s.done} undo={s.done === MARKED_DONE ? s.acts.undo : undefined} />;
+  const on = "record" in line.to ? line.to.record : null;
+  const later = s.later;
+  return (
+    <Box
+      id={`card-${k}`}
+      data-named-line={line.id}
+      data-glide={k}
+      data-later={later ? "" : undefined}
+      data-here={s.ringed ? "" : undefined}
+      data-menu-target={`A line by ${saidBy(line.by)}`}
+      onClick={(e) => (bodyClick(e) ? s.acts.here() : undefined)}
+      onFocus={(e) => (keyFocus(e) ? s.acts.here() : undefined)}
+      className={cx("relative scroll-mt-3", s.ringed && "wx-show-focus")}
+    >
+      <p className="m-0 text-sm text-text-2 wrap-anywhere">
+        {saidBy(line.by)} named you
+        {on ? (
+          <>
+            , on <Mention to={on}>{on.label}</Mention>
+          </>
+        ) : thread ? (
+          `, in the thread ${thread}`
+        ) : null}
+        . <time dateTime={line.at}>{when.format(new Date(line.at))}</time>.{gone ? " Its record is gone, so its channel is read only." : ""}
+      </p>
+      <p className="m-0 wrap-anywhere" data-named-words="">
+        {line.words !== undefined ? <LineWords words={line.words} names={line.names} /> : null}
+      </p>
+      <footer className="flex flex-wrap items-center gap-2 pt-1">
+        <Button data-menu-item="" onClick={(e) => answer(line, e.currentTarget.getBoundingClientRect())}>
+          {gone ? "Open its channel" : "Answer in its channel"}
+        </Button>
+        {later ? null : (
+          <Button tone="quiet" data-menu-item="" onClick={s.acts.later}>
+            Later
+          </Button>
+        )}
+        <Button tone="quiet" data-menu-item="" onClick={s.acts.done}>
+          Done
+        </Button>
+      </footer>
+      {later ? <Aside says="Set aside for later. It still counts until you answer it or mark it done." back={s.acts.back} /> : null}
+    </Box>
+  );
+}
+
+/** Row F9: the glide. Outside the component, so both compilers leave it as written, row P6. */
+const reducedMotion = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const stageEl = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-region="stage"]');
+const topsNow = (): Map<string, number> => new Map([...document.querySelectorAll<HTMLElement>("[data-glide]")].map((el) => [el.dataset.glide ?? "", el.getBoundingClientRect().top]));
+/** Each card and line glides from where it was to where it is now, in 180 ms. */
+function glideFrom(was: ReadonlyMap<string, number>) {
+  for (const el of document.querySelectorAll<HTMLElement>("[data-glide]")) {
+    const from = was.get(el.dataset.glide ?? "");
+    if (from === undefined) continue;
+    const dy = from - el.getBoundingClientRect().top;
+    if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: GLIDE_MS, easing: "ease-out" });
+  }
+}
+/**
+ * Step 1.24, row F11: in a strip that scrolls sideways, the first card in view stays in sight. It moves only as the page
+ * does, never on its own. Outside the component, so both compilers leave it as written, row P6.
+ */
+function keepInSight(ol: HTMLOListElement | null) {
+  if (!ol || !["auto", "scroll"].includes(getComputedStyle(ol).overflowX)) return;
+  const first = ol.querySelector<HTMLElement>("[data-in-view]");
+  if (!first) return;
+  const a = ol.getBoundingClientRect();
+  const b = first.getBoundingClientRect();
+  if (b.left < a.left || b.right > a.right) ol.scrollLeft += b.left - a.left - Number.parseFloat(getComputedStyle(ol).paddingLeft || "0") - 4;
+}
+
+/** Row F11: a card counts as in view when two fifths of it shows, or it fills two fifths of the screen. */
+const IN_VIEW = 0.4;
+const seenNow = (e: IntersectionObserverEntry): boolean => e.isIntersecting && (e.intersectionRatio >= IN_VIEW || (!!e.rootBounds && e.intersectionRect.height >= e.rootBounds.height * IN_VIEW));
+/** Row F11: what a line that names you is called in the list. */
+const lineTitle = (l: Line, thread: string | null): string => `${saidBy(l.by)} named you${"record" in l.to ? `, on ${l.to.record.label}` : thread ? `, in the thread ${thread}` : ""}`;
+
+/** The Brief: the feed and its index. Rows F1 to F10. */
+export function Brief(props: BriefProps) {
+  const { feed, marks, setMarks, checked, greeting, lastChecked, stale, onCall, onAsk, onOpen, tray, pin, named, here, use, me, filter } = props;
+  const [nothingOpen, setNothingOpen] = useState(false);
+  // Step 1.24: the filed fold can be opened from its pill in the strip, so the Brief holds it, and the place keeps it.
+  // Step 1.25: so can Later's own fold.
+  const memory = useContext(FoldKeep);
+  const [filedOpen, setFiledOpen] = useState(() => memory?.isOpen("filed") ?? false);
+  const [laterOpen, setLaterOpen] = useState(() => memory?.isOpen("later") ?? false);
+  // Step 1.24, row F11: how the strip shows the index, from the person's settings. Nate on Dec 7: "strip, count
+  // (current), none."
+  const way = useStripWay();
+  // Row F9: the app's order. No sort, no filter. One card a person put first goes first, and Later sends a card after
+  // the rest of its kind. The card put first stays first through a new feed while it is still in it.
+  const cards = [...feed.cards].sort((a, b) => a.rank - b.rank);
+  const decisions = cards.filter((c): c is DecideCard => c.section === "decide");
+  const filed = cards.filter((c): c is FiledCard => c.section === "filed");
+  const nothing = cards.filter((c): c is NothingCard => c.section === "nothing");
+  const pending = decisions.filter((c) => !marks.done[c.id]);
+  const firstId = marks.first && pending.some((c) => c.id === marks.first && !marks.later[c.id]) ? marks.first : null;
+  const shown = [...decisions.filter((c) => c.id === firstId), ...decisions.filter((c) => c.id !== firstId && !marks.later[c.id]), ...decisions.filter((c) => c.id !== firstId && marks.later[c.id])];
+  const waiting = shown.filter((c) => !marks.done[c.id] && !marks.later[c.id]);
+  // Row S7e: lines that name you, waiting ones first. Later keeps one in the count and moves it after the rest.
+  const lines = linesOf(named);
+  const namedOpen = namedCount(lines, marks);
+  const namedOrder = [...lines.filter((l) => !marks.later[lineMark(l)]), ...lines.filter((l) => marks.later[lineMark(l)])];
+  const laterCount = pending.filter((c) => marks.later[c.id]).length + lines.filter((l) => marks.later[lineMark(l)] && !marks.done[lineMark(l)]).length;
+  const nothingLeft = nothing.filter((c) => !marks.done[c.id]).length;
+  // Row F5: exactly one card is outlined, the first open decision, which can be the one put first. Once anything
+  // moves, it reads Next.
+  const current = waiting[0]?.id ?? null;
+  const moved = decisions.some((c) => marks.done[c.id] || marks.later[c.id]);
+
+  // Step 1.25, row F9: the person's filter and sort. Nate's pick, Dec 7: "Filter and sort, as sketched". The app's order
+  // stays under them, and so does the outline, row F5: a sort moves the app's pick, never the outline, and a filter that
+  // hides the pick leaves no card outlined. Later's own fold, from his walk of step 1.20: "When a card is moved to
+  // "later" it needs it's own sub section that is subtly called out and foldable".
+  const f = filter?.value ?? noBriefFilter;
+  const types = briefTypes(decisions, lines);
+  const statusOf = (id: string): BriefThing["status"] => (marks.done[id] ? "done" : marks.later[id] ? "later" : "open");
+  const cardThing = (c: DecideCard): BriefThing => ({ type: c.kind, since: c.since, status: statusOf(c.id) });
+  const lineThing = (l: Line): BriefThing => ({ type: NAMED_TYPE, since: l.at, status: statusOf(lineMark(l)) });
+  const cardShows = (c: DecideCard) => briefMatches(f, cardThing(c), feed.asOf);
+  const lineShows = (l: Line) => briefMatches(f, lineThing(l), feed.asOf);
+  const mainCards = briefSort(shown.filter((c) => !marks.later[c.id] && cardShows(c)), f.sort, cardThing, types);
+  const mainLines = briefSort(namedOrder.filter((l) => !marks.later[lineMark(l)] && lineShows(l)), f.sort, lineThing, types);
+  const laterCards = briefSort(shown.filter((c) => marks.later[c.id] && cardShows(c)), f.sort, cardThing, types);
+  const laterLines = briefSort(namedOrder.filter((l) => marks.later[lineMark(l)] && lineShows(l)), f.sort, lineThing, types);
+  const laterShown = laterCards.length + laterLines.length;
+  const mainShown = mainCards.length + mainLines.length;
+  const filtering = briefFilterOn(f);
+  // A filter that leaves only what was set aside opens its fold.
+  const laterIsOpen = laterOpen || (filtering && !mainShown && laterShown > 0);
+  const total = decisions.length + lines.length;
+  const showing = mainShown + laterShown;
+  // Step 1.27, Nate's note on filter-hides-pick: "A filter cannot hide Start here without saying so."
+  const pickHidden = filtering && current !== null && !mainCards.some((c) => c.id === current);
+
+  // Row F11: where a person is. The ring is not on the outlined card, which already says where to start, and not on a
+  // done card. A card that is gone has nothing to draw it on, so it has no ring.
+  const ids = [...mainCards.map((c) => c.id), ...mainLines.map(lineMark), ...laterCards.map((c) => c.id), ...laterLines.map(lineMark), ...nothing.map((c) => c.id)];
+  const hereAt = here?.at && !marks.done[here.at] ? here.at : null;
+  const ringAt = hereAt !== current ? hereAt : null;
+  const [inView, setInView] = useState<ReadonlySet<string>>(() => new Set());
+  // On a narrow stage the strip of circles stays at the top. What sits under it is not in view.
+  const [cover, setCover] = useState(0);
+  const watched = `${ids.map((id) => (marks.done[id] ? `${id}+` : id)).join(" ")} ${nothingOpen} ${laterIsOpen}`;
+  useEffect(() => {
+    const seen = new Set<string>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const id = (e.target as HTMLElement).dataset.glide ?? "";
+          if (seenNow(e)) seen.add(id);
+          else seen.delete(id);
+        }
+        setInView(new Set(seen));
+      },
+      { root: stageEl(), rootMargin: `-${cover}px 0px 0px 0px`, threshold: [0, 0.2, IN_VIEW, 0.6, 0.8, 1] },
+    );
+    for (const el of document.querySelectorAll<HTMLElement>('[data-region="stage"] [data-glide]')) io.observe(el);
+    return () => io.disconnect();
+  }, [watched, cover]);
+
+  // Row F9, Nate's answer on first-motion: when a card goes first, the feed scrolls to the top and the cards glide for
+  // 180 ms. On Later they glide the same, and the feed stays where it is. Under reduced motion nothing glides, row L6.
+  const glide = useRef<{ tops: Map<string, number>; top: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const g = glide.current;
+    if (!g) return;
+    glide.current = null;
+    const stage = stageEl();
+    if (g.top && stage) stage.scrollTop = 0;
+    if (!reducedMotion()) glideFrom(g.tops);
+  }, [marks]);
+  const press = (did: BriefUse, what: { card: Card } | { line: Line }, change: (m: BriefMarks) => BriefMarks, top = false) => {
+    glide.current = { tops: topsNow(), top };
+    setMarks(change);
+    use?.(did, what);
+  };
+  const notFirst = (m: BriefMarks, id: string) => (m.first === id ? null : m.first);
+  const stateOf = (id: string, what: { card: Card } | { line: Line }): CardState => ({
+    current: id === current,
+    moved,
+    ringed: id === ringAt,
+    done: marks.done[id],
+    later: !!marks.later[id],
+    first: id === firstId,
+    // Row F10: not on the outlined card, not on a card set aside, and never on a line, which a decision goes before.
+    canFirst: "card" in what && id !== current && !marks.later[id],
+    acts: {
+      first: () => press("first", what, (m) => ({ ...m, first: id }), true),
+      later: () => press("later", what, (m) => ({ ...m, later: { ...m.later, [id]: true }, first: notFirst(m, id) })),
+      done: () => press("done", what, (m) => ({ ...m, done: { ...m.done, [id]: MARKED_DONE }, first: notFirst(m, id) })),
+      back: () => press("back", what, (m) => (m.later[id] ? { ...m, later: without(m.later, id) } : { ...m, first: notFirst(m, id) })),
+      undo: () => press("undo", what, (m) => ({ ...m, done: without(m.done, id) })),
+      decided: (says) => setMarks((m) => ({ ...m, done: { ...m.done, [id]: says }, first: notFirst(m, id) })),
+      here: () => here?.set(id),
+    },
+  });
+
+  const line = pending.length
+    ? `${countWords(pending.length)} ${pending.length === 1 ? "thing needs" : "things need"} a decision.`
+    : nothingLeft || namedOpen
+      ? "No decisions left."
+      : "Nothing needs you right now.";
+  const talkLine = namedOpen ? ` ${countWords(namedOpen)} ${namedOpen === 1 ? "line names" : "lines name"} you.` : "";
+  // Step 1.54, row J5: the fold said "No things need nothing from you" once each was seen, and "Show them" for one.
+  const nothingSays = nothingLeft
+    ? `${countWords(nothingLeft)} ${nothingLeft === 1 ? "thing needs" : "things need"} nothing from you.`
+    : `${countWords(nothing.length)} seen by you.`;
+  const rest = nothingLeft ? ` ${countWords(nothingLeft)} ${nothingLeft === 1 ? "needs" : "need"} nothing from you.` : "";
+
+  const jump = (id: string) => document.getElementById(`card-${id}`)?.scrollIntoView({ block: "start" });
+  const openNothing = () => {
+    setNothingOpen(true);
+    requestAnimationFrame(() => document.getElementById("wx-brief-nothing")?.scrollIntoView({ block: "start" }));
+  };
+  const openFiled = () => {
+    setFiledOpen(true);
+    memory?.set("filed", true);
+    requestAnimationFrame(() => document.getElementById("wx-brief-filed")?.scrollIntoView({ block: "start" }));
+  };
+  const openLater = () => {
+    setLaterOpen(true);
+    memory?.set("later", true);
+    requestAnimationFrame(() => document.getElementById("wx-brief-later")?.scrollIntoView({ block: "start" }));
+  };
+  const names = briefFilterNames(f, types);
+
+  // Step 1.24, row F11: the strip shows which cards are in view, and keeps the first of them in sight as the page
+  // scrolls. It moves only when the page does.
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => keepInSight(list.current), [inView]);
+
+  // Row F11: a line in the list brings its card into view and says where you are. The outlined card's line says Start
+  // here, or Next, as its flag does, in plain ink: no new use of the blue, row L7. The cards in view are darker, and on
+  // a phone's circles they take the ink's border. Where you are takes the focus ring's ink, row L3.
+  // Step 1.24, in the phone's form: Strip shows each card by name, as a pill, and Count shows the numbered circles.
+  const pills = way === "strip";
+  const entry = (id: string, n: number, title: string, nothingCard = false) => {
+    const done = Boolean(marks.done[id]);
+    const start = id === current;
+    const seen = inView.has(id);
+    return (
+      // Step 1.27, Nate's note on strip-pill-words: past its cap a pill's title is cut with three dots. Step 1.30, his note
+      // on fixes-rows: "a pill is never wider than the strip less 32 px, so the next pill's number always shows."
+      <li key={id} className={cx("@max-wide:shrink-0", pills && "@max-wide:max-w-[calc(100%-var(--wx-next-pill))]")}>
+        <button
+          type="button"
+          onClick={() => {
+            here?.set(id);
+            jump(id);
+          }}
+          aria-current={id === hereAt ? "location" : undefined}
+          aria-label={`${n}. ${title}${start ? `. ${moved ? "Next" : "Start here"}` : ""}${done ? ". Done" : ""}`}
+          data-entry={id}
+          data-start={start ? "" : undefined}
+          data-in-view={seen ? "" : undefined}
+          className={cx(
+            "wx-btn grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-2 rounded-sm px-2 py-1 text-left text-sm text-text-2 hover:text-text",
+            pills
+              ? "@max-wide:flex @max-wide:w-auto @max-wide:max-w-full @max-wide:items-center @max-wide:rounded-full @max-wide:border @max-wide:border-border-2 @max-wide:px-3 @max-wide:py-px @max-wide:whitespace-nowrap"
+              : "@max-wide:size-6 @max-wide:shrink-0 @max-wide:grid-cols-1 @max-wide:place-items-center @max-wide:rounded-full @max-wide:border @max-wide:border-border-2 @max-wide:p-0",
+            seen && "text-text @max-wide:border-text",
+            start && !pills && "@max-wide:border-accent @max-wide:bg-accent @max-wide:text-on-accent",
+            id === hereAt && "wx-show-focus",
+            nothingCard && "@max-wide:border-dashed",
+            done && "line-through",
+          )}
+        >
+          {/* A pill leads with Start here, or Next, in ink, in the number's place. */}
+          <span className={cx("font-num text-xs @max-wide:shrink-0", pills && start && "@max-wide:hidden")}>{done ? "✓" : n}</span>
+          <span className={cx("min-w-0 truncate", !pills && "@max-wide:hidden")}>{title}</span>
+          {start ? <span className={cx("text-xs font-label", pills ? "@max-wide:order-first @max-wide:shrink-0 @max-wide:text-text" : "@max-wide:hidden")}>{moved ? "Next" : "Start here"}</span> : null}
+        </button>
+      </li>
+    );
+  };
+  // A fold's pill: it opens the fold and goes to it. Dashed, since what it opens needs nothing from you now. Later's is
+  // solid: what was set aside still counts.
+  const pillOf = "wx-btn @max-wide:rounded-full @max-wide:border @max-wide:border-border-2 @max-wide:px-3 @max-wide:py-px @max-wide:whitespace-nowrap";
+  const foldPill = cx(pillOf, "@max-wide:border-dashed");
+  const laterAt = mainShown;
+  const nothingAt = mainShown + (laterIsOpen ? laterShown : 0);
+
+  // Row F11, Nate's answer on named-lines-here: the lines that name you take a line in the list, so the list adds up
+  // to the count, row F7. Step 1.25: what was set aside takes one line, Later, and its own lines when its fold is open.
+  const index = (
+    <ol ref={list} aria-label="The Brief, in order" data-scrolls-x="" data-way={way} className="m-0 grid list-none gap-px p-0 @max-wide:flex @max-wide:items-center @max-wide:gap-2 @max-wide:overflow-x-auto @max-wide:border-b @max-wide:border-border @max-wide:bg-bg @max-wide:h-[calc(var(--wx-space-6)+var(--wx-space-2)+var(--wx-line))] @max-wide:py-1 @max-wide:[scrollbar-width:none]">
+      {mainCards.map((c, i) => entry(c.id, i + 1, textOf(c.title)))}
+      {mainLines.map((l, i) => entry(lineMark(l), mainCards.length + i + 1, lineTitle(l, threadName(named, l))))}
+      {laterShown ? (
+        <li className="mt-2 border-t border-border pt-2 @max-wide:mt-0 @max-wide:shrink-0 @max-wide:border-t-0 @max-wide:pt-0">
+          <button type="button" data-fold-pill="later" onClick={openLater} className={cx(pillOf, "w-full px-2 py-1 text-left text-sm text-text-2 hover:text-text @max-wide:w-auto")}>
+            Later, {whole.format(laterShown)}
+          </button>
+        </li>
+      ) : null}
+      {laterIsOpen ? laterCards.map((c, i) => entry(c.id, laterAt + i + 1, textOf(c.title))) : null}
+      {laterIsOpen ? laterLines.map((l, i) => entry(lineMark(l), laterAt + laterCards.length + i + 1, lineTitle(l, threadName(named, l)))) : null}
+      {filed.length ? (
+        // Step 1.24: in the phone's form, the folds have pills too. The wide list keeps only Nothing to do, as before.
+        <li className="hidden @max-wide:block @max-wide:shrink-0">
+          <button type="button" data-fold-pill="filed" onClick={openFiled} className={cx(foldPill, "text-sm text-text-2 hover:text-text")}>
+            Filed, {whole.format(filed.length)}
+          </button>
+        </li>
+      ) : null}
+      {nothing.length ? (
+        <li className="mt-2 border-t border-border pt-2 @max-wide:mt-0 @max-wide:shrink-0 @max-wide:border-t-0 @max-wide:pt-0">
+          <button type="button" data-fold-pill="nothing" onClick={openNothing} className={cx(foldPill, "w-full px-2 py-1 text-left text-sm text-text-2 hover:text-text @max-wide:w-auto")}>
+            Nothing to do, {whole.format(nothingLeft)}
+          </button>
+        </li>
+      ) : null}
+      {nothingOpen ? nothing.map((c, i) => entry(c.id, nothingAt + i + 1, textOf(c.title), true)) : null}
+    </ol>
+  );
+
+  const feedColumn = (
+    <>
+      <header data-hello="" className="grid gap-1">
+        <h2 className="m-0 font-display text-xl font-label">{greeting}.</h2>
+        <p className="m-0 text-text-2">
+          {checked ? `I checked ${checked}. ` : null}
+          {line}
+          {talkLine}
+          {rest}
+        </p>
+      </header>
+      {stale ? <Notice kind="warning">{stale}</Notice> : null}
+      {/* Step 1.25, row S5: the page says what a filter hides, by name, with Clear. A sort alone says All. */}
+      {filtering && total ? (
+        <p data-filter-shown="" className="m-0 flex flex-wrap items-baseline gap-x-2 text-sm text-text-2">
+          <span>
+            <b className="font-label text-text">{showing === total ? `All ${whole.format(total)}` : `Showing ${whole.format(showing)} of ${whole.format(total)}`}.</b> {names.join(". ")}.
+            {pickHidden ? <span data-pick-hidden="">{` ${moved ? "Next" : "Start here"} is hidden.`}</span> : null}
+          </span>
+          {filter ? (
+            <button type="button" data-filter-clear="" onClick={() => filter.set(noBriefFilter)} className="wx-btn text-text underline">
+              Clear
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+      {mainCards.map((c) => (
+        <Decision key={c.id} card={c} s={stateOf(c.id, { card: c })} onCall={onCall} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} me={me} />
+      ))}
+      {filtering && total && !showing ? (
+        <p data-filter-none="" className="m-0 text-text-2">
+          Nothing here matches the filter.
+        </p>
+      ) : null}
+      {named && mainLines.length ? (
+        <section aria-label="Lines that name you" data-section="named" className="grid gap-3">
+          {mainLines.map((l) => (
+            <NamedLine key={l.id} line={l} gone={named.gone(l)} thread={threadName(named, l)} s={stateOf(lineMark(l), { line: l })} answer={named.answer} />
+          ))}
+        </section>
+      ) : null}
+      {/* Step 1.25: Later's own fold, after the open cards and the lines, before what was filed. It starts folded. What is
+          in it still says it was set aside, with Put it back, and still counts. */}
+      {laterShown ? (
+        <section id="wx-brief-later" aria-label="Set aside for later" data-section="later" className="scroll-mt-3 rounded-lg border border-border bg-surface px-4 py-2">
+          <Fold
+            keep="later"
+            open={laterIsOpen}
+            onOpenChange={setLaterOpen}
+            label={`${countWords(laterShown)} set aside for later. ${laterShown === 1 ? "Show it" : "Show them"}`}
+            openLabel={`${countWords(laterShown)} set aside for later. ${laterShown === 1 ? "Hide it" : "Hide them"}`}
+          >
+            <div className="grid gap-3 pt-1">
+              {laterCards.map((c) => (
+                <Decision key={c.id} card={c} s={stateOf(c.id, { card: c })} onCall={onCall} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} me={me} />
+              ))}
+              {named
+                ? laterLines.map((l) => <NamedLine key={l.id} line={l} gone={named.gone(l)} thread={threadName(named, l)} s={stateOf(lineMark(l), { line: l })} answer={named.answer} />)
+                : null}
+            </div>
+          </Fold>
+        </section>
+      ) : null}
+      {filed.length ? (
+        <section id="wx-brief-filed" aria-label="Filed for you" data-section="filed" className="scroll-mt-3 rounded-lg border border-border bg-surface px-4 py-2">
+          <Fold keep="filed" open={filedOpen} onOpenChange={setFiledOpen} label={`${countWords(filed.length)} filed for you since yesterday. ${filed.length === 1 ? "Show it" : "Show them"}`} openLabel={`${countWords(filed.length)} filed for you since yesterday. ${filed.length === 1 ? "Hide it" : "Hide them"}`}>
+            <ul className="m-0 grid list-none p-0">
+              {filed.map((c) => (
+                <FiledRow key={c.id} card={c} marks={marks} setMarks={setMarks} />
+              ))}
+            </ul>
+          </Fold>
+        </section>
+      ) : null}
+      {nothing.length ? (
+        <section id="wx-brief-nothing" aria-label="Nothing to do" data-section="nothing" className="scroll-mt-3 rounded-lg border border-border bg-surface px-4 py-2">
+          <Fold
+            open={nothingOpen}
+            onOpenChange={setNothingOpen}
+            label={`${nothingSays} ${nothing.length === 1 ? "Show it" : "Show them"}`}
+            openLabel={`${nothingSays} ${nothing.length === 1 ? "Hide it" : "Hide them"}`}
+          >
+            <div className="grid gap-3 pt-1">
+              {nothing.map((c) => (
+                <Nothing key={c.id} card={c} ringed={c.id === ringAt} onHere={() => here?.set(c.id)} marks={marks} setMarks={setMarks} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} />
+              ))}
+            </div>
+          </Fold>
+        </section>
+      ) : null}
+      <p data-feed-end="" className="m-0 border-t border-border pt-3 text-sm text-text-2">
+        <b className="font-label text-text">That is all of it.</b> Last checked {lastChecked}.{laterCount ? ` ${countWords(laterCount)} set aside for later.` : ""}
+      </p>
+    </>
+  );
+
+  return <BriefFrame feed={feedColumn} index={index} onCover={setCover} split={props.split} />;
+}

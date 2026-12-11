@@ -1,0 +1,16 @@
+{
+  "about": "The font files this package serves, one face each. tools/fonts/fit.mjs makes fonts.css from this list and from the files themselves. Row L2. A face with fitFor is served for an app's own look, and is fitted to vanilla's font for that role: ui, display, or num.",
+  "faces": [
+    {"family": "IBM Plex Sans", "file": "fonts/ibm-plex-sans-400.woff2", "weight": "400"},
+    {"family": "IBM Plex Sans", "file": "fonts/ibm-plex-sans-500.woff2", "weight": "500"},
+    {"family": "IBM Plex Sans", "file": "fonts/ibm-plex-sans-600.woff2", "weight": "600"},
+    {"family": "IBM Plex Mono", "file": "fonts/ibm-plex-mono-400.woff2", "weight": "400"},
+    {"family": "IBM Plex Mono", "file": "fonts/ibm-plex-mono-500.woff2", "weight": "500"},
+    {"family": "IBM Plex Mono", "file": "fonts/ibm-plex-mono-600.woff2", "weight": "600"},
+    {"family": "Spectral", "file": "fonts/spectral-400.woff2", "weight": "400"},
+    {"family": "Spectral", "file": "fonts/spectral-500.woff2", "weight": "500"},
+    {"family": "Spectral", "file": "fonts/spectral-600.woff2", "weight": "600"},
+    {"family": "Geist", "file": "fonts/geist-variable.woff2", "weight": "100 900"},
+    {"family": "Geist Mono", "file": "fonts/geist-mono-variable.woff2", "weight": "100 900", "fitFor": "num"}
+  ]
+}

@@ -1,0 +1,319 @@
+import type { Glance, Ref } from "@wxbase/contracts";
+import { Button, Count, cx, Fold, Tip } from "@wxbase/ui";
+import { type ReactNode, useState } from "react";
+import { Mention } from "./mention";
+import { needsWords } from "./needs";
+import { NoteMark } from "./notes";
+import { opensRef } from "./opens";
+import { UNPIN } from "./rail";
+
+/** The top bar: where you are, then the bar's actions. */
+export function TopBar({ crumb, children }: { crumb: readonly string[]; children?: ReactNode }) {
+  return (
+    <>
+      {/* Nate on Dec 7: "Breadcrumb does not bring enough utility value to justify its mobile viewport real estate." A
+          phone has none. A desktop keeps its own, and a record still says where it lives, in its own header. */}
+      <p className="m-0 min-w-0 flex-1 truncate font-num text-sm text-text-2 max-desk:hidden">{crumb.join(" / ")}</p>
+      {children}
+    </>
+  );
+}
+
+const glanceValue = new Intl.NumberFormat("en");
+const valueOf = (f: Glance) => (typeof f.value === "number" ? glanceValue.format(f.value) : f.value);
+const sayOf = (f: Glance) => `${f.label}, ${valueOf(f)}, ${f.reading}. Opens ${f.opens.label}.`;
+
+/** A figure at its full size, in the open glance. Its words wrap and are never cut, on a phone too. Row F8: its reading. */
+function Figure({ figure, onOpen }: { figure: Glance; onOpen: (r: Ref, from?: DOMRect) => void }) {
+  return (
+    // Row S28: a figure whose list has a note wears the folded corner.
+    <div className="relative grid">
+    <button
+      type="button"
+      data-figure=""
+      ref={opensRef(figure.opens)}
+      onClick={(e) => onOpen(figure.opens, e.currentTarget.getBoundingClientRect())}
+      aria-label={sayOf(figure)}
+      className="wx-btn grid min-w-0 content-start justify-items-start gap-px rounded-sm px-3 py-2 text-left hover:bg-bg-2"
+    >
+      <span className="text-xs text-text-2 wrap-anywhere">{figure.label}</span>
+      <b className="font-num text-xl font-normal whitespace-nowrap tabular-nums">{valueOf(figure)}</b>
+      <span data-reading="" className="text-xs text-text-2 wrap-anywhere">
+        {figure.reading}
+      </span>
+    </button>
+    <NoteMark of={figure.opens} />
+    </div>
+  );
+}
+
+/**
+ * The glance strip. Row S4, Nate's pick on Dec 5: "Sentence." Folded, it is one sentence of the figures, and each
+ * number, with its name, opens what it counts, row S5. Row F8, his words: "Folded, each number shows with its name, and
+ * its reading shows when the glance is open." Open, each figure shows once, whole, with its reading. Open or folded is
+ * kept for each person when the app passes it in. Its words wrap and are never cut, on a phone too.
+ * Row S21, Nate on Dec 5: "The numbers in the glance's sentence are mentions too. Same mark." So each one previews
+ * what it counts when pointed at, and keeps it as a float when clicked.
+ */
+export function GlanceStrip({
+  figures,
+  onOpen,
+  open,
+  onFold,
+}: {
+  figures: readonly Glance[];
+  onOpen: (r: Ref, from?: DOMRect) => void;
+  /** Whether the glance is open. The app keeps it for each person. */
+  open?: boolean;
+  onFold?: (open: boolean) => void;
+}) {
+  const [own, setOwn] = useState(false);
+  const shown = open ?? own;
+  const change = (next: boolean) => {
+    setOwn(next);
+    onFold?.(next);
+  };
+  return (
+    <div className="grid gap-1" data-glance-state={shown ? "open" : "folded"}>
+      {shown ? null : (
+        // Step 1.30, Nate's note on fixes-rows: "each number and Open the glance have a press area at least 32 px tall, and
+        // no press area covers another control. Add the few px of height that takes." On a phone each line of the
+        // sentence is as tall as a number's press area, so an area stays inside its own line. The tall line holds the room
+        // the padding above it gave, so the padding goes, and the glance grows only by what the areas need.
+        <p data-glance-folded="" className="m-0 px-4 pt-2 text-sm wrap-anywhere max-desk:leading-[var(--wx-press-area)] max-desk:pt-0">
+          {figures.map((f, i) => (
+            <span key={f.label}>
+              <Mention to={f.opens} data-figure="" aria-label={sayOf(f)} className="relative max-desk:before:absolute max-desk:before:inset-x-0 max-desk:before:top-1/2 max-desk:before:h-[var(--wx-press-area)] max-desk:before:-translate-y-1/2 max-desk:before:content-['']">
+                <b className="font-num font-normal tabular-nums">{valueOf(f)}</b> {f.label.toLowerCase()}
+              </Mention>
+              {i < figures.length - 1 ? ", " : "."}
+            </span>
+          ))}
+        </p>
+      )}
+      {/* And Open the glance is as tall as a press area on a phone, under the sentence, not under its numbers. Its own
+          height holds the room its padding gave. */}
+      <div className="px-4 py-1 max-desk:py-0 max-desk:[&_[data-wx-fold]>button]:min-h-[var(--wx-press-area)]">
+        <Fold label="Open the glance" openLabel="Fold the glance" open={shown} onOpenChange={change}>
+          <div data-glance-open="" className="grid grid-cols-[repeat(auto-fill,minmax(calc(var(--wx-space-7)*3),1fr))] gap-px pb-1">
+            {figures.map((f) => (
+              <Figure key={f.label} figure={f} onOpen={onOpen} />
+            ))}
+          </div>
+        </Fold>
+      </div>
+    </div>
+  );
+}
+
+const yours = { one: "waits for your yes", other: "wait for your yes" };
+
+export type SidePaneProps = {
+  title: string;
+  open: boolean;
+  onOpen: () => void;
+  /** Tucks it on a desktop. Closes it on a phone. */
+  onClose: () => void;
+  /** Where the work is, in a few words, like Waits for a yes. */
+  status: string;
+  /** How many things in it wait for a person's yes. Row S15: a tucked strip shows the count. */
+  waiting?: number;
+  /**
+   * Row S26: the work's Swap. At the side it moves the work to the workspace. Traded, the work is in the middle, and it
+   * moves the work back to the side panel. On a Canvas the work waits at the side by itself, and `held` takes Swap away
+   * there. A phone has none.
+   */
+  trade?: { traded: boolean; onTrade: () => void; held?: boolean };
+  /**
+   * Row W2, Nate's answer on Dec 5: "Two tabs at the top of the side pane: Work and Kept". Given, the pane has both, and
+   * Work keeps its three lists. Tucked, the strip says which tab is open, row S15.
+   */
+  kept?: ReactNode;
+  /**
+   * Which tab is open, when the page keeps it. Row S15, Nate's note on kept-title, Dec 6: "when I ask for something, the
+   * pane opens on Work", so the page sets it to work on an ask. Without it, the pane keeps its own.
+   */
+  tab?: PaneTab;
+  onTab?: (tab: PaneTab) => void;
+  children: ReactNode;
+};
+export type PaneTab = "work" | "kept";
+
+// Row S26, Nate on Dec 5: "The Swap button should just be the icon + "Swap" with a hover tooltip that says "Swap to to
+// the workspace."" And: "The stage button Needs to be just the Icon with the word "Swap" with tooltip on hover that
+// says "Move to side panel"". The doubled "to" is dropped.
+export const SWAP_TO_WORKSPACE = "Swap to the workspace.";
+export const SWAP_TO_SIDE = "Move to side panel";
+
+/**
+ * Swap: an icon and the word, with a tip that says where what is in its column goes. One in the side column, and one
+ * in the middle, so each column can send its own. A phone has none: its pane already takes the screen.
+ */
+export function SwapButton({ at, onSwap }: { at: "side" | "stage"; onSwap: () => void }) {
+  const says = at === "side" ? SWAP_TO_WORKSPACE : SWAP_TO_SIDE;
+  return (
+    <Tip says={says}>
+      {/* The height of the top bar's words, like the rail's button, so the top bar never grows. Row S19. */}
+      <Button tone="quiet" data-trade={at} aria-label={`Swap. ${says}`} onClick={onSwap} className="h-[calc(var(--wx-text-sm)*var(--wx-leading))] shrink-0 px-2 py-0 max-desk:hidden">
+        <span aria-hidden="true">⇄</span>
+        Swap
+      </Button>
+    </Tip>
+  );
+}
+
+/**
+ * The side pane. Row S15, Dec 4: "Tuck." On a desktop it is never gone. Tucked, it is a strip as wide as the largest
+ * space that says where the work is, and counts what waits for a yes. The strip is the one control that opens it.
+ * Open, the stage gives it room, and its edge drags, row S16. There is no wide mode.
+ * On a phone there is no strip: the tabs open it, and it covers the top bar, the glance, and the stage, and leaves the
+ * dock in reach. The line beside it is the stage's right edge, never a left stripe, row L5.
+ */
+export function SidePane({ title, open, onOpen, onClose, status, waiting = 0, trade, kept, tab: given, onTab, children }: SidePaneProps) {
+  const count = waiting ? <Count n={waiting} says={yours} /> : null;
+  const [own, setOwn] = useState<PaneTab>("work");
+  const tab = given ?? own;
+  const setTab = (t: PaneTab) => {
+    setOwn(t);
+    onTab?.(t);
+  };
+  const showing = kept !== undefined && tab === "kept";
+  // Row S15, Nate's answer on kept-title: "The title says Kept. The strip says Kept and nothing more". The work's status
+  // is the Work tab's, so it is not said beside Kept, open or tucked. What waits for a yes keeps its count, row L4.
+  const named = showing ? "Kept" : title;
+  const said = showing ? null : status;
+  return (
+    <aside
+      aria-label={title}
+      data-region="pane"
+      data-state={open ? "open" : "tucked"}
+      className={cx(
+        "wx-pane flex min-h-0 flex-col overflow-hidden bg-bg desk:col-start-3 desk:w-[var(--wx-pane-width)] desk:data-[state=tucked]:w-[var(--wx-space-7)]",
+        open ? "max-desk:z-20 max-desk:col-start-1 max-desk:row-start-1 max-desk:row-end-4 max-desk:w-auto" : "max-desk:hidden",
+      )}
+    >
+      {open ? (
+        // The inside keeps the pane's width while the pane eases open, so nothing in it rewraps on the way.
+        <div className="flex min-h-0 flex-1 flex-col desk:w-[var(--wx-pane-width)]">
+          <header className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2">
+            <h2 data-pane-title="" className="m-0 min-w-0 flex-1 truncate text-sm font-label text-text-2">
+              {named}
+            </h2>
+            {/* Row S15: what waits for a yes keeps its count in view, open or tucked, traded or not. */}
+            {count}
+            {said ? (
+              <span data-pane-status="" className="shrink-0 text-xs text-text-2">
+                {said}
+              </span>
+            ) : null}
+            {trade && !trade.held ? <SwapButton at={trade.traded ? "stage" : "side"} onSwap={trade.onTrade} /> : null}
+            <button type="button" onClick={onClose} aria-label="Tuck the pane away" className="wx-btn grid size-6 shrink-0 place-items-center rounded-sm text-text-2 hover:text-text max-desk:hidden">
+              ›
+            </button>
+            <button type="button" onClick={onClose} aria-label="Close the pane" className="wx-btn grid size-6 shrink-0 place-items-center rounded-sm text-text-2 hover:text-text desk:hidden">
+              ×
+            </button>
+          </header>
+          {kept !== undefined ? (
+            <div role="tablist" aria-label="What the pane shows" className="flex gap-1 border-b border-border px-3 py-1">
+              {(["work", "kept"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t}
+                  data-pane-tab={t}
+                  onClick={() => setTab(t)}
+                  className={cx("wx-btn rounded-sm px-2 py-px text-sm", tab === t ? "bg-bg-2 font-label text-text" : "text-text-2 hover:text-text")}
+                >
+                  {t === "work" ? "Work" : "Kept"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div role={kept !== undefined ? "tabpanel" : undefined} aria-label={kept !== undefined ? named : undefined} className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-3">
+            {showing ? kept : children}
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onOpen}
+          data-pane-strip=""
+          aria-label={`Open the pane. ${said ? `${named}: ${said}.` : `${named}.`}${waiting ? ` ${waiting} ${waiting === 1 ? yours.one : yours.other}.` : ""}`}
+          className="wx-btn grid h-full w-full content-start justify-items-center gap-3 py-3 text-text-2 hover:bg-bg-2 hover:text-text"
+        >
+          <span aria-hidden="true">‹</span>
+          {count}
+          <span aria-hidden="true" data-strip-name="" className="wx-upright text-sm font-label">
+            {named}
+          </span>
+          {said ? (
+            <span aria-hidden="true" data-pane-status="" className="wx-upright text-xs">
+              {said}
+            </span>
+          ) : null}
+        </button>
+      )}
+    </aside>
+  );
+}
+
+/**
+ * A tab in a phone's top row. home: Needs you, which stays put at the left while the rest scrolls sideways. pin: one a
+ * person pinned, with a small mark before its name. A pin has no count, row R7.
+ */
+export type Tab = { id: string; label: string; count?: number; current?: boolean; home?: boolean; pin?: boolean; onSelect: () => void; unpin?: () => void };
+
+/**
+ * A phone's top row of places. Nate's Dec 7 handoff, his pick "Bottom corners": the app's places and the person's pins
+ * moved up from the tabs row, which is gone. Each name is whole, never cut: the row scrolls sideways instead. The one a
+ * person is on is underlined, in ink.
+ */
+export function PhoneTabs({ tabs }: { tabs: readonly Tab[] }) {
+  return (
+    <>
+      {tabs.map((t) =>
+        t.unpin ? (
+          // Step 1.27, Nate's note on phone-unpin: "A phone's press and hold is its right click, row S23. So a hold on a
+          // pin's tab offers it too." The menu offers what the tab holds, as the rail's pin row does. The rail's x is
+          // the button a tap reaches.
+          <span key={t.id} data-menu-target={t.label} className="contents">
+            <PhoneTab t={t} />
+            <button type="button" hidden data-menu-item={UNPIN} onClick={t.unpin}>
+              {UNPIN}
+            </button>
+          </span>
+        ) : (
+          <PhoneTab key={t.id} t={t} />
+        ),
+      )}
+    </>
+  );
+}
+
+function PhoneTab({ t }: { t: Tab }) {
+  return (
+    <button
+      type="button"
+      data-tab={t.id}
+      data-pin-tab={t.pin ? "" : undefined}
+      onClick={t.onSelect}
+      aria-current={t.current ? "page" : undefined}
+      className={cx(
+        // As tall as the sketch's top row, for a thumb.
+        "wx-btn relative flex min-h-[calc(var(--wx-space-6)+var(--wx-space-2))] shrink-0 items-center gap-1 px-3 text-sm whitespace-nowrap",
+        t.current ? "font-label text-text after:absolute after:inset-x-2 after:bottom-0 after:h-[calc(var(--wx-line)*3)] after:rounded-t-sm after:bg-text" : "text-text-2",
+        t.home && "sticky left-0 z-10 bg-bg",
+      )}
+    >
+      {t.pin ? (
+        <span aria-hidden="true" className="text-text-2">
+          ◦
+        </span>
+      ) : null}
+      {t.label}
+      {t.count !== undefined ? <Count n={t.count} says={needsWords} /> : null}
+    </button>
+  );
+}

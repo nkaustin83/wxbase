@@ -1,0 +1,370 @@
+/* @wxbase/shell: what the frame needs that a utility class cannot say. Every value is a --wx token. Row L3.
+   Import it after @wxbase/ui/ui.css. */
+
+/* Row S12: the page never scrolls. A page with the shell on it holds still, and a pull on a phone does not refresh it. */
+html:has(.wx-shell),
+html:has(.wx-shell) body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* On a phone, a tap does not flash, and a long press does not select a button's words. From the mobile-native skill. */
+.wx-shell,
+.wx-shell * {
+  -webkit-tap-highlight-color: transparent;
+}
+.wx-shell button {
+  touch-action: manipulation;
+  user-select: none;
+}
+
+/* Step 1.26, hold to peek: a phone's two corners are held and slid from, so the browser keeps its own touch moves off
+   them, which would cancel the slide, and a long press opens no menu of its own. */
+.wx-shell [data-phone-rail],
+.wx-shell [data-phone-work] {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+/* The panel a hold opened has a rule around it, in ink. Not blue, row L7. */
+[data-holding="rail"] [data-region="rail"],
+[data-holding="work"] [data-region="pane"] {
+  outline: var(--wx-line) solid var(--wx-text);
+}
+
+/* The dock and the phone tabs clear the home bar and the rounded corners. */
+.wx-shell [data-region="dock"],
+.wx-shell [data-region="tabs"] {
+  padding-bottom: max(var(--wx-space-2), env(safe-area-inset-bottom));
+}
+
+/* Row S15: words that run up the side of the tucked pane's strip. */
+.wx-upright {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+
+/* Row S16: a column eases to its new width after a key, a reset, or the pane opening. Under the pointer it follows at once. */
+.wx-shell {
+  transition: grid-template-columns var(--wx-open) var(--wx-ease-out);
+}
+.wx-pane {
+  transition: width var(--wx-open) var(--wx-ease-out);
+}
+
+/* Rows S16 and S17: the edge a person drags. As wide as two spaces, centered on what it resizes.
+   Its line shows on hover, focus, and while dragged. A column's edge also has a grip that shows before it is touched. */
+.wx-edge {
+  position: absolute;
+  z-index: 40;
+  outline: none;
+  touch-action: none;
+}
+.wx-edge[data-axis="x"] {
+  cursor: col-resize;
+}
+.wx-edge[data-axis="y"] {
+  cursor: row-resize;
+}
+.wx-shell > .wx-edge {
+  top: 0;
+  bottom: 0;
+  width: var(--wx-space-2);
+}
+.wx-shell > .wx-edge[data-wx-edge="rail"] {
+  left: calc(var(--wx-rail-width) - var(--wx-space-1));
+}
+.wx-shell > .wx-edge[data-wx-edge="pane"] {
+  right: calc(var(--wx-pane-width) - var(--wx-space-1));
+}
+.wx-edge-line {
+  position: absolute;
+  background: var(--wx-text-2);
+  opacity: 0;
+  transition: opacity var(--wx-press) var(--wx-ease-out);
+}
+.wx-edge[data-axis="x"] .wx-edge-line {
+  top: 0;
+  bottom: 0;
+  left: calc(50% - var(--wx-line));
+  width: calc(var(--wx-line) * 2);
+}
+.wx-edge[data-axis="y"] .wx-edge-line {
+  left: 0;
+  right: 0;
+  top: calc(50% - var(--wx-line));
+  height: calc(var(--wx-line) * 2);
+}
+.wx-edge:hover .wx-edge-line,
+.wx-edge:focus-visible .wx-edge-line,
+.wx-edge:active .wx-edge-line {
+  opacity: 1;
+}
+.wx-edge:focus-visible .wx-edge-line {
+  background: var(--wx-text);
+}
+.wx-edge-grip {
+  position: absolute;
+  top: calc(50% - var(--wx-space-5));
+  left: calc(50% - var(--wx-line) * 2);
+  width: calc(var(--wx-line) * 4);
+  height: calc(var(--wx-space-5) * 2);
+  border-radius: var(--wx-radius-lg);
+  background: var(--wx-border-2);
+  transition: background-color var(--wx-press) var(--wx-ease-out);
+}
+.wx-edge:hover .wx-edge-grip,
+.wx-edge:focus-visible .wx-edge-grip,
+.wx-edge:active .wx-edge-grip {
+  background: var(--wx-text-2);
+}
+
+/* Row S17: a float's edges sit on its sides and its bottom. Its corner shows that it resizes. */
+[data-float] > .wx-edge[data-wx-edge="right"],
+[data-float] > .wx-edge[data-wx-edge="left"] {
+  top: 0;
+  bottom: 0;
+  width: var(--wx-space-2);
+}
+[data-float] > .wx-edge[data-wx-edge="right"] {
+  right: calc(var(--wx-space-1) * -1);
+}
+[data-float] > .wx-edge[data-wx-edge="left"] {
+  left: calc(var(--wx-space-1) * -1);
+}
+[data-float] > .wx-edge[data-wx-edge="bottom"] {
+  left: 0;
+  right: 0;
+  bottom: calc(var(--wx-space-1) * -1);
+  height: var(--wx-space-2);
+}
+.wx-float-corner {
+  position: absolute;
+  right: var(--wx-space-1);
+  bottom: var(--wx-space-1);
+  width: var(--wx-space-2);
+  height: var(--wx-space-2);
+  border-right: calc(var(--wx-line) * 2) solid var(--wx-border-2);
+  border-bottom: calc(var(--wx-line) * 2) solid var(--wx-border-2);
+  border-bottom-right-radius: var(--wx-radius);
+  pointer-events: none;
+}
+
+/* While an edge is dragged: the resize pointer everywhere, no words selected, and nothing on the shell eases. */
+html[data-wx-dragging],
+html[data-wx-dragging] * {
+  user-select: none;
+}
+html[data-wx-dragging="x"],
+html[data-wx-dragging="x"] * {
+  cursor: col-resize;
+}
+html[data-wx-dragging="y"],
+html[data-wx-dragging="y"] * {
+  cursor: row-resize;
+}
+html[data-wx-dragging] .wx-shell,
+html[data-wx-dragging] .wx-shell * {
+  transition: none;
+}
+
+/* A mention's preview grows from the mention, quickly. Row S21. Under reduced motion it simply appears. */
+.wx-preview {
+  transform-origin: top left;
+  animation: wx-preview-in var(--wx-open) var(--wx-ease-out);
+}
+@keyframes wx-preview-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--wx-space-1) * -1)) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wx-shell,
+  .wx-pane,
+  .wx-edge-line,
+  .wx-edge-grip {
+    transition: none;
+  }
+  .wx-preview {
+    animation: none;
+  }
+}
+
+/* Row S7a, Nate's pick on Dec 5: "An × on the pin when you point at it or it has focus." It is there for a reader and
+   for Tab all along, and shows when the pin is pointed at or has focus. Where nothing can point, it always shows. */
+.wx-unpin {
+  opacity: 0;
+}
+[data-rail-pin]:hover > .wx-unpin,
+[data-rail-pin]:focus-within > .wx-unpin {
+  opacity: 1;
+}
+@media (hover: none) {
+  .wx-unpin {
+    opacity: 1;
+  }
+}
+
+/* Row S19: the rail hides and shows. Hidden, it leaves the grid and waits off the left edge. Hovered, it slides in over
+   the stage, which never moves, and slides back out a moment after the pointer leaves. The rest of the frame keeps its
+   own columns, so nothing else moves. A phone has no rail. */
+@media (width >= 761px) {
+  .wx-shell[data-rail="hidden"] {
+    grid-template-columns: 0 minmax(0, 1fr) auto;
+  }
+  .wx-shell[data-rail="hidden"] > [data-region="rail"] {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 45;
+    width: var(--wx-rail-width);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform var(--wx-open) var(--wx-ease-out),
+      visibility 0s linear var(--wx-open);
+  }
+  .wx-shell[data-rail="hidden"][data-peek] > [data-region="rail"] {
+    transform: none;
+    visibility: visible;
+    box-shadow: var(--wx-shadow);
+    transition: transform var(--wx-open) var(--wx-ease-out);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wx-shell > [data-region="rail"] {
+    transition: none;
+  }
+}
+
+/* Row S26, the swap. Nate's pick: "Way 2. They trade places." The work goes to the wide middle, between the top bar and
+   the dock, and the stage goes to the side column, where it reflows to its narrow form by its own width, row S16.
+   Nothing is moved in the page: the middle column dissolves, and each region is placed in the shell's grid. So both
+   stay live. The side column's head lines up with the top bar. A phone does not change. */
+@media (width >= 761px) {
+  .wx-shell[data-traded] {
+    grid-template-columns: var(--wx-rail-width) minmax(0, 1fr) var(--wx-pane-width);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  .wx-shell[data-traded][data-side="tucked"] {
+    grid-template-columns: var(--wx-rail-width) minmax(0, 1fr) var(--wx-space-7);
+  }
+  .wx-shell[data-traded][data-rail="hidden"] {
+    grid-template-columns: 0 minmax(0, 1fr) var(--wx-pane-width);
+  }
+  .wx-shell[data-traded][data-rail="hidden"][data-side="tucked"] {
+    grid-template-columns: 0 minmax(0, 1fr) var(--wx-space-7);
+  }
+  .wx-shell[data-traded] > [data-region="rail"] {
+    grid-row: 1 / -1;
+  }
+  .wx-shell[data-traded] > [data-main] {
+    display: contents;
+  }
+  .wx-shell[data-traded] > [data-main] > [data-region="top"] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .wx-shell[data-traded] > [data-main] > [data-region="glance"] {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .wx-shell[data-traded] > [data-main] > [data-region="dock"] {
+    grid-column: 2;
+    grid-row: 4;
+  }
+  .wx-shell[data-traded] > [data-region="pane"],
+  .wx-shell[data-traded] > [data-floats-cell] {
+    grid-column: 2;
+    grid-row: 3;
+    width: auto;
+  }
+  .wx-shell[data-traded] > [data-region="pane"] > div {
+    width: auto;
+  }
+  /* The line between them is the middle's right edge, as it is untraded, never a left stripe. Row L5. */
+  .wx-shell[data-traded] > [data-main] > [data-region="top"],
+  .wx-shell[data-traded] > [data-main] > [data-region="glance"],
+  .wx-shell[data-traded] > [data-region="pane"],
+  .wx-shell[data-traded] > [data-main] > [data-region="dock"] {
+    border-right: var(--wx-line) solid var(--wx-border);
+  }
+  .wx-shell[data-traded] > [data-side-head] {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .wx-shell[data-traded] > [data-main] > [data-stage-frame] {
+    grid-column: 3;
+    grid-row: 2 / -1;
+  }
+  .wx-shell[data-traded][data-side="tucked"] > [data-main] > [data-stage-frame] {
+    display: none;
+  }
+  .wx-shell[data-traded] > [data-side-strip] {
+    grid-column: 3;
+    grid-row: 1 / -1;
+  }
+}
+
+/* Row S28, Nate's answer on Dec 5: "A folded corner on the thing, in quiet ink". Not blue and not a count, rows L7 and
+   L4. The corner is drawn inside the button, so the button keeps its whole box and its focus ring. */
+.wx-note-mark {
+  width: var(--wx-space-3);
+  height: var(--wx-space-3);
+  padding: 0;
+  background: transparent;
+}
+.wx-note-mark::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--wx-text-2);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+.wx-note-mark:hover::before,
+.wx-note-mark:focus-visible::before {
+  background: var(--wx-text);
+}
+/*
+ * Row S7e, Nate's answer on Dec 5: "A small speech mark in quiet ink after the thing's name, only when its channel has
+ * lines." And: "No number and no blue." Talk not yet read fills it. Read, it is an outline. The same ink either way.
+ */
+.wx-talk-mark {
+  display: inline-block;
+  width: var(--wx-space-3);
+  height: var(--wx-space-3);
+  margin-left: var(--wx-space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  vertical-align: middle;
+  color: var(--wx-text-2);
+}
+/* Nate's pick on talk-mark-press: pressing it opens the channel. Pointed at or reached by Tab, it darkens, as the corner does. */
+.wx-talk-mark:hover,
+.wx-talk-mark:focus-visible {
+  color: var(--wx-text);
+}
+.wx-talk-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+}
+.wx-talk-mark[data-unread] svg {
+  fill: currentColor;
+}
+.wx-note-mark-inline {
+  position: relative;
+  display: inline-block;
+  vertical-align: top;
+  margin-left: var(--wx-space-1);
+}
+

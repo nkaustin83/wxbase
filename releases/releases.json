@@ -1,0 +1,91 @@
+{
+  "kind": "wxbase-releases",
+  "about": "The base's releases, oldest first. Each has its upgrade note, releases/<version>.md, and the hash of what the copy ships. Written by node tools/base/release.mjs.",
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-08",
+      "packages": "sha256:97f74dc368df21ddb4abdb807ea0e750375286243933899050ceecb0ed92efca"
+    },
+    {
+      "version": "0.2.0",
+      "date": "2026-12-08",
+      "packages": "sha256:a228cdc56fdb4a76c53f0b4313769d038a8b4a22a5c99d116c58866e74296b3f"
+    },
+    {
+      "version": "0.2.1",
+      "date": "2026-12-08",
+      "packages": "sha256:72ebbc1c9763359b7b26ff2f619a14232ca60777d3e287a6cfc3621557a4d4e8"
+    },
+    {
+      "version": "0.2.2",
+      "date": "2026-12-08",
+      "packages": "sha256:c6466dd407d560939b30bddbe5fee1648748ff969c87abead12d446f6bdedf0f"
+    },
+    {
+      "version": "0.2.3",
+      "date": "2026-12-08",
+      "packages": "sha256:5c8c1130b6813c8f42d1e759fbb23de2ff64c851df108b892dc17fe7cf209014"
+    },
+    {
+      "version": "0.3.0",
+      "date": "2026-12-08",
+      "packages": "sha256:d9c4d2a71a66666259102ee72f1da443c1ebe38456faa1b29129488a8e116ea3"
+    },
+    {
+      "version": "0.3.1",
+      "date": "2026-12-08",
+      "packages": "sha256:4100b7814e2984a7a9eeb5781bafd195265f050a9ea8da674ee1143611071d7c"
+    },
+    {
+      "version": "0.3.2",
+      "date": "2026-12-08",
+      "packages": "sha256:a3181f97793596b6b731a4c0eb01cf89561196db5a875966f8febe294e3facaf"
+    },
+    {
+      "version": "0.4.0",
+      "date": "2026-12-08",
+      "packages": "sha256:c349301a9a451d4d3fc2325f29826dac797f6e2756f35d23f2e555c4d7426e29"
+    },
+    {
+      "version": "0.4.1",
+      "date": "2026-12-08",
+      "packages": "sha256:0f97e04cc4dc9da63bf06cbdb274d7648d07ff2f53c70879e75f481624788792"
+    },
+    {
+      "version": "0.5.0",
+      "date": "2026-12-09",
+      "packages": "sha256:63f2f32041d319932236be731ed38ac654660badb41c8a23646e34865545b2ee"
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-12-09",
+      "packages": "sha256:1ed92d4079d2b0a0310e2a8646fb2124f45da412bde0c59dfadf44ac12dc5f23"
+    },
+    {
+      "version": "0.6.1",
+      "date": "2026-12-09",
+      "packages": "sha256:56e019ae2bdba0cb006d45912f429a419ddb63dcba50d73820de916c601f1ab3"
+    },
+    {
+      "version": "0.6.2",
+      "date": "2026-12-09",
+      "packages": "sha256:e31cfdcd09319cb139cdddf713d5512eeb8d26af062f53ea486d0e64d40d8bd5"
+    },
+    {
+      "version": "0.6.3",
+      "date": "2026-12-09",
+      "packages": "sha256:ec0e41f8f7a20f947be5229169a95bd23f6910d07e6a9046d34e71cb339ac30f"
+    },
+    {
+      "version": "0.6.4",
+      "date": "2026-12-09",
+      "packages": "sha256:5019c5ad54f990b10b4b957304cf4bbb856cbd3dbffac3b119ad81f49e0e0fbb"
+    },
+    {
+      "version": "0.6.5",
+      "date": "2026-12-09",
+      "packages": "sha256:387a2b631b3ae9538471455ee2631528c3c48109832f65eed5b8a80401ad6d24"
+    }
+  ]
+}

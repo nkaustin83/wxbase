@@ -1,0 +1,16 @@
+/* @wxbase/shell/page.css: the page around the shell. Lines' door missing list, item 5, Dec 8: "The shell needs a
+   full-height box around it, and the page's font, size, leading, and colors set from the look's tokens. Only the lab's
+   own code does that." So the base ships it. Import it after shell.css, and put the shell in ShellPage.
+   In the base layer, so a part's utility classes win over it. Every value is a --wx token. Row L3. */
+@layer base {
+  :root {
+    font-family: var(--wx-font-ui);
+    font-size: var(--wx-base);
+    line-height: var(--wx-leading);
+  }
+  body {
+    margin: 0;
+    background: var(--wx-bg);
+    color: var(--wx-text);
+  }
+}

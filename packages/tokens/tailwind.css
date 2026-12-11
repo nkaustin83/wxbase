@@ -1,0 +1,73 @@
+/* @wxbase/tokens, as a Tailwind 4 theme. Import it after tailwindcss.
+   Tailwind's own theme is wiped first, so every utility is a WX token and nothing else. Row L3.
+   The blue, yours and attn-dot, is left out on purpose: no utility can reach it. Only the five classes
+   in @wxbase/ui/ui.css can. Row L7.
+   Each value points at a --wx custom property, so a look, a mode, or a spacing switch repaints with no rebuild. Row L2. */
+
+@theme {
+  --*: initial;
+}
+
+@theme inline {
+  --color-bg: var(--wx-bg);
+  --color-bg-2: var(--wx-bg-2);
+  --color-surface: var(--wx-surface);
+  --color-border: var(--wx-border);
+  --color-border-2: var(--wx-border-2);
+  --color-text: var(--wx-text);
+  --color-text-2: var(--wx-text-2);
+  --color-text-3: var(--wx-text-3);
+  --color-accent: var(--wx-accent);
+  --color-on-accent: var(--wx-on-accent);
+  --color-mark: var(--wx-mark);
+  --color-attn: var(--wx-attn);
+  --color-good: var(--wx-good);
+  --color-bad: var(--wx-bad);
+  --color-info: var(--wx-info);
+  --color-rail-bg: var(--wx-rail-bg);
+  --color-rail-text: var(--wx-rail-text);
+  --color-rail-text-2: var(--wx-rail-text-2);
+  --color-rail-border: var(--wx-rail-border);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --spacing-0: 0;
+  --spacing-1: var(--wx-space-1);
+  --spacing-2: var(--wx-space-2);
+  --spacing-3: var(--wx-space-3);
+  --spacing-4: var(--wx-space-4);
+  --spacing-5: var(--wx-space-5);
+  --spacing-6: var(--wx-space-6);
+  --spacing-7: var(--wx-space-7);
+  --spacing-px: var(--wx-line);
+
+  --radius-sm: var(--wx-radius);
+  --radius-lg: var(--wx-radius-lg);
+  --radius-full: 9999px;
+
+  --font-ui: var(--wx-font-ui);
+  --font-display: var(--wx-font-display);
+  --font-num: var(--wx-font-num);
+  --default-font-family: var(--wx-font-ui);
+  --default-mono-font-family: var(--wx-font-num);
+
+  --font-weight-normal: 400;
+  --font-weight-label: var(--wx-label-weight);
+  --tracking-label: var(--wx-label-track);
+
+  --text-xs: var(--wx-text-xs);
+  --text-sm: var(--wx-text-sm);
+  --text-md: var(--wx-text-md);
+  --text-lg: var(--wx-text-lg);
+  --text-xl: var(--wx-text-xl);
+  --text-2xl: var(--wx-text-2xl);
+  --leading-normal: var(--wx-leading);
+
+  --shadow-lifted: var(--wx-shadow);
+
+  /* The concept page's phone width. max-desk: is a phone. desk: is wider. */
+  --breakpoint-desk: 761px;
+
+  /* Row S16: the stage's own width. On the stage, @max-wide: takes the phone's form and @wide: is wider. */
+  --container-wide: 761px;
+}
