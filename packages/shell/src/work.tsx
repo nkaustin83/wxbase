@@ -1,4 +1,4 @@
-import { around, type EffectState, type Evidence, type HistoryEntry, type Output, type ProgressEvent, type Proposal, type Ref, type Result, type Run, type Sentence, type Snapshot, textOf, type WorkState } from "@wxbase/contracts";
+import { around, type EffectState, isAddress, type Evidence, type HistoryEntry, type Output, type ProgressEvent, type Proposal, type Ref, type Result, type Run, type Sentence, type Snapshot, textOf, type WorkState } from "@wxbase/contracts";
 import { Button, cx, FloatFrame, Notice, Tag } from "@wxbase/ui";
 import type { ReactNode } from "react";
 import { Said } from "./mention";
@@ -41,12 +41,33 @@ export function eventLine(e: ProgressEvent): Sentence {
 }
 const when = (iso: string) => new Date(iso).toLocaleString("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-/** How a piece of work looked at one moment. */
+/**
+ * Step 1.60, Lines' door 22: a link out, to a web page, in a new tab. Row A5: an outside address is the fallback. The
+ * address is checked again as it is drawn, so words that are not a web page, like a script, stay words.
+ */
+export function OutsideLink({ address, label }: { address: string; label: string }) {
+  if (!isAddress(address)) return <span className="wrap-anywhere">{label}</span>;
+  return (
+    <a href={address} target="_blank" rel="noopener noreferrer" aria-label={`${label}, opens in a new tab`} data-outside="" className="wx-opens wrap-anywhere hover:text-text">
+      {label}
+    </a>
+  );
+}
+
+type LinkOut = Extract<Snapshot, { kind: "link" }>;
+/** An output's links out, its finish first, each address once. In the list they sit under its button, not inside it. */
+const linksOf = (o: Output): LinkOut[] => [o.finish, o.start].filter((s): s is LinkOut => s.kind === "link").filter((s, i, all) => all.findIndex((t) => t.address === s.address) === i);
+
+/**
+ * How a piece of work looked at one moment. Small, it is drawn inside the output's button, so a link out shows its words
+ * there, and the link itself under the button. Large, in the blow-up, the link is drawn where it is.
+ */
 export function SnapshotView({ snapshot, large }: { snapshot: Snapshot; large: boolean }) {
   const size = large ? "text-sm" : "text-xs";
   if (snapshot.kind === "empty") return <p className={cx("m-0 text-text-2", size)}>{snapshot.says}</p>;
   if (snapshot.kind === "text") return <p className={cx("m-0 whitespace-pre-wrap wrap-anywhere", size, !large && "line-clamp-3")}>{snapshot.text}</p>;
   if (snapshot.kind === "image") return <img src={snapshot.src} alt={snapshot.alt} className="block max-w-full" />;
+  if (snapshot.kind === "link") return <p className={cx("m-0 wrap-anywhere", size)}>{large ? <OutsideLink address={snapshot.address} label={snapshot.label} /> : snapshot.label}</p>;
   return <p className={cx("m-0", size)}>{snapshot.name}</p>;
 }
 
@@ -224,6 +245,11 @@ export function WorkPane(p: WorkPaneProps) {
                     </span>
                   </span>
                 </button>
+                {linksOf(o).map((l) => (
+                  <p key={l.address} className="m-0 mt-1 text-xs" data-output-link="">
+                    <OutsideLink address={l.address} label={l.label} />
+                  </p>
+                ))}
               </li>
             ))}
           </ul>
@@ -241,6 +267,9 @@ export function WorkPane(p: WorkPaneProps) {
                   <button type="button" ref={opensRef(e.link.record)} onClick={(ev) => e.link && "record" in e.link && p.onOpen(e.link.record, ev.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens">
                     {e.source}
                   </button>
+                ) : e.link ? (
+                  // Door 22, and row A5's "An outside address is the fallback": a link out, in a new tab.
+                  <OutsideLink address={e.link.address} label={e.source} />
                 ) : (
                   e.source
                 )}

@@ -1,7 +1,7 @@
 // @wxbase/contracts
 // The contracts every other package types against. Each one is a zod schema with a type of the same name.
 // The monitor is row A13, parked for stage 2. Its planning shape is in docs/handoff/reference/wx-contract-sketch.md.
-export { Actor, ActorKind, around, Evidence, Id, Link, Mention, Person, type Piece, piecesOf, Pointer, Ref, Row, said, sameActor, Sentence, Slug, textOf, When, Words } from "./base";
+export { Actor, ActorKind, Address, around, Evidence, Id, isAddress, isPlace, Link, Mention, Person, type Piece, piecesOf, placeRef, Pointer, Ref, Row, said, sameActor, Sentence, Slug, textOf, When, Words } from "./base";
 export { AnswersTo, Channel, Heard, inThread, Landed, Line, namesPerson, Post, Posted, TalkAsk, Thread, Was } from "./talk";
 export {
   Act,

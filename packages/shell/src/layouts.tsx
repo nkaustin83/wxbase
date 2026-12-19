@@ -301,9 +301,10 @@ export function GoneRecord({ name, away, talk }: { name?: string | undefined; aw
             <span className="truncate">{away.label}</span>
           </Button>
         ) : null}
-        <h2 id={titleId} className="m-0 font-display text-xl font-label wrap-anywhere">
+        {/* Step 1.62, row S14: the record's name is the page's own heading, so the shell draws none. */}
+        <h1 id={titleId} className="m-0 font-display text-xl font-label wrap-anywhere">
           {name ?? "A record that is gone"}
-        </h2>
+        </h1>
         <p className="m-0 text-text-2">{talk ? "This record is gone. Its talk stays, read only." : "This record is gone."}</p>
         {talk ? (
           <div className="flex flex-wrap gap-2 pt-1">
@@ -365,10 +366,11 @@ export function RecordFrame({
             </button>
           ))}
         </nav>
-        <h2 id={titleId} className="m-0 font-display text-xl font-label wrap-anywhere">
+        {/* Step 1.62, row S14: the record's title is the page's own heading, so the shell draws none. */}
+        <h1 id={titleId} className="m-0 font-display text-xl font-label wrap-anywhere">
           {view.title}
           <TalkMark of={view.ref} />
-        </h2>
+        </h1>
         <div className="flex flex-wrap gap-2">
           {view.badges.map((b) => (
             <Tag key={b.label} tone={b.tone ?? "plain"}>
@@ -385,8 +387,10 @@ export function RecordFrame({
           ) : null}
         </div>
       </header>
+      {/* Step 1.61: on a phone the body scrolls, and its two parts keep their own height. With min-h-0 there, the rows shrank
+          to the screen and the history was drawn over the sections. Only on a desktop, where each part scrolls, is it 0. */}
       <div className="grid min-h-0 content-start gap-3 overflow-auto @wide:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] @wide:content-stretch @wide:overflow-hidden">
-      <div data-scroll-region="" data-record-panel="sections" className="grid min-h-0 content-start gap-3 @wide:overflow-auto">
+      <div data-scroll-region="" data-record-panel="sections" className="grid content-start gap-3 @wide:min-h-0 @wide:overflow-auto">
         {view.sections.map((s, i) => (
           <section key={s.label ?? i} id={`${sectionsId}-${i}`} aria-label={s.label ?? view.title} className="scroll-mt-1 rounded-lg border border-border bg-surface">
             {s.label ? <h3 className="m-0 border-b border-border px-3 py-2 text-sm font-label text-text-2">{s.label}</h3> : null}
@@ -410,7 +414,7 @@ export function RecordFrame({
           </section>
         ))}
       </div>
-      <section id={`${sectionsId}-history`} data-scroll-region="" data-record-panel="history" aria-label="Its history" className="grid min-h-0 scroll-mt-1 content-start rounded-lg border border-border bg-surface @wide:overflow-auto">
+      <section id={`${sectionsId}-history`} data-scroll-region="" data-record-panel="history" aria-label="Its history" className="grid scroll-mt-1 content-start rounded-lg border border-border bg-surface @wide:min-h-0 @wide:overflow-auto">
         <h3 className="m-0 border-b border-border px-3 py-2 text-sm font-label text-text-2">Its history</h3>
         {history.length ? (
           <ol className="m-0 grid list-none p-0">

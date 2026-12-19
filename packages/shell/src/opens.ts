@@ -18,3 +18,18 @@ export function recordAt(el: Element | null): { el: HTMLElement; ref: Ref } | nu
   }
   return null;
 }
+
+/**
+ * Step 1.59, Lines' door 21: the record an event was aimed at, from its path. In a Canvas the event's target is the
+ * Canvas's host, since a shadow root hides what is inside it, so the path is read from the element pressed outward,
+ * through the shadow root, as `aimedAt` reads it. The nearest element that names a record wins, as in `recordAt`.
+ * Give it `e.composedPath()`, read while the event is still being sent: after that the path is empty.
+ */
+export function recordOn(path: readonly EventTarget[]): { el: HTMLElement; ref: Ref } | null {
+  for (const n of path) {
+    // Only an element is ever marked, by `opensRef`, so a marked step of the path is an element.
+    const ref = named.get(n as Element);
+    if (ref) return { el: n as HTMLElement, ref };
+  }
+  return null;
+}

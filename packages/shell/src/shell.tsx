@@ -1,6 +1,6 @@
 import { frameWidths } from "@wxbase/tokens";
 import { Count, cx } from "@wxbase/ui";
-import { type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { SwapButton } from "./bars";
 import { Edge } from "./edge";
 import { type Columns, columnLimits, fitColumns } from "./geometry";
@@ -122,7 +122,43 @@ export type ShellProps = {
   phoneChat?: ReactNode;
   /** Step 1.56, Lines' door 17: the app leaves the dock's chat out, so the keys page does not list its key. */
   noChat?: boolean;
+  /**
+   * Step 1.62, row S14: the page's one top heading, the place's name. The shell draws it for a screen reader, first in
+   * the page, unless the stage draws its own, as a record does with its title. Then give `headed`.
+   */
+  heading?: string | undefined;
+  /** The stage draws the page's own h1, so the shell draws none. A phone's chat screen still gets the shell's. */
+  headed?: boolean;
 };
+
+/**
+ * Step 1.62, row S14: which heading is the page's. One per page, never two: the stage's own when it draws one and is in
+ * view, or else the shell's, naming the place. A phone's chat screen covers the stage, so it takes the shell's.
+ */
+export function shellHeading({ heading, headed = false, chatScreen = false }: { heading?: string | undefined; headed?: boolean; chatScreen?: boolean }): string | null {
+  if (headed && !chatScreen) return null;
+  return heading ?? null;
+}
+
+/**
+ * Step 1.62, row S14: the first stop for Tab, before the rail. Hidden until it has focus. A press moves focus to the page,
+ * so a keyboard need not pass the whole rail. Its link works without a script too.
+ */
+export function SkipLink({ to, onSkip }: { to: string; onSkip: () => void }) {
+  return (
+    <a
+      href={`#${encodeURIComponent(to)}`}
+      data-skip-link=""
+      onClick={(e) => {
+        e.preventDefault();
+        onSkip();
+      }}
+      className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[60] focus:rounded-md focus:border focus:border-border-2 focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:text-text focus:shadow-lifted"
+    >
+      Skip to the page
+    </a>
+  );
+}
 
 /** Row S26, Nate's pick on Dec 5: "A phone's width, 412, while it holds a place." The side column's floor then. */
 export const SIDE_FLOOR = 412;
@@ -173,13 +209,22 @@ export function ShellPage({ children }: { children: ReactNode }) {
   );
 }
 
-export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false }: ShellProps) {
+export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, heading, headed = false }: ShellProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const frame = useFrame(frameRef);
   // A phone's frame, Nate's Dec 7 handoff: a top row, the strip, the page, and a bottom row. The rail opens from the
   // bottom row's left button, as tall as what is in it. One panel at a time: opening the rail closes the work.
   const phone = usePhone();
   const chatScreen = phone ? phoneChat : null;
+  // Step 1.62: the skip link's target, and the page's heading.
+  const pageId = useId();
+  const mainRef = useRef<HTMLElement>(null);
+  const h1 = shellHeading({ heading, headed, chatScreen: chatScreen != null });
+  const pageHeading = h1 ? (
+    <h1 data-page-heading="" className="sr-only">
+      {h1}
+    </h1>
+  ) : null;
   const [drawer, setDrawer] = useState(false);
   const drawn = phone && drawer;
   const [strip, setStrip] = useState<HTMLElement | null>(null);
@@ -437,6 +482,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
       style={phone ? ({ ...style, "--wx-bottom-h": `${bottomH}px` } as CSSProperties) : style}
       className="wx-shell relative grid min-h-0 flex-1 grid-cols-[var(--wx-rail-width)_minmax(0,1fr)_auto] overflow-hidden bg-bg text-text max-desk:grid-cols-[minmax(0,1fr)] max-desk:grid-rows-[auto_auto_minmax(0,1fr)_auto]"
     >
+      <SkipLink to={pageId} onSkip={() => mainRef.current?.focus()} />
       {/* On a phone, the page behind the open rail. A press on it closes the rail. The bottom row stays in reach. */}
       {drawn ? <div data-rail-scrim="" aria-hidden="true" onClick={() => setDrawer(false)} className="absolute inset-x-0 top-0 bottom-[var(--wx-bottom-h)] z-30 bg-text/20" /> : null}
       <nav
@@ -515,16 +561,21 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
         {/* Row S16: the stage is a container. On it, @wide: and @max-wide: follow the stage's width. */}
         <div data-stage-frame="" className="@container relative min-h-0 max-desk:col-start-1 max-desk:row-start-3">
           {chatScreen ? (
-            <main data-region="stage" data-chat-at="screen" className="grid h-full min-h-0 overflow-hidden p-3">
+            <main ref={mainRef} id={pageId} tabIndex={-1} data-region="stage" data-chat-at="screen" className="grid h-full min-h-0 overflow-hidden p-3 outline-none">
+              {pageHeading}
               {chatScreen}
             </main>
           ) : (
           <main
+            ref={mainRef}
+            id={pageId}
+            tabIndex={-1}
             data-region="stage"
             data-scrolls={layout === "brief" && !chatAt ? "" : undefined}
             data-chat-at={chatAt ?? undefined}
-            className={layout === "brief" && !chatAt ? "h-full min-h-0 overflow-y-auto overscroll-contain p-4 max-desk:p-3" : cx("h-full min-h-0 overflow-hidden p-4 max-desk:p-3", phone && "grid grid-rows-[auto_minmax(0,1fr)]")}
+            className={cx(layout === "brief" && !chatAt ? "h-full min-h-0 overflow-y-auto overscroll-contain p-4 max-desk:p-3" : cx("h-full min-h-0 overflow-hidden p-4 max-desk:p-3", phone && "grid grid-rows-[auto_minmax(0,1fr)]"), "outline-none")}
           >
+            {pageHeading}
             {/* On a phone the glance is the page's first line, and scrolls away with it. It still folds and opens, row S4. */}
             {phone ? (
               <div data-region="glance" className="-mx-3 -mt-3 mb-1 min-w-0">

@@ -1,11 +1,11 @@
 import { type MenuItem, PointMenu } from "@wxbase/ui";
 import { useEffect, useRef, useState } from "react";
-import { isNote } from "@wxbase/contracts";
+import { isNote, type Ref } from "@wxbase/contracts";
 import { clearAllWords, type Floats } from "./floats";
 import { aimedAt, typing } from "./keys";
 import { phoneNow } from "./phone";
 import { anchorAt } from "./notes";
-import { recordAt } from "./opens";
+import { recordOn } from "./opens";
 import { talkAt } from "./talk";
 
 // Right click. Step 1.14, row S23. Nate's picks, Dec 4: "Menu of what exists." "Clear all floats." And on Dec 5:
@@ -22,16 +22,30 @@ function ownItems(target: HTMLElement): MenuItem[] {
     .map((b) => ({ label: b.dataset["menuItem"] || (b.textContent ?? "").trim(), disabled: b.disabled, onSelect: () => b.click() }));
 }
 
-/** What exists for what was clicked: a record's, a card's, or a chip's. Then Clear all floats, or Bring them back. */
-function menuFor(el: Element, f: Floats): Pick<Shown, "label" | "items"> {
+/** The elements an event passed through, from the one pressed outward. Inside a Canvas, through its shadow root to its host. */
+const elementsOn = (path: readonly EventTarget[]) => path.filter((n): n is HTMLElement => n instanceof HTMLElement);
+
+/** What opens a record by its own click: a button or a link. Anything else that names one is opened by the shell. */
+const CLICKS = "button, a[href], [role='button'], [role='link']";
+
+/**
+ * What exists for what was clicked: a record's, a card's, or a chip's. Then Clear all floats, or Bring them back.
+ * Step 1.59, Lines' door 21: what was clicked is read from the event's path, as `aimedAt` reads a field, so a row in a
+ * Canvas is found inside its shadow root, not at its host. `open` is the shell's own, for a record named by no button.
+ */
+function menuFor(path: readonly EventTarget[], f: Floats, open: (r: Ref, from?: DOMRect) => void): Pick<Shown, "label" | "items"> {
   const items: MenuItem[] = [];
   let label = "The menu";
-  const record = recordAt(el);
-  const target = record ? null : el.closest<HTMLElement>("[data-menu-target]");
+  const record = recordOn(path);
+  const target = record ? null : (elementsOn(path).find((el) => el.matches("[data-menu-target]")) ?? null);
   if (record) {
     // What names a record opens it. Its float has Open the full record, the pin, and the tray: rows S22, S7a, and A15.
     label = `The menu for ${record.ref.label}`;
-    items.push({ label: "Open", onSelect: () => record.el.click() });
+    // Open is the row's own click, as row S23 says: a row in a float opens inside that float, and one that names a place
+    // goes there. Door 21: what names a record and has no click of its own, like a Canvas's host an app marked, is
+    // opened by the shell, so Open always opens.
+    const el = record.el;
+    items.push({ label: "Open", onSelect: () => (el.isConnected && el.matches(CLICKS) ? el.click() : open(record.ref, el.isConnected ? el.getBoundingClientRect() : undefined)) });
     const { full, rail, tray } = f;
     if (full) items.push({ label: "Open the full record", onSelect: () => full(record.ref) });
     // Row R7, Nate's pick of Dec 7: pins on a phone, built now and kept on the device.
@@ -82,7 +96,9 @@ const HELD_ELSEWHERE = "[data-mic], [data-phone-rail], [data-phone-work]";
  * WX's menu, on right click anywhere in the shell. The menu key and Shift F10 reach it too: the browser sends each one
  * as a right click on what has focus. Given the floats, for Clear all floats.
  */
-export function RightClick({ f }: { f: Floats }) {
+export function RightClick({ f, open }: { f: Floats; open?: ((r: Ref, from?: DOMRect) => void) | undefined }) {
+  // Door 21: the shell's own open, which goes to a place of the app's. With none given, a record's float.
+  const opener = useRef(open ?? ((r: Ref, at?: DOMRect) => f.open(r, at)));
   const [shown, setShown] = useState<Shown | null>(null);
   // What it was opened on, where focus comes back to. Kept past the close, which is when focus moves.
   const from = useRef<HTMLElement | null>(null);
@@ -103,8 +119,10 @@ export function RightClick({ f }: { f: Floats }) {
       e.preventDefault();
       // Step 1.30: a finger's long press is timed by WX, below. The browser's own signal for it opens nothing more.
       if (e instanceof PointerEvent && e.pointerType === "touch") return;
-      from.current = t.closest("button");
-      setShown({ at: { x: e.clientX, y: e.clientY }, ...menuFor(t, f) });
+      // Door 21: read while the event is being sent. Its path is empty after.
+      const path = e.composedPath();
+      from.current = elementsOn(path).find((el) => el instanceof HTMLButtonElement) ?? null;
+      setShown({ at: { x: e.clientX, y: e.clientY }, ...menuFor(path, f, opener.current) });
     };
     document.addEventListener("contextmenu", open);
     return () => document.removeEventListener("contextmenu", open);
@@ -116,6 +134,7 @@ export function RightClick({ f }: { f: Floats }) {
   const latest = useRef(f);
   useEffect(() => {
     latest.current = f;
+    opener.current = open ?? ((r: Ref, at?: DOMRect) => f.open(r, at));
   });
   useEffect(() => {
     let held: { id: number; x: number; y: number; timer: number; opened: boolean } | null = null;
@@ -144,11 +163,13 @@ export function RightClick({ f }: { f: Floats }) {
       if (e.pointerType !== "touch" || !(t instanceof Element)) return;
       if (!t.closest(IN_SHELL) || t.closest("[data-wx-menu]") || t.closest(HELD_ELSEWHERE) || typing(aimedAt(e))) return;
       const h = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: 0, opened: false };
+      // Door 21: the path, kept from the press. When the hold opens the menu the event is long sent, and its path empty.
+      const path = e.composedPath();
       h.timer = window.setTimeout(() => {
         if (onSelected(h.x, h.y)) return;
         h.opened = true;
-        from.current = t.closest("button");
-        setShown({ at: { x: h.x, y: h.y }, ...menuFor(t, latest.current) });
+        from.current = elementsOn(path).find((el) => el instanceof HTMLButtonElement) ?? null;
+        setShown({ at: { x: h.x, y: h.y }, ...menuFor(path, latest.current, opener.current) });
       }, HOLD_MENU_MS);
       held = h;
     };

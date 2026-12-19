@@ -1,7 +1,7 @@
 // Work as it runs, what it made, and the trail it leaves.
 import { z } from "zod";
 import { Act, Change, Proposal, TakeBack } from "./action";
-import { Actor, Evidence, Id, Ref, Row, sameActor, Sentence, Slug, When, Words } from "./base";
+import { Actor, Address, Evidence, Id, Ref, Row, sameActor, Sentence, Slug, When, Words } from "./base";
 
 /** Where a piece of work is. Row A4, as answered Dec 4. Running and stopped belong to the run, row A14. */
 export const WorkState = z.enum(["draft", "ready", "finished"]);
@@ -101,6 +101,11 @@ export const Snapshot = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("text"), text: z.string() }),
   z.object({ kind: z.literal("image"), src: z.string().min(1), alt: Words }),
   z.object({ kind: z.literal("file"), name: Words, ref: Ref.optional() }),
+  /**
+   * Step 1.60, Lines' door 22: a link out, such as the pull request a yes became. Its words, and the web page it opens,
+   * in a new tab. Row A5: an outside address is the fallback, so a record of our own is a file with its ref.
+   */
+  z.object({ kind: z.literal("link"), label: Words, address: Address }),
 ]);
 export type Snapshot = z.infer<typeof Snapshot>;
 

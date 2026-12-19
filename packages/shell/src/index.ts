@@ -16,7 +16,7 @@ export { RightClick } from "./menu";
 export { ChannelView, LineWords, saidBy, StartThread, type Talk, type TalkAgent, type TalkApi, TalkContext, TalkMark, type TalkSeam, useTalk } from "./talk";
 export { agentAnswer, DOING_STAYS, type Seen } from "./agent-talk";
 export { ChannelsPlace, type TalkFilter, talkFilters } from "./channels";
-export { opensRef, recordAt } from "./opens";
+export { opensRef, recordAt, recordOn } from "./opens";
 export { useSystemDark } from "./system-mode";
 export { defaultSettings, glanceStore, type ModeSetting, modeSettings, modeShown, notesStore, pinsStore, type KeyStore, memoryStore, parseSettings, type Settings, railStore, settingsStore, spacingIds, type StripWay, stripWays, tradeStore, type Widths, widthsStore } from "./settings";
 export { KEEP, learned, rankSuggested, type Suggestion, usageStore, type UsageStore } from "./usage";
@@ -48,7 +48,7 @@ export {
 } from "./brief-filter";
 export { type Place, placeFromUrl, placeKey, type PlaceMemory, placeMemory, type Places, type PlaceWatch, urlOf, usePlaces } from "./places";
 export { type LayoutId, layouts, Shell, ShellPage, type ShellProps } from "./shell";
-export { OutputFloat, ProposalCard, SnapshotView, stageWords, WorkPane, type WorkPaneProps } from "./work";
+export { OutputFloat, OutsideLink, ProposalCard, SnapshotView, stageWords, WorkPane, type WorkPaneProps } from "./work";
 export { useWork } from "./work-session";
 // Step 1.45: the app's mount, rows P8 and S14. Its keys name the app, row L1, and it owns the error boundaries.
 export { AppMount, type AppMountProps, type BenchAt, type MountApp, type MountParts, type MountPlace, type MountSeam, type MountSurface } from "./app-mount";

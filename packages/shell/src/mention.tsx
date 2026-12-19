@@ -1,4 +1,4 @@
-import { type EntityView, isNote, piecesOf, type Pointer, type Ref, type Sentence } from "@wxbase/contracts";
+import { type EntityView, isNote, isPlace, piecesOf, type Pointer, type Ref, type Sentence } from "@wxbase/contracts";
 import { cx, FloatFrame } from "@wxbase/ui";
 import { type ComponentProps, createContext, type FocusEvent, type PointerEvent, type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EntityBody } from "./floats";
@@ -38,6 +38,8 @@ export function Mention({ to, children, className, ...rest }: MentionProps) {
     // Row S28: a note is the shell's own, and no app reads it, so a link to one opens it with no preview. A note shared
     // into a channel links back to the note, and only the person who wrote it can open that.
     if (isNote(to)) return;
+    // Step 1.58, Lines' door 20: a place of the app's is no record, so it has nothing to preview. A click goes there.
+    if (isPlace(to)) return;
     peek.enter(to, e.currentTarget);
   };
   const mention = (

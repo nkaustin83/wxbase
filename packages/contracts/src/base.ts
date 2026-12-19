@@ -50,8 +50,25 @@ export type Pointer = z.infer<typeof Pointer>;
  * A pointer with the words a person sees, so it can show as a chip or a link. Rows A15 and S5.
  * A request names a bare Pointer instead, so the words cannot make two callers' requests differ.
  */
-export const Ref = z.strictObject({ ...Pointer.shape, label: Words });
+export const Ref = z.strictObject({
+  ...Pointer.shape,
+  label: Words,
+  /**
+   * Step 1.58, Lines' door 20: on a place's pointer, what to open in the place, by a word the app's own surface reads,
+   * as People in Lines' Rules. See placeRef. A record's pointer has none.
+   */
+  open: Slug.optional(),
+});
 export type Ref = z.infer<typeof Ref>;
+
+/**
+ * Step 1.58, Lines' door 20: one of the app's own places, named as a pointer, so a card, a figure, or a row can open it,
+ * as a rail item does, in place of a float. The shell owns the app "wx", so no app's record is taken for a place. Its id
+ * is the place's id, as the app gives it to AppMount. Open names what to open in it, for the place's surface to read.
+ */
+export const placeRef = (id: string, label: string, open?: string): Ref => (open ? { app: "wx", type: "place", id, label, open } : { app: "wx", type: "place", id, label });
+/** Whether a pointer names one of the app's places, not a record. */
+export const isPlace = (p: { app: string; type: string }) => p.app === "wx" && p.type === "place";
 
 /** A record named in a sentence: the words as the sentence says them, and the record they name. Row S21. */
 export const Mention = z.strictObject({ words: Words, to: Ref });
@@ -135,10 +152,12 @@ export type Row = z.infer<typeof Row>;
  * Where a piece of evidence leads. Row A5, as amended Dec 4.
  * One of our own records is a pointer, and opens as a float. An outside address is the fallback, web pages only.
  */
-export const Link = z.union([
-  z.strictObject({ record: Ref }),
-  z.strictObject({ address: z.url({ protocol: /^https?$/, error: "an outside address is a web page, http or https" }) }),
-]);
+/** An outside address: a web page, http or https, and nothing a browser would run. Row A5. */
+export const Address = z.url({ protocol: /^https?$/, error: "an outside address is a web page, http or https" });
+/** Step 1.60, Lines' door 22: whether words are an outside address the shell may draw as a link. Checked again as drawn. */
+export const isAddress = (s: string) => Address.safeParse(s).success;
+
+export const Link = z.union([z.strictObject({ record: Ref }), z.strictObject({ address: Address })]);
 export type Link = z.infer<typeof Link>;
 
 /**

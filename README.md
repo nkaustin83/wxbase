@@ -33,6 +33,11 @@ To update, run the pull again with `--at HEAD`. It prints the upgrade note of ev
 
 Each release has a 0.x number and an upgrade note for a build agent, in `releases/`. The second number moves for a change an app has to act on. The third moves for one it need not. Newest first:
 
+- [0.6.11](releases/0.6.11.md), Dec 18, 2026
+- [0.6.10](releases/0.6.10.md), Dec 17, 2026
+- [0.6.9](releases/0.6.9.md), Dec 17, 2026
+- [0.6.8](releases/0.6.8.md), Dec 17, 2026
+- [0.6.7](releases/0.6.7.md), Dec 17, 2026
 - [0.6.6](releases/0.6.6.md), Dec 11, 2026
 - [0.6.5](releases/0.6.5.md), Dec 9, 2026
 - [0.6.4](releases/0.6.4.md), Dec 9, 2026

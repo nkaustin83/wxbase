@@ -59,6 +59,11 @@ export type DemoOptions = {
   searchDelay?: (words: string) => number;
   /** Row S7e: where the demo app keeps its talk between visits. Without one, it lives in memory. */
   talkStore?: TalkStore;
+  /**
+   * Step 1.60, Lines' door 22: a web page every run leads to, as a yes in Lines becomes a pull request. Its run uses it,
+   * and makes one more output, whose finish links it. None unless the lab asks.
+   */
+  linkOut?: { label: string; address: string };
 };
 
 const APP = "demo";
@@ -205,7 +210,13 @@ export function demoEngine(o: DemoOptions): DemoEngine {
   let n = 0;
   const next = (p: string) => `${p}${++n}`;
   const stale = o.condition === "stale";
-  const evidence = (): Evidence[] => [{ source: "Item list", asOf: stale ? STALE_AT : o.now(), by: "system", stale, link: { record: listRef } }];
+  const evidence = (): Evidence[] => [
+    { source: "Item list", asOf: stale ? STALE_AT : o.now(), by: "system", stale, link: { record: listRef } },
+    ...(o.linkOut ? [{ source: o.linkOut.label, asOf: o.now(), by: "system" as const, stale: false, link: { address: o.linkOut.address } }] : []),
+  ];
+  /** Door 22: the run's outputs, and with a link out, one more whose finish links it. */
+  const madeBy = (made: Output): Output[] =>
+    o.linkOut ? [made, Output.parse({ id: next("o"), title: o.linkOut.label, at: made.at, start: { kind: "empty", says: "Nothing yet." }, finish: { kind: "link", label: o.linkOut.label, address: o.linkOut.address } })] : [made];
   const line = (entry: Omit<HistoryEntry, "id">, about: readonly Item[]) => {
     const id = next("h");
     trail.push(HistoryEntry.parse({ id, ...entry }));
@@ -281,7 +292,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     apply(a, done);
     const h: Held = { run, events, listeners: new Set(), action: a, act, targets, done, remaining: o.condition === "interrupted" ? targets.slice(stopAt) : [], outputs: [], result: undefined as unknown as Result, line: "", undone: false, was };
     h.result = resultOf(h);
-    h.outputs = done.length ? [outputOf(next("o"), a, done, at, act)] : [];
+    h.outputs = done.length ? madeBy(outputOf(next("o"), a, done, at, act)) : [];
     // Row A2: the trail records the caller with the request. Row S7b: the line names who did it, and how to take it back.
     h.line = line({ at, who: act.caller.who, did: run.title, run: id, act, takeBack: a.takeBack }, targets);
     held.set(id, h);
@@ -474,7 +485,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       h.run = { ...h.run, trouble: { trouble: "none" } };
       emit(h, fresh);
       h.result = resultOf(h);
-      h.outputs = [outputOf(next("o"), h.action, h.done, at, h.act)];
+      h.outputs = madeBy(outputOf(next("o"), h.action, h.done, at, h.act));
       line({ at, who, did: around("Picked up: ", h.run.title), run: id, takeBack: { way: "none" } }, h.targets);
       return Outcome.parse({ outcome: "done", run: id, result: h.result });
     },

@@ -91,6 +91,31 @@
       "version": "0.6.6",
       "date": "2026-12-11",
       "packages": "sha256:36355334db57e88818be432668b400de0d13589fbba8d6308eb745aac5f664be"
+    },
+    {
+      "version": "0.6.7",
+      "date": "2026-12-17",
+      "packages": "sha256:f613291d5c121c8ef9138c5f227d7ab8b243813933a98ff635cb4ca6ff88f0ab"
+    },
+    {
+      "version": "0.6.8",
+      "date": "2026-12-17",
+      "packages": "sha256:e314eb87d2a4e529d8e6c5af3e90b4251043a894456c7057b8bb432ca0be06ad"
+    },
+    {
+      "version": "0.6.9",
+      "date": "2026-12-17",
+      "packages": "sha256:9e32256b1ede37b9ab3b4246d964fbe68d15a909cc60e6c4fbcfdcfb721ea03c"
+    },
+    {
+      "version": "0.6.10",
+      "date": "2026-12-17",
+      "packages": "sha256:216b79e44c28db5d3e8085dffa982400334cf7d5f15f0a5d4c539599c71d9f76"
+    },
+    {
+      "version": "0.6.11",
+      "date": "2026-12-18",
+      "packages": "sha256:42221bb99bb609d8342e33b53dad80ae6e0ee1be0ba7d9d3bd9210043773445b"
     }
   ]
 }

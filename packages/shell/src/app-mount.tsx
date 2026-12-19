@@ -3,7 +3,7 @@
 // It owns the dock, the pane, the floats, getting around, what it keeps for each person on the device, the keys page, and
 // the error boundaries. An app changes it only through its inputs. The lab's page held all of this until step 1.45, and
 // the lab now mounts it as any app does.
-import { type Action, type AgentPort, type PortDraft, type Annotation, around, type Call, type Channel, type Context, type EntityView, type Card as FeedCard, type Feed, type Glance, type Heard, type HistoryEntry, isNote, type Line, noteRef, type Outcome, type Person, type Pointer, Ref, type Sentence, sharedWords, textOf, type UsageEvent } from "@wxbase/contracts";
+import { type Action, type AgentPort, type PortDraft, type Annotation, around, type Call, type Channel, type Context, type EntityView, type Card as FeedCard, type Feed, type Glance, type Heard, type HistoryEntry, isNote, isPlace, type Line, noteRef, type Outcome, type Person, type Pointer, Ref, type Sentence, sharedWords, textOf, type UsageEvent } from "@wxbase/contracts";
 import { byClick, type Reader, request, type Seam, seamPort } from "@wxbase/seam";
 import { looks as baseLooks, type Theme } from "@wxbase/tokens";
 import { Button, Card, FoldKeep, foldMemory, Tag } from "@wxbase/ui";
@@ -85,7 +85,10 @@ export type MountPlace = {
   /** Its name in the rail, a phone's top row, and Find anything. */
   name: string;
   layout: LayoutId;
-  /** A Record place's record. The first one is where a bare Record place goes. */
+  /**
+   * A Record place's record. The first one is where a bare Record place goes. Step 1.58, Lines' door 18: a Canvas place's
+   * own pointer, so an app with two Canvas places tells them apart. A Canvas place with none is the bare Canvas place.
+   */
   of?: Pointer | undefined;
   /** Find anything's words for it, when they are not its name, like Needs you, the Brief. */
   find?: string | undefined;
@@ -129,6 +132,11 @@ export type MountSurface = {
    */
   parts?: boolean | undefined;
   body: ReactNode;
+  /**
+   * Step 1.58, Lines' door 20: what a card, a figure, or a row asks this surface to open, by the open of its placeRef, as
+   * People in Rules. The mount goes to the place first, as a rail item does, then calls this. With none, the place opens.
+   */
+  open?: ((what: string) => void) | undefined;
 };
 
 /** The seam, row A2. Which records have a channel, row S7e, and the app's own reader of plain words, row J10, if it has them. */
@@ -362,6 +370,13 @@ const placeOf = (p: MountPlace): Place => (p.channels ? { layout: "collection", 
 const isAt = (m: MountPlace, key: string) => placeKey(placeOf(m)) === key;
 /** Whether one of the app's places stands for a layout it shares, when the app did not name the place on screen. */
 const standsFor = (m: MountPlace, layout: LayoutId) => m.layout === layout && m.layout !== "record" && !m.channels && !m.draft;
+/**
+ * Step 1.58, Lines' door 18: a Canvas place the app named by its own pointer. It keeps that pointer, as a draft place
+ * does, so a second Canvas place is never taken for the first. Outside the component, row P6.
+ */
+const isNamedCanvas = (all: readonly MountPlace[], p: Place) => p.layout === "canvas" && !!p.of && all.some((m) => m.layout === "canvas" && !m.draft && isAt(m, placeKey(p)));
+/** Step 1.58, Lines' door 20: the app's place a placeRef names, by its id. Outside the component, row P6. */
+const placeNamed = (all: readonly MountPlace[], r: Ref) => all.find((m) => m.id === r.id) ?? null;
 
 /**
  * Where a place on screen is in the app's places: the one with its key, or the first of its layout. A record or a
@@ -371,7 +386,10 @@ const standsFor = (m: MountPlace, layout: LayoutId) => m.layout === layout && m.
  */
 const placeIndex = (all: readonly MountPlace[], key: string, layout: LayoutId, channels: boolean): number => {
   const exact = all.findIndex((m) => isAt(m, key));
-  return exact >= 0 || channels ? exact : all.findIndex((m) => standsFor(m, layout));
+  if (exact >= 0 || channels) return exact;
+  // Step 1.58, door 18: a bare layout is the place of that layout the app did not name, then the first of it.
+  const bare = all.findIndex((m) => standsFor(m, layout) && !m.of);
+  return bare >= 0 ? bare : all.findIndex((m) => standsFor(m, layout));
 };
 /** Where the rail lists a place: home is Needs you, current is with Current work. */
 const railOf = (p: MountPlace) => p.rail ?? (p.layout === "brief" ? "home" : "places");
@@ -788,8 +806,9 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   // Row S20: places. A place is what the stage shows. Each one is kept as it was left, for this tab: its floats, its
   // open folds, and its scroll. A float kept open travels to the next place. A reload brings the place back as it was.
   // One form for each place: a Record with no record named is the first record, so it is one place, not two.
-  // Step 1.47: a place that opens a draft keeps its pointer, as Channels does.
-  const normal = (p: Place): Place => (p.layout === "record" ? recordPlace(p.of ?? firstRecord) : isChannels(p) ? { layout: "collection", of: CHANNELS } : isDraftPlace(p) ? p : { layout: p.layout });
+  // Step 1.47: a place that opens a draft keeps its pointer, as Channels does. Step 1.58, Lines' door 18: so does a Canvas
+  // place the app named by its own pointer.
+  const normal = (p: Place): Place => (p.layout === "record" ? recordPlace(p.of ?? firstRecord) : isChannels(p) ? { layout: "collection", of: CHANNELS } : isDraftPlace(p) || isNamedCanvas(given, p) ? p : { layout: p.layout });
   const [startPlace] = useState<Place>(() => normal(placeFromUrl(new URL(window.location.href), { layout: "brief" })));
   const [memory] = useState(() => placeMemory(tab));
   const [folds] = useState(() => {
@@ -1043,6 +1062,11 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   // Row S2, as amended Dec 4: a rail item, a tab, a pin, Back and Forward, and Open the full record change the stage.
   const go = (next: LayoutId) => places.go(next === "record" && firstRecord ? { layout: next, of: firstRecord } : { layout: next });
   const goTo = (p: MountPlace) => places.go(placeOf(p));
+  /** Step 1.58, door 20: the key of the place a placeRef names, or null when the app has no such place. */
+  const placeKeyOf = (r: Ref) => {
+    const m = placeNamed(given, r);
+    return m ? placeKey(normal(placeOf(m))) : null;
+  };
   // Row S22, Nate's pick on Dec 5: "A worded button in the record's header that names where it goes, like Back to the
   // Brief." It does what Back does. A record is named by its title, read from the engine. With nowhere to go back to,
   // as in a new tab, it goes to the Brief.
@@ -1178,7 +1202,14 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   // Step 1.35, row S26: with the chat at the stage, Swap puts the chat in the side pane, and the stage comes back.
   const stageSwap = chatAt ? <SwapButton at="stage" onSwap={() => chatDo({ type: "swap" })} /> : !traded && layout !== "canvas" ? <SwapButton at="stage" onSwap={trade} /> : null;
   // Step 1.10. Every row and figure opens a float from where it was clicked. Row S2: the layout under it stays.
-  const open = (r: Ref, from?: DOMRect) => floats.open(r, from);
+  // Step 1.58, Lines' door 20: one that names a place of the app's own goes there, as a rail item does, and asks the
+  // place's surface to open what it names. A placeRef that names no place of the app's opens a float, which says so.
+  const open = (r: Ref, from?: DOMRect) => {
+    const to = isPlace(r) ? placeNamed(given, r) : null;
+    if (!to) return floats.open(r, from);
+    goTo(to);
+    if (r.open && to.surface) surfaces?.[to.surface]?.open?.(r.open);
+  };
   // Ask on a card puts the card in the tray and takes you to the ask box. Step 1.29: on a phone, its sheet.
   const ask = (card: FeedCard) => {
     if (!tray.has(card)) tray.toggle(card);
@@ -1428,9 +1459,10 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
     id: `pin-${r.app}-${r.type}-${r.id}`,
     label: r.label,
     glyph: "•",
-    current: !isNote(r) && places.key === placeKey({ layout: "record", of: r }),
+    current: isPlace(r) ? placeKeyOf(r) === places.key : !isNote(r) && places.key === placeKey({ layout: "record", of: r }),
     // Row S28, Nate's answer: "Open the note as a float, with a link to its thing"
-    onSelect: () => (isNote(r) ? floats.open(r) : places.go({ layout: "record", of: r })),
+    // Step 1.58, door 20: a pinned place goes to the place.
+    onSelect: () => (isNote(r) ? floats.open(r) : isPlace(r) ? open(r) : places.go({ layout: "record", of: r })),
     unpin: () => rail.toggle(r),
     // Row S7e, Nate's pick on channel-more-ways: a pin's menu offers Open its channel.
     on: r,
@@ -1558,7 +1590,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
       <>
         <FloatLayer f={floats} traded={traded} />
         {/* Row S23: right click, anywhere in the shell. Its one new action is Clear all floats. */}
-        <RightClick f={floats} />
+        <RightClick f={floats} open={open} />
         {/* Row S27: Find anything. What this person kept and the app's places, here. The app's records, through the seam. */}
         <FindAnything
           app={app.name}
@@ -1711,6 +1743,10 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
       </SidePane>
     ),
     trade: { traded, sideOpen, place: placeName, onSide: setSideOpen, onTrade: trade },
+    // Step 1.62, row S14: the page's one top heading. A record draws its own, its title. Every other page, and a record
+    // still being read, gets the shell's, the place's name.
+    heading: placeName,
+    headed: layout === "record" && (view != null || recordGone),
     sideFloats: <FloatLayer f={floats} side />,
     widths,
     onWidths: keep,
