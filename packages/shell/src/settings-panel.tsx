@@ -2,7 +2,9 @@ import { looks as baseLooks, type Theme } from "@wxbase/tokens";
 import { cx } from "@wxbase/ui";
 import { type ReactNode, useId } from "react";
 import type { ModeSetting, Settings, StripWay } from "./settings";
-import { modeSettings, spacingIds, stripWays } from "./settings";
+import { micKeyIds, modeSettings, spacingIds, stripWays } from "./settings";
+import { MIC_KEYS } from "./mic-keys";
+import { usePhone } from "./phone";
 
 // Settings, in the rail. Step 1.23. Nate on Dec 7: "It's a good time to build the settings menu and include the
 // configuration options from the configuration bar with a toggle to show the bar or not." A person's own settings are the
@@ -101,8 +103,9 @@ export function SettingsSwitch({ label, hint, on, onChange }: { label: string; h
  * The rail's Settings. A person's own: a look, light or dark, and spacing, kept on this device for each person, row L1.
  * Then whatever the app passes in.
  */
-/** `looks` are the looks there are: the base's, or a lookSet with the app's own. */
-export function SettingsPanel({ settings, onChange, more, looks = baseLooks }: { settings: Settings; onChange: (next: Partial<Settings>) => void; more?: ReactNode; looks?: readonly Theme[] }) {
+/** `looks` are the looks there are: the base's, or a lookSet with the app's own. `hears` is whether this browser can hear: with false, no key to talk is offered. */
+export function SettingsPanel({ settings, onChange, more, looks = baseLooks, hears = true }: { settings: Settings; onChange: (next: Partial<Settings>) => void; more?: ReactNode; looks?: readonly Theme[]; hears?: boolean }) {
+  const phone = usePhone();
   return (
     <div data-settings="" className="grid gap-5">
       <SettingsGroup title="Yours">
@@ -112,6 +115,13 @@ export function SettingsPanel({ settings, onChange, more, looks = baseLooks }: {
         {/* Step 1.27, Nate's note on strip-way-setting: Settings lists it, "with a line that says it shows on a phone and
             on a narrow stage. The filter menu stays the quick door. Both show the same value." */}
         <StripWayChoice label="Strip" value={settings.strip} onChange={(strip) => onChange({ strip })} where="Shows on a phone, and when the page is narrow." inRail />
+        {/* Step 1.72, row A8: Nate's ruling, Dec 20, "Each person can change it in the settings." A phone has no such key. */}
+        {phone || !hears ? null : (
+          <div className="grid gap-1">
+            <SettingsChoice label="Key to talk" value={settings.mic} options={micKeyIds.map((id) => ({ id, name: MIC_KEYS[id]?.press.join(" ") ?? "None" }))} onChange={(mic) => onChange({ mic })} />
+            <p className="m-0 text-xs text-rail-text-2">Hold it to talk into the box you are in. {settings.mic === "ctrl-space" ? "Windows takes this one where a Chinese keyboard is set up." : ""}</p>
+          </div>
+        )}
       </SettingsGroup>
       {more}
     </div>

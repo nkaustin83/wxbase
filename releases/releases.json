@@ -116,6 +116,61 @@
       "version": "0.6.11",
       "date": "2026-12-18",
       "packages": "sha256:42221bb99bb609d8342e33b53dad80ae6e0ee1be0ba7d9d3bd9210043773445b"
+    },
+    {
+      "version": "0.6.12",
+      "date": "2026-12-19",
+      "packages": "sha256:35f743c8c933db2235a198e1bb260dbac5372ae48b547727257a3e59801ff148"
+    },
+    {
+      "version": "0.6.13",
+      "date": "2026-12-19",
+      "packages": "sha256:dd9696bc800377692820a680dbd30672f015a55829d593987fd2243a16ea0e9a"
+    },
+    {
+      "version": "0.6.14",
+      "date": "2026-12-19",
+      "packages": "sha256:19d1592ced785677acb2fa1255c148aa949ea2e1829409702c735b0e5fcf721f"
+    },
+    {
+      "version": "0.6.15",
+      "date": "2026-12-19",
+      "packages": "sha256:06308fac362d7da00354036b0663be1f5c8c06ab9297abd97c75397ecd574d49"
+    },
+    {
+      "version": "0.7.0",
+      "date": "2026-12-19",
+      "packages": "sha256:9ef238e1f1a9102e6444f4a33c0a3e7c6c48d34cf0d46d455af0a46031e75f77"
+    },
+    {
+      "version": "0.7.1",
+      "date": "2026-12-19",
+      "packages": "sha256:622b843291b42e0f6f343eba5e33b556e337940f4cd8982536e1021999258a12"
+    },
+    {
+      "version": "0.7.2",
+      "date": "2026-12-19",
+      "packages": "sha256:722304ef1b2f0f236368821048084ecc0511f60508cc4f718a34c6ba5262f828"
+    },
+    {
+      "version": "0.7.3",
+      "date": "2026-12-20",
+      "packages": "sha256:838c1b83e23523df60f01c508c4201de1bf3e022292e6bf935ff83c25e36322b"
+    },
+    {
+      "version": "0.7.4",
+      "date": "2026-12-20",
+      "packages": "sha256:525ed89dfc38f6d6faefd5e2246b388da0b35050d5c4e911d8774cb76bc71599"
+    },
+    {
+      "version": "0.7.5",
+      "date": "2026-12-20",
+      "packages": "sha256:6a19099404f6c66fb9a07babe5dd148c438eac886c93e547ed35a0a9dcd5e4e5"
+    },
+    {
+      "version": "0.7.6",
+      "date": "2026-12-21",
+      "packages": "sha256:8da0ed7cc43ec24020ec28bafa9f488c8ffc569f16d4884d6dfc9a85bfd509b7"
     }
   ]
 }

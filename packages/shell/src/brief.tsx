@@ -25,9 +25,20 @@ export type BriefMarks = {
   unfiled: Readonly<Record<string, true>>;
   /** Row F9, from step 1.19: the one decision a person put first with Do this first. One card at a time. */
   first: string | null;
+  /** Step 1.76, row S8: what each card marked Done asked of the person then, and when. See brief-marks.ts. */
+  asked: Readonly<Record<string, Asked>>;
+  /** Step 1.76: a card that came back open because what it asks changed since its Done. It says so until it is done again. */
+  changed: Readonly<Record<string, true>>;
 };
-export const noMarks: BriefMarks = { done: {}, later: {}, unfiled: {}, first: null };
+/** What a card asked when it was marked Done: askOf(card), and the time of the Done. */
+export type Asked = { ask: string; at: string };
+export const noMarks: BriefMarks = { done: {}, later: {}, unfiled: {}, first: null, asked: {}, changed: {} };
 
+/**
+ * Step 1.76, row S8. Nate's pick on kept-done-changed, Dec 21: "It comes back open when what it asks of you changes". A card
+ * that came back open says so.
+ */
+const CHANGED = "Changed since you marked it done.";
 /** Done's receipt. Only a card marked done this way gets Undo: a call that ran went through the app. */
 const MARKED_DONE = "Marked done by you.";
 /** Row F9, Nate's answer on first-motion: "the cards glide for 180 ms". None under reduced motion, row L6. */
@@ -239,6 +250,8 @@ type CardState = {
   /** Row F11: the ring that says where a person is. Not on the outlined card, which already says where to start. */
   ringed: boolean;
   done: Sentence | undefined;
+  /** Step 1.76, Nate's pick on kept-done-changed, Dec 21: it says "Changed since you marked it done". */
+  changed: boolean;
   later: boolean;
   first: boolean;
   canFirst: boolean;
@@ -291,6 +304,11 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
       <header className="flex min-w-0 flex-wrap items-center gap-2">
         {current ? <StartHere next={moved} /> : null}
         <Tag>{card.kind}</Tag>
+        {s.changed ? (
+          <span data-changed="" className="text-xs text-text-2">
+            {CHANGED}
+          </span>
+        ) : null}
         <span className="text-xs text-text-2 @max-wide:hidden">{by}</span>
         <Pin card={card} pin={pin} />
       </header>
@@ -595,6 +613,7 @@ export function Brief(props: BriefProps) {
     moved,
     ringed: id === ringAt,
     done: marks.done[id],
+    changed: !!marks.changed[id],
     later: !!marks.later[id],
     first: id === firstId,
     // Row F10: not on the outlined card, not on a card set aside, and never on a line, which a decision goes before.

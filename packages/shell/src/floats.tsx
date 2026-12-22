@@ -118,7 +118,7 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
   }, [floats]);
 
   // Esc closes the top float. It never cancels a run. From the planning doc's keys. An Esc that something over the
-  // floats used, like the menu or a preview, is that thing's alone.
+  // floats used, like the menu, is that thing's alone.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -171,8 +171,6 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
     box,
     ghost,
     top: topOf(floats),
-    /** How a record is read, for a mention's preview. */
-    resolve,
     /** Row S23: whether Bring them back is offered, right after Clear all floats. */
     cleared: cleared !== null,
     /** The layer's own size, watched, so a snapped float fills its half and no float runs under the stage's edge. */

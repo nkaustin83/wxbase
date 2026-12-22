@@ -1,11 +1,25 @@
 // The work pane's state: the proposal waiting for a yes, the run being followed, and what it made. Everything comes from
 // the seam. Step 1.9. Step 1.45 moved it from the lab into the base, since it is the mount's: every app's pane follows a
 // run the same way, row W2.
-import { type Actor, type AgentPort, type HistoryEntry, type Output, type ProgressEvent, type Proposal, type Result, type Run, textOf } from "@wxbase/contracts";
+import { type Actor, type AgentPort, type HistoryEntry, type Outcome, type Output, type ProgressEvent, type Proposal, type Result, type Run, textOf } from "@wxbase/contracts";
 import type { Seam } from "@wxbase/seam";
 import { useEffect, useState } from "react";
 
 const ENDS = new Set<Run["stage"]>(["done", "failed", "stuck", "cancelled"]);
+
+/**
+ * Step 1.63, Lines' door 14: a person's yes or no on a proposal in the pane. One the port asked for goes back through the
+ * port, so its turn ends there. One it never asked for, like the proposal a stage Accept's "asks" outcome holds, goes to
+ * the seam's own decide. Before, that yes found no ask on the port and reached nothing.
+ */
+export async function answerProposal(port: AgentPort, engine: Pick<Seam, "decide">, proposal: string, yes: boolean, who: Actor): Promise<{ proposal: Proposal | null; outcome: Outcome | null }> {
+  const open = port.open().find((a) => a.kind === "yes-no" && a.proposal.id === proposal);
+  if (open) {
+    const r = await port.respond(open.id, { kind: "yes-no", yes }, who);
+    return { proposal: r.asked.kind === "yes-no" ? r.asked.proposal : null, outcome: r.outcome };
+  }
+  return engine.decide(proposal, yes, who);
+}
 
 export function useWork(engine: Seam, who: Actor, port: AgentPort) {
   const [proposal, setProposal] = useState<Proposal | null>(null);
@@ -69,16 +83,13 @@ export function useWork(engine: Seam, who: Actor, port: AgentPort) {
       setOutputs([]);
     },
     // Step 1.32: a yes or a no answers the port's open ask for this proposal. A yes acts as this person's own click.
+    // Step 1.63, door 14: one the port never asked for, as a stage Accept's, goes to the seam. See answerProposal.
     async decide(yes: boolean) {
       if (!proposal) return;
-      const id = proposal.id;
-      const open = port.open().find((a) => a.kind === "yes-no" && a.proposal.id === id);
-      if (!open) return;
       setBusy(true);
-      const r = await port.respond(open.id, { kind: "yes-no", yes }, who);
-      if (r.asked.kind === "yes-no") setProposal(r.asked.proposal);
+      const r = await answerProposal(port, engine, proposal.id, yes, who).finally(() => setBusy(false));
+      if (r.proposal) setProposal(r.proposal);
       if (r.outcome?.outcome === "done") follow(r.outcome.run, r.outcome.result);
-      setBusy(false);
     },
     async resume() {
       if (!runId) return;

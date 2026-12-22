@@ -222,6 +222,15 @@ export function LineWords({ words, names, agent }: { words: Sentence; names: rea
 
 type Shown = { old: Readonly<Record<string, true>>; removedWords: Readonly<Record<string, true>> };
 
+/** Step 1.66, Lines' door 23: whether this person is offered Remove. The app says, or else only its author. */
+export const mayRemove = (l: Line, me: Person) => l.removable ?? (l.by.kind === "person" && l.by.id === me.id);
+/** What a removed line says to this person. Row S7e. */
+export function removedWords(l: Line, me: Person): string {
+  const by = l.removedBy ?? l.by;
+  if (by.kind === "person" && by.id === me.id) return "Removed by you.";
+  return l.removedBy ? "Removed by the owner." : "Removed by its author.";
+}
+
 /** One line, dense or stacked, with what can be done to it. */
 function LineRow(props: {
   line: Line;
@@ -252,7 +261,7 @@ function LineRow(props: {
   const name = <b className="font-label">{who}</b>;
   const words = l.removed ? (
     <span data-removed="" className="text-text-2">
-      {mine ? "Removed by you." : "Removed by its author."}
+      {removedWords(l, me)}
       {mine && l.words !== undefined ? (
         <>
           {" "}
@@ -321,14 +330,14 @@ function LineRow(props: {
             </Button>
           ) : null}
           {mine ? (
-            <>
-              <Button tone="quiet" data-menu-item="" onClick={() => onChange(l)}>
-                Change
-              </Button>
-              <Button tone="quiet" data-menu-item="" onClick={() => onRemove(l, false)}>
-                Remove
-              </Button>
-            </>
+            <Button tone="quiet" data-menu-item="" onClick={() => onChange(l)}>
+              Change
+            </Button>
+          ) : null}
+          {mayRemove(l, me) ? (
+            <Button tone="quiet" data-menu-item="" onClick={() => onRemove(l, false)}>
+              Remove
+            </Button>
           ) : null}
         </>
       )}

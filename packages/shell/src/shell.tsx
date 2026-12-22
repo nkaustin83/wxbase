@@ -9,7 +9,7 @@ import { needsWords } from "./needs";
 import { usePhone } from "./phone";
 import { onShowRail, railView, useRailView } from "./rail-view";
 import { FilterMenu } from "./filter-menu";
-import type { StripWay } from "./settings";
+import type { MicKeyId, StripWay } from "./settings";
 import { askSheet } from "./ask-sheet";
 import { useHoldToPeek } from "./hold";
 import { FilterDoor, StripSlot, StripWays } from "./strip";
@@ -122,6 +122,8 @@ export type ShellProps = {
   phoneChat?: ReactNode;
   /** Step 1.56, Lines' door 17: the app leaves the dock's chat out, so the keys page does not list its key. */
   noChat?: boolean;
+  /** Step 1.72, row A8: the key that holds the mic, for the keys page to list. None: the page lists none. */
+  micKey?: MicKeyId;
   /**
    * Step 1.62, row S14: the page's one top heading, the place's name. The shell draws it for a screen reader, first in
    * the page, unless the stage draws its own, as a record does with its title. Then give `headed`.
@@ -209,7 +211,7 @@ export function ShellPage({ children }: { children: ReactNode }) {
   );
 }
 
-export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, heading, headed = false }: ShellProps) {
+export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, micKey = "none", heading, headed = false }: ShellProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const frame = useFrame(frameRef);
   // A phone's frame, Nate's Dec 7 handoff: a top row, the strip, the page, and a bottom row. The rail opens from the
@@ -662,7 +664,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
           {sideShown ? edge("pane") : null}
         </>
       ) : null}
-      <KeysPage noChat={noChat} />
+      <KeysPage noChat={noChat} mic={micKey} />
     </div>
     </FilterDoor>
     </StripWays>

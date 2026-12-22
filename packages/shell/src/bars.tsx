@@ -52,8 +52,8 @@ function Figure({ figure, onOpen }: { figure: Glance; onOpen: (r: Ref, from?: DO
  * number, with its name, opens what it counts, row S5. Row F8, his words: "Folded, each number shows with its name, and
  * its reading shows when the glance is open." Open, each figure shows once, whole, with its reading. Open or folded is
  * kept for each person when the app passes it in. Its words wrap and are never cut, on a phone too.
- * Row S21, Nate on Dec 5: "The numbers in the glance's sentence are mentions too. Same mark." So each one previews
- * what it counts when pointed at, and keeps it as a float when clicked.
+ * Row S21, Nate on Dec 5: "The numbers in the glance's sentence are mentions too. Same mark." So a click on
+ * one opens what it counts as a float.
  */
 export function GlanceStrip({
   figures,

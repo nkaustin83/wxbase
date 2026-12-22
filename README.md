@@ -29,10 +29,43 @@ Never edit the copy. What an app adds comes through a door: a theme file, conten
 
 To update, run the pull again with `--at HEAD`. It prints the upgrade note of every release between the one your lock holds and the new one, oldest first. Without `--at`, the pull fetches the commit your lock names. An app may keep only `wxbase/wxbase.lock.json` in git and pull the rest on each clone.
 
+## Taking one part
+
+The pull above is for an app built on the base. To take one part into an app of your own, this repo is also a registry for [shadcn's CLI](https://ui.shadcn.com/docs/registry/github). Name a commit, so you get the same files each time:
+
+```
+npx shadcn@latest add nkaustin83/wxbase/button#<commit>
+```
+
+Then add one line to your CSS, after Tailwind 4:
+
+```
+@import "tailwindcss";
+@import "./components/ui/wx/wx.css";
+```
+
+The parts: button, card, count, float-frame, fold, icon, notice, point-menu, tag, tip.
+
+What you take is your own copy. It isn't pinned after it lands, nothing updates it, and no check fails when you edit it. Three things to know:
+- WX's theme replaces Tailwind's own, so a class like `bg-red-500` stops working, and another set's colors do too.
+- It wears vanilla. For dark, put `data-look="vanilla" data-mode="dark"` on the page's `html`.
+- To take a newer one over an older one, add `--overwrite`. Without it the CLI keeps the files you have.
+
 ## Releases
 
 Each release has a 0.x number and an upgrade note for a build agent, in `releases/`. The second number moves for a change an app has to act on. The third moves for one it need not. Newest first:
 
+- [0.7.6](releases/0.7.6.md), Dec 21, 2026
+- [0.7.5](releases/0.7.5.md), Dec 20, 2026
+- [0.7.4](releases/0.7.4.md), Dec 20, 2026
+- [0.7.3](releases/0.7.3.md), Dec 20, 2026
+- [0.7.2](releases/0.7.2.md), Dec 19, 2026
+- [0.7.1](releases/0.7.1.md), Dec 19, 2026
+- [0.7.0](releases/0.7.0.md), Dec 19, 2026
+- [0.6.15](releases/0.6.15.md), Dec 19, 2026
+- [0.6.14](releases/0.6.14.md), Dec 19, 2026
+- [0.6.13](releases/0.6.13.md), Dec 19, 2026
+- [0.6.12](releases/0.6.12.md), Dec 19, 2026
 - [0.6.11](releases/0.6.11.md), Dec 18, 2026
 - [0.6.10](releases/0.6.10.md), Dec 17, 2026
 - [0.6.9](releases/0.6.9.md), Dec 17, 2026

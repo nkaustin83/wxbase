@@ -1,0 +1,27 @@
+/* What a WX part needs to look right, in one import. Put it after tailwindcss in your own CSS:
+     @import "tailwindcss";
+     @import "./components/ui/wx/wx.css";
+   It replaces Tailwind's own theme, so a class like bg-red-500 stops working, and another set's colors do too. */
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+@import "./wx-theme.css";
+@import "./wx-tokens.css";
+@import "./wx-ui.css";
+
+/* A part takes its font, its size, and its line height from the page around it. */
+@layer base {
+  :root {
+    font-family: var(--wx-font-ui);
+    font-size: var(--wx-base);
+    line-height: var(--wx-leading);
+  }
+  body {
+    margin: 0;
+    background: var(--wx-bg);
+    color: var(--wx-text);
+  }
+}

@@ -23,9 +23,16 @@ export const modeSettings: readonly ModeSetting[] = [...modes, "system"];
 /** The mode the page shows: the person's pick, or the device's while they follow the system. */
 export const modeShown = (mode: ModeSetting, systemDark: boolean): Mode => (mode === "system" ? (systemDark ? "dark" : "light") : mode);
 
-export type Settings = { look: string; mode: ModeSetting; spacing: Spacing; strip: StripWay };
+/**
+ * Step 1.72, row A8: the key a person holds to talk, from anywhere in the page. Nate's ruling, Dec 20: "Each person can
+ * change it in the settings." None turns it off. What each one is, and why this one is first, is in mic-keys.ts.
+ */
+export type MicKeyId = "ctrl-shift-space" | "ctrl-space" | "f8" | "none";
+export const micKeyIds: readonly MicKeyId[] = ["ctrl-shift-space", "ctrl-space", "f8", "none"];
+
+export type Settings = { look: string; mode: ModeSetting; spacing: Spacing; strip: StripWay; mic: MicKeyId };
 /** The base's own: a person it has not seen starts here, unless the app gives its own, as AppMount's `defaults`. */
-export const defaultSettings: Settings = { look: lookIds[0] ?? "vanilla", mode: "light", spacing: "comfortable", strip: "strip" };
+export const defaultSettings: Settings = { look: lookIds[0] ?? "vanilla", mode: "light", spacing: "comfortable", strip: "strip", mic: "ctrl-shift-space" };
 export const spacingIds = Object.keys(spacings) as Spacing[];
 
 /** One user's key. A user is named by a plain id, like "ana". */
@@ -43,6 +50,7 @@ export function parseSettings(raw: unknown, ids: readonly string[] = lookIds, fa
     mode: pick(r["mode"], modeSettings, fallback.mode),
     spacing: pick(r["spacing"], spacingIds, fallback.spacing),
     strip: pick(r["strip"], stripWays, fallback.strip),
+    mic: pick(r["mic"], micKeyIds, fallback.mic),
   };
 }
 
@@ -128,12 +136,12 @@ export function glanceStore(store: KeyStore) {
   };
 }
 
-const pinsKeyOf = (user: string) => `wx.pins.${user}`;
+export const pinsKey = (user: string) => `wx.pins.${user}`;
 /** Row S7a: what a person pinned to the rail, kept for them on this device, in the order they pinned it. */
 export function pinsStore(store: KeyStore) {
   const read = (user: string): Ref[] => {
     try {
-      const v = JSON.parse(store.getItem(pinsKeyOf(user)) ?? "[]") as unknown;
+      const v = JSON.parse(store.getItem(pinsKey(user)) ?? "[]") as unknown;
       return Array.isArray(v) ? v.filter((r): r is Ref => !!r && typeof r === "object" && typeof (r as Ref).id === "string" && typeof (r as Ref).label === "string") : [];
     } catch {
       return [];
@@ -141,11 +149,11 @@ export function pinsStore(store: KeyStore) {
   };
   return {
     read,
-    write: (user: string, pins: readonly Ref[]) => store.setItem(pinsKeyOf(user), JSON.stringify(pins)),
+    write: (user: string, pins: readonly Ref[]) => store.setItem(pinsKey(user), JSON.stringify(pins)),
   };
 }
 
-const notesKeyOf = (user: string) => `wx.notes.${user}`;
+export const notesKey = (user: string) => `wx.notes.${user}`;
 
 /**
  * Row S7b, from step 1.18: a person has an id. A note kept before then names its maker by name only. It is kept under
@@ -163,7 +171,7 @@ export function notesStore(store: KeyStore) {
   return {
     read: (user: string): Annotation[] => {
       try {
-        const v = JSON.parse(store.getItem(notesKeyOf(user)) ?? "[]") as unknown;
+        const v = JSON.parse(store.getItem(notesKey(user)) ?? "[]") as unknown;
         return Array.isArray(v)
           ? v.flatMap((n) => {
               const r = Annotation.safeParse(withMakerId(n, user));
@@ -174,7 +182,7 @@ export function notesStore(store: KeyStore) {
         return [];
       }
     },
-    write: (user: string, notes: readonly Annotation[]) => store.setItem(notesKeyOf(user), JSON.stringify(notes.map((n) => Annotation.parse(n)))),
+    write: (user: string, notes: readonly Annotation[]) => store.setItem(notesKey(user), JSON.stringify(notes.map((n) => Annotation.parse(n)))),
   };
 }
 

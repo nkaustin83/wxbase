@@ -64,6 +64,8 @@ export type DemoOptions = {
    * and makes one more output, whose finish links it. None unless the lab asks.
    */
   linkOut?: { label: string; address: string };
+  /** Step 1.66, Lines' door 23: the id of the person who owns the app, who may remove any line they see. None unless asked. */
+  owner?: string;
 };
 
 const APP = "demo";
@@ -197,6 +199,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     data: o.data,
     now: o.now,
     store: o.talkStore,
+    owner: o.owner,
     titleOf: (p) => (p.type === "top" ? (p.id === o.data.top.id ? o.data.top.title : null) : p.type === "item" ? (items.get(p.id)?.title ?? null) : null),
   });
   // Row J1: the demo app's own lane, with its own questions and lines. A rule finds a likely copy first. The lane only

@@ -11,7 +11,8 @@ import { createContext, type ReactNode, use, useEffect, useRef, useState, useSyn
 import { agentAnswer } from "./agent-talk";
 import { toAsk, askSheet } from "./ask-sheet";
 import { GlanceStrip, type PaneTab, PhoneTabs, SidePane, SwapButton, TopBar } from "./bars";
-import { Brief, briefCount, type BriefMarks, namedCount, noMarks } from "./brief";
+import { Brief, briefCount, type BriefMarks, namedCount } from "./brief";
+import { marksKey, marksStore, settledByFeed, settledByTalk, stamped } from "./brief-marks";
 import { type BriefFilter, BriefFilterChoice, briefDated, briefFilterOn, briefTypes, noBriefFilter } from "./brief-filter";
 import { ChannelsPlace, type TalkFilter, talkFilters } from "./channels";
 import {
@@ -40,10 +41,11 @@ import {
   keptChatStore,
 } from "./chat";
 import { AskBox, Tray } from "./dock";
-import { DraftFrame, draftStore, type DraftSurfaces, fitDraft, type OpenDraft } from "./draft";
+import { article, DraftFrame, type DraftPlace, draftStore, type DraftSurfaces, fitDraft, type PlacedDraft } from "./draft";
 import { FindAnything, FindButton, type FindPlace, type Kept, showFind } from "./find";
 import { FloatLayer, type Floats, floatsInRail, unsentInRail, useFloats, usePhone } from "./floats";
 import { type AppStore, appStore } from "./kept-keys";
+import { useKept } from "./kept-state";
 import { CanvasFrame, CollectionFrame, GoneRecord, RecordFrame, RunFrame } from "./layouts";
 import { Mentions, Said } from "./mention";
 import { RightClick } from "./menu";
@@ -52,10 +54,11 @@ import { opensRef } from "./opens";
 import { type Place, placeFromUrl, placeKey, placeMemory, usePlaces } from "./places";
 import { type AppMark, Rail, type RailItem } from "./rail";
 import { showSettings } from "./rail-view";
-import { defaultSettings, type KeyStore, glanceStore, modeShown, notesStore, pinsStore, railStore, type Settings, settingsStore, type StripWay, tradeStore, type Widths, widthsStore } from "./settings";
+import { defaultSettings, type KeyStore, glanceStore, modeShown, notesKey, notesStore, pinsKey, pinsStore, railStore, type Settings, settingsStore, type StripWay, tradeStore, type Widths, widthsStore } from "./settings";
 import { SettingsChoice, SettingsPanel } from "./settings-panel";
 import { type LayoutId, layouts, Shell, type ShellProps } from "./shell";
-import { browserRecognizer, type Recognizer, SpeechProvider } from "./speech";
+import { MicKeyListener } from "./mic-key";
+import { browserRecognizer, type Recognizer, SpeechProvider, useSpeech } from "./speech";
 import { GuardsContext, type Region, Stopped, type WayBack } from "./stopped";
 import { useSystemDark } from "./system-mode";
 import { ChannelView, StartThread, TalkContext, TalkMark, useTalk } from "./talk";
@@ -165,6 +168,11 @@ export type AppMountProps = {
    * base's chat, in its own words. Read once, as the mount mounts.
    */
   chat?: ChatWords | false | undefined;
+  /**
+   * Step 1.64, Lines' door 16: with no plug, what the dock says to an ask it cannot read, in the app's own words, such as
+   * the actions it has. None: the base's, which names no action. Read once, as the mount mounts.
+   */
+  noAgent?: string | undefined;
   places: readonly MountPlace[];
   /** The app's own parts, by name. For now what a Canvas draws. */
   surfaces?: Readonly<Record<string, MountSurface>> | undefined;
@@ -214,7 +222,13 @@ export type AppMountProps = {
  * action, and the box says so.
  */
 const NO_PLUG = "No agent is plugged in. An ask that names an action still works.";
-const NO_PLUG_UNREAD = "No agent is plugged in, so only an ask that names an action works. Try close, archive, or send a reminder about, then an item.";
+/**
+ * Step 1.64, Lines' door 16: what the dock says to an ask it cannot read when no agent is plugged in. The base names no
+ * action, since only the app knows its own. Before, it named the demo's: close, archive, and send a reminder about.
+ */
+export const NO_AGENT_WORDS = "No agent is plugged in, so only an ask that names one of this app's actions works.";
+/** Step 1.64: the app's own words for that, or the base's. Words that are only spaces are none. */
+export const noAgentWords = (given?: string) => (given?.trim() ? given.trim() : NO_AGENT_WORDS);
 const readNothing: Reader = () => null;
 
 /** Step 1.56: the kept chats an app with no chat shows. */
@@ -289,6 +303,25 @@ const goneOf = (heard: Heard | null, l: Line): boolean => {
  * Collection place, told apart from Orders by what it is about.
  */
 const CHANNELS: Pointer = { app: "wx", type: "place", id: "channels" };
+/** The ask line's words for a draft that came back. Step 1.73: shown only while that draft is, since a person can leave it. */
+const DRAFT_SHOWS = "The draft is on the stage.";
+const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+/** Step 1.73: the place the app gives a shape's drafts, or null when it gives none. */
+function draftHome(all: readonly MountPlace[], shape: string): { key: string; at: DraftPlace } | null {
+  const p = all.find((x) => x.draft === shape);
+  if (!p) return null;
+  const at = placeOf(p);
+  return { key: placeKey(at), at };
+}
+/** The talk about a record that is gone, if any was kept. */
+const goneTalkOn = (heard: Heard | null, on: Pointer) => heard?.talk.find((t) => t.gone && t.on.app === on.app && t.on.type === on.type && t.on.id === on.id);
+/** The list a place shows: its own, or the first one the app gives. */
+const listOf = (here: MountPlace | null, all: readonly MountPlace[]): MountPlace["list"] => here?.list ?? all.find((p) => p.list)?.list;
+/** What the app calls the place its drafts of this shape live in. Out here, so both React compilers read it alike, row P6. */
+const draftPlaceName = (all: readonly MountPlace[], shape: string): string => all.find((p) => p.draft === shape)?.name ?? "its place";
+/** The drafts with one place's put in, or taken out. Outside the component: the compiler reads no computed key. */
+const withDraft = (now: Readonly<Record<string, PlacedDraft>>, key: string, d: PlacedDraft | null): Record<string, PlacedDraft> =>
+  d ? { ...now, [key]: d } : Object.fromEntries(Object.entries(now).filter(([k]) => k !== key));
 /** Step 1.47: a Canvas place that opens a draft, by its pointer. */
 const isDraftPlace = (p: Place) => p.layout === "canvas" && p.of?.app === "wx" && p.of.type === "draft";
 const isChannels = (p: Place) => p.layout === "collection" && p.of?.app === CHANNELS.app && p.of.type === CHANNELS.type && p.of.id === CHANNELS.id;
@@ -346,6 +379,13 @@ const answerFrom =
     const doing = read(words, { app, scope: [], selection: [...about], attachments: [] }) !== null;
     return agentAnswer(seen, doing);
   };
+
+/**
+ * Step 1.76, row S8: every change the Brief makes to its marks keeps, for each card marked Done, what it asked and when.
+ * Outside the component, so both compilers leave it as written, row P6.
+ */
+const stampedBy = (setMarks: (change: (m: BriefMarks) => BriefMarks) => void, feed: Feed) => (change: (m: BriefMarks) => BriefMarks) =>
+  setMarks((m) => stamped(change(m), feed, new Date().toISOString()));
 
 /** Row S27: the Brief's cards set aside for Later, as Find lists them. Outside the component, so both compilers leave it as written. */
 const laterOf = (feed: Feed | null, marks: BriefMarks): Kept[] =>
@@ -441,8 +481,10 @@ type SettingsValues = { settings: Settings; change: (next: Partial<Settings>) =>
 const SettingsValuesContext = createContext<SettingsValues | null>(null);
 function SettingsHere() {
   const p = use(SettingsValuesContext);
+  // Row A8, step 1.72: a browser that cannot hear is offered no key to talk, as the keys page lists none.
+  const { supported } = useSpeech();
   if (!p) return null;
-  return <SettingsPanel settings={p.settings} onChange={p.change} looks={p.looks} more={p.more ? p.more(p.at) : undefined} />;
+  return <SettingsPanel hears={supported} settings={p.settings} onChange={p.change} looks={p.looks} more={p.more ? p.more(p.at) : undefined} />;
 }
 const settingsHere = <SettingsHere />;
 
@@ -480,6 +522,8 @@ type MountRailProps = {
   floats: Floats;
   phone: boolean;
   threadDrafts: Readonly<Record<string, Ref[]>>;
+  /** Step 1.73, door 15: drafts that wait in a place not on screen. */
+  waitingDrafts: readonly RailItem[];
 };
 function MountRail(p: MountRailProps) {
   return (
@@ -498,7 +542,8 @@ function MountRail(p: MountRailProps) {
       current={[...p.current, ...floatsInRail(p.floats, p.phone)]}
       // Step 1.31, Nate's answer on unsent-new-tab: Words not sent, under Current work, only while words wait in a place
       // that is closed. His answer on unsent-rail-words: "A new thread's row says what it is about".
-      unsent={(waiting) => unsentInRail(waiting, p.floats, (r) => (r.type === "new-thread" ? newThreadName(p.threadDrafts[r.id] ?? []) : r.label))}
+      // Step 1.73, door 15: a draft stays in its place, so one that waits in another place is a row here too.
+      unsent={(waiting) => [...p.waitingDrafts, ...unsentInRail(waiting, p.floats, (r) => (r.type === "new-thread" ? newThreadName(p.threadDrafts[r.id] ?? []) : r.label))]}
     />
   );
 }
@@ -524,7 +569,7 @@ export function AppMount(props: AppMountProps) {
   );
 }
 
-function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: chatGiven, places: given, surfaces, drafts: draftSurfaces, defaults, looks = baseLooks, store, settings: kept, apart, plant, bench }: AppMountProps) {
+function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: chatGiven, noAgent, places: given, surfaces, drafts: draftSurfaces, defaults, looks = baseLooks, store, settings: kept, apart, plant, bench }: AppMountProps) {
   // The bench's parts, each read from the props as it is.
   const bar = bench?.bar;
   const benchSettings = bench?.settings;
@@ -562,6 +607,9 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   const [tradeKept] = useState(() => tradeStore(local));
   const [middle, setMiddle] = useState(() => tradeKept.read(user));
   const phone = usePhone();
+  // Step 1.72, row A8: the key this person holds to talk. A phone has none, nor a browser that cannot hear.
+  const canHear = useSpeech().supported;
+  const micKey = phone || !canHear ? "none" : settings.mic;
   const [widthsKept] = useState(() => widthsStore(local));
   const [widths, setWidths] = useState<Widths | null>(() => widthsKept.read(user));
   // Row S19: this person's rail, open or hidden, kept on this device. Open until they hide it.
@@ -571,15 +619,18 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   const [glanceKept] = useState(() => glanceStore(local));
   const [glanceOpen, setGlanceOpen] = useState(() => glanceKept.read(user));
   // Row S7a: what this person pinned to the rail, kept on this device. A float is kept open, which is another thing.
-  const [pinsKept] = useState(() => pinsStore(local));
-  const [pins, setPins] = useState<Ref[]>(() => pinsKept.read(user));
+  const [pinsKept] = useState(() => {
+    const s = pinsStore(local);
+    return { key: pinsKey(user), read: () => s.read(user), write: (v: Ref[]) => s.write(user, v) };
+  });
+  const [pins, setPins] = useKept(local, pinsKept);
   const sameThing = (a: Pointer, b: Pointer) => a.app === b.app && a.type === b.type && a.id === b.id;
   const rail = {
     has: (r: Ref) => pins.some((p) => sameThing(p, r)),
     toggle: (r: Ref) => {
-      const next = pins.some((p) => sameThing(p, r)) ? pins.filter((p) => !sameThing(p, r)) : [...pins, r];
-      setPins(next);
-      pinsKept.write(user, next);
+      // Which way it goes is what this person saw when they pressed. Step 1.71: the rest is what the device holds.
+      const had = pins.some((p) => sameThing(p, r));
+      setPins((now) => (had ? now.filter((p) => !sameThing(p, r)) : now.some((p) => sameThing(p, r)) ? now : [...now, r]));
     },
   };
   // The app's places. The Brief is the base's home, so an app that names none still has Needs you.
@@ -588,13 +639,28 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   // Step 1.7. The Brief runs on the app's seam, so a verb acts through the seam. Row A2.
   const [engine] = useState(() => seam);
   const [feed, setFeed] = useState<Feed | null>(null);
-  const [marks, setMarks] = useState<BriefMarks>(noMarks);
+  // Step 1.71, row S8: the Brief's marks, kept on the device for each person, so a reload keeps Done, Later, and first.
+  const [marksKept] = useState(() => {
+    const s = marksStore(local);
+    const key = marksKey(user, apart);
+    return { key, read: () => s.read(key), write: (v: BriefMarks) => s.write(key, v) };
+  });
+  const [marks, setMarks] = useKept(local, marksKept);
   useEffect(() => {
-    void engine.feed().then(setFeed);
-  }, [engine]);
+    void engine.feed().then((f) => {
+      setFeed(f);
+      // A mark for a card the app no longer sends goes once its feed is here, and not before. From step 1.76, a card
+      // marked Done that asks something new comes back open.
+      setMarks((now) => settledByFeed(now, f, new Date().toISOString()));
+    });
+  }, [engine, setMarks]);
   // Step 1.18, row S7e: channels. The app keeps the talk. A line that names this person joins Needs you, row L4.
   // Row S7e: the agent answers in a channel or a thread when a person asks it there, for that person.
   const talk = useTalk(engine, person, { newId: newLineId, where: "web", agent: { actor: agent, answer: answerFrom(engine, app.id, agent.name) } });
+  const heardNow = talk.heard;
+  useEffect(() => {
+    if (heardNow) setMarks((now) => settledByTalk(now, namedOf(heardNow)));
+  }, [heardNow, setMarks]);
   const decisions = (feed ? briefCount(feed, marks) : 0) + namedCount(namedOf(talk.heard), marks);
   // Row S7e: who a thread may have in it. Without the app's people, only this person.
   const threadPeople = people ? [...people] : [person];
@@ -623,7 +689,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   const [asked, setAsked] = useState<Asked | null>(null);
   // Step 1.32: every ask goes through the dock's agent port, and so does a yes or a no on what it proposed. With no plug,
   // the seam's own reader takes an ask that names an action, and nothing else, row J10.
-  const [port] = useState(() => plug ?? seamPort(engine, engine.read ?? readNothing, { plug: "none", unread: NO_PLUG_UNREAD }));
+  const [port] = useState(() => plug ?? seamPort(engine, engine.read ?? readNothing, { plug: "none", unread: noAgentWords(noAgent) }));
   const portStatus = useSyncExternalStore(port.watch, port.status);
   // Step 1.34: how many asks are with the agent, so the line offers Stop only while one is.
   const [thinking, setThinking] = useState(0);
@@ -674,33 +740,49 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   // Step 1.47, row J10, Nate's pick on wx-draft: a draft on the stage, in the app's surface for its shape, until the person
   // accepts it or clears it. One they changed is kept on the device through a reload, as words not sent are.
   const [draftKeep] = useState(() => draftStore(local, user));
-  const [draft, setDraftNow] = useState<OpenDraft | null>(() => draftKeep.read(draftSurfaces));
+  // Step 1.73, Lines' door 15: a draft lives in one place, and shows there alone, so a person can go anywhere and come
+  // back to it. Its place is the one the app gives its shape, or, with none, the place it was asked for in.
+  const [placed, setPlaced] = useState<Record<string, PlacedDraft>>(() => draftKeep.read(draftSurfaces, (shape) => draftHome(given, shape) ?? { key: placeKey({ layout: "brief" }), at: { layout: "brief" } }));
   const [draftProblem, setDraftProblem] = useState<string | null>(null);
   const [draftBusy, setDraftBusy] = useState(false);
-  const setDraft = (d: OpenDraft | null) => {
-    setDraftNow(d);
-    draftKeep.keep(d);
+  const setDraftAt = (key: string, d: PlacedDraft | null) => {
+    setPlaced((now) => withDraft(now, key, d));
+    draftKeep.keep(key, d);
     setDraftProblem(null);
   };
   // A draft that came back. One that fits opens on the stage, beside the chat. One that does not never reaches a surface:
   // the person is told why, in words, nothing is kept or written, and their words stay in the box to ask again.
+  const draftWhat = (shape: string) => (draftSurfaces?.[shape]?.what ?? shape).replace(/^(a|an)\s+/i, "");
+  // Where the person is, for a draft that comes back later. The places are made further down.
+  const whereNow = useRef<{ key: string; place: Place; go: (p: Place) => void } | null>(null);
+  const keepAsked = (raw: string) =>
+    setAskTextNow((now) => {
+      const words = now || raw;
+      keepUnsent(ASK_WORDS, words);
+      return words;
+    });
   const takeDraft = (d: PortDraft, raw: string, tell: (words: string) => void): boolean => {
     const fit = fitDraft(d, draftSurfaces, agent.name, port.generated === true);
     if ("says" in fit) {
       tell(fit.says);
-      setAskTextNow((now) => {
-        const words = now || raw;
-        keepUnsent(ASK_WORDS, words);
-        return words;
-      });
+      keepAsked(raw);
       return false;
     }
-    setDraft(fit.open);
+    const here = whereNow.current;
+    if (!here) return false;
+    const home = draftHome(given, d.shape) ?? { key: here.key, at: here.place };
+    // Row S7a: what a person wrote is never thrown away, so a draft they changed is not written over by a new one.
+    if (placed[home.key]?.changed) {
+      tell(`You have ${article(draftWhat(d.shape))} you changed and have not accepted${home.key === here.key ? "" : `, in ${draftPlaceName(given, d.shape)}`}. Accept it or clear it first. Nothing changed.`);
+      keepAsked(raw);
+      return false;
+    }
+    setDraftAt(home.key, { ...fit.open, at: home.at, ...(home.key === here.key ? {} : { from: here.place }) });
+    if (home.key !== here.key) here.go(home.at as Place);
     if (chat.open && chat.size === "full") chatDo({ type: "size", size: "split" });
     askSheet.hide();
     return true;
   };
-  const draftWhat = (shape: string) => (draftSurfaces?.[shape]?.what ?? shape).replace(/^(a|an)\s+/i, "");
   // The tray takes a record, from a card or, rows S23 and A15, from the foot of its float.
   const inTray = (r: Pointer) => context.selection.some((s) => s.id === r.id && s.type === r.type);
   const trayOf = {
@@ -767,7 +849,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
       setAskText("");
       setRefused(null);
       // Short, as a phone's one line is: the frame on the stage says the rest.
-      setSaid("The draft is on the stage.");
+      setSaid(DRAFT_SHOWS);
       return;
     }
     // Step 1.34: words back, and nothing done. The box empties, as for any ask that went through.
@@ -821,8 +903,11 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   const stageEl = () => document.querySelector<HTMLElement>('[data-region="stage"]');
   // Step 1.17, row S28: this person's notes, kept on this device, row S25. A note not yet written is a draft, kept only
   // in memory: a note with no words is not kept.
-  const [notesKept] = useState(() => notesStore(local));
-  const [notes, setNotes] = useState<Annotation[]>(() => notesKept.read(user));
+  const [notesKept] = useState(() => {
+    const s = notesStore(local);
+    return { key: notesKey(user), read: () => s.read(user), write: (v: Annotation[]) => s.write(user, v) };
+  });
+  const [notes, keepNotes] = useKept(local, notesKept);
   const [drafts, setDrafts] = useState<Record<string, NoteDraft>>({});
   // Row A15: a thread being started, by its draft's id: the tray's records when Start a thread was pressed. Step 1.28:
   // kept, so a reload that brings the float back brings back what it was about too. Step 1.31: on the device, for each
@@ -838,10 +923,6 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
     return () => window.removeEventListener("storage", on);
   }, [draftsKey, local, tab]);
   const [gone, setGone] = useState<Record<string, boolean>>({});
-  const keepNotes = (next: Annotation[]) => {
-    setNotes(next);
-    notesKept.write(user, next);
-  };
   const noteBy = (id: string): NoteDraft | null => notes.find((n) => n.id === id) ?? drafts[id] ?? null;
   const addNote = (anchor: Ref) => {
     const id = newNoteId();
@@ -862,15 +943,15 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
     if (!words.trim()) {
       // Emptied, it is not kept, and its float stays open to be written again.
       setDrafts((d) => ({ ...d, [id]: { ...was, words } }));
-      if (notes.some((n) => n.id === id)) keepNotes(notes.filter((n) => n.id !== id));
+      if (notes.some((n) => n.id === id)) keepNotes((now) => now.filter((n) => n.id !== id));
       return;
     }
     const n: Annotation = { id, anchor: was.anchor, ...(was.line ? { line: was.line } : {}), words, by: person, at: was.at, comments: was.comments, ...(was.shared ? { shared: was.shared } : {}) };
-    keepNotes(notes.some((x) => x.id === id) ? notes.map((x) => (x.id === id ? n : x)) : [...notes, n]);
+    keepNotes((now) => (now.some((x) => x.id === id) ? now.map((x) => (x.id === id ? n : x)) : [...now, n]));
   };
-  const commentNote = (id: string, words: string) => keepNotes(notes.map((n) => (n.id === id ? { ...n, comments: [...n.comments, { words, at: new Date().toISOString() }] } : n)));
+  const commentNote = (id: string, words: string) => keepNotes((now) => now.map((n) => (n.id === id ? { ...n, comments: [...n.comments, { words, at: new Date().toISOString() }] } : n)));
   const removeNote = (r: Ref) => {
-    keepNotes(notes.filter((n) => n.id !== r.id));
+    keepNotes((now) => now.filter((n) => n.id !== r.id));
     if (rail.has(r)) rail.toggle(r);
     floats.close(`${r.app}/${r.type}/${r.id}`);
   };
@@ -893,7 +974,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
     } catch {
       why = "It could not be shared just now. The note is as it was.";
     }
-    if (!why) keepNotes(notes.map((x) => (x.id === n.id ? { ...x, shared: [...(x.shared ?? []), { line: id, at: new Date().toISOString(), words }] } : x)));
+    if (!why) keepNotes((now) => now.map((x) => (x.id === n.id ? { ...x, shared: [...(x.shared ?? []), { line: id, at: new Date().toISOString(), words }] } : x)));
     return why;
   };
   const noteBody = (r: Ref) => {
@@ -912,6 +993,8 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
       />
     );
   };
+  // Step 1.69: the same reading, for Preview in the right click menu. One function for the mount's life, so a look reads once.
+  const [readRecord] = useState(() => (p: Pointer) => engine.resolve(p));
   const floats = useFloats(
     (p) => engine.resolve(p),
     {
@@ -973,6 +1056,9 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
       if (key === "run") void work.refreshRuns();
     },
   });
+  useEffect(() => {
+    whereNow.current = { key: places.key, place: places.place, go: places.go };
+  });
   const layout = places.place.layout;
   // The app's place on screen, by what it is: the one the app named, or the first of its layout. A record or a Channels
   // place the app did not name is none. Found in the app's places, as given, so what is read from it is the app's as
@@ -1008,7 +1094,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
     void engine.glance().then(setFigures);
   }, [engine, layout, work.result]);
   // The list a Collection shows, and the Channels place's tree: this place's, or the first the app names.
-  const listAt = oneOf(placeHere?.list ?? given.find((p) => p.list)?.list);
+  const listAt = oneOf(listOf(placeHere, given));
   useEffect(() => {
     if (listAt) void engine.resolve(listAt).then(setItemList);
   }, [engine, layout, listAt]);
@@ -1019,7 +1105,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   const readHere = read?.of === atKey ? read.view : null;
   const view = readHere === "gone" ? null : readHere;
   const recordGone = readHere === "gone";
-  const goneTalk = recordGone && recordAt ? talk.heard?.talk.find((t) => t.gone && t.on.app === recordAt.app && t.on.type === recordAt.type && t.on.id === recordAt.id) : undefined;
+  const goneTalk = recordGone && recordAt ? goneTalkOn(talk.heard, recordAt) : undefined;
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [recordActions, setRecordActions] = useState<Action[]>([]);
   useEffect(() => {
@@ -1230,9 +1316,16 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   const surface = placeHere?.surface ? surfaces?.[placeHere.surface] : undefined;
   const surfaceGuard = { back: away, plant: plant ? plant("surface") : null };
   // Step 1.47, row J10: the draft on the stage. An agent's, or, on a place that opens one, a new one typed by hand.
-  const placeDraft: OpenDraft | null = placeHere?.draft && draftSurfaces?.[placeHere.draft] ? { shape: placeHere.draft, value: draftSurfaces[placeHere.draft]?.empty, by: null, model: false, changed: false } : null;
-  const draftShown = draft ?? placeDraft;
+  const placeDraft: PlacedDraft | null = placeHere?.draft && draftSurfaces?.[placeHere.draft] ? { shape: placeHere.draft, value: draftSurfaces[placeHere.draft]?.empty, by: null, model: false, changed: false, at: places.place } : null;
+  const draftShown = placed[places.key] ?? placeDraft;
   const draftSurface = draftShown ? draftSurfaces?.[draftShown.shape] : undefined;
+  const saidNow = said === DRAFT_SHOWS && !placed[places.key] ? null : said;
+  // Accepted or cleared, it is gone from its place, and a person who was brought to it goes back to where they asked.
+  const doneWithDraft = (d: PlacedDraft) => {
+    const key = placeKey(d.at as Place);
+    setDraftAt(key, null);
+    if (d.from && places.key === key) places.go(d.from as Place);
+  };
   // Accept is the person's own act, a click, and it calls the app's seam. The draft is parsed again first, since the person
   // may have changed it, and a problem is said on the frame. The draft stays until the seam takes it.
   const acceptDraft = async () => {
@@ -1248,7 +1341,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
       .finally(() => setDraftBusy(false));
     if (!o) return setDraftProblem("It could not be accepted. Nothing changed. Try again.");
     if (o.outcome === "refused") return setDraftProblem(textOf(o.why));
-    setDraft(null);
+    doneWithDraft(draftShown);
     if (o.outcome === "asks") {
       work.ask(o.proposal);
       setSaid(`It asks first: ${textOf(o.proposal.says)}. It waits for a yes.`);
@@ -1257,6 +1350,9 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
     work.follow(o.run, o.result);
     setSaid(`Done by you. ${textOf(o.result.says)}`);
   };
+  const waitingDrafts: RailItem[] = Object.entries(placed)
+    .filter(([key]) => key !== places.key)
+    .map(([key, d]) => ({ id: `draft-${key}`, glyph: "✎", label: `${sentence(article(draftWhat(d.shape)))}, not accepted yet`, onSelect: () => places.go(d.at as Place) }));
   const draftOnStage =
     draftShown && draftSurface ? (
       <DraftFrame
@@ -1264,9 +1360,9 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
         surface={draftSurface}
         problem={draftProblem}
         busy={draftBusy}
-        onChange={(value) => setDraft({ ...draftShown, value, changed: true })}
+        onChange={(value) => setDraftAt(places.key, { ...draftShown, value, changed: true })}
         onAccept={() => void acceptDraft()}
-        onClear={() => setDraft(null)}
+        onClear={() => doneWithDraft(draftShown)}
         guard={surfaceGuard}
       />
     ) : null;
@@ -1277,7 +1373,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
       <Brief
         feed={feed}
         marks={marks}
-        setMarks={setMarks}
+        setMarks={stampedBy(setMarks, feed)}
         // Door 12: a null checked is the app's own choice, kept. Only a Brief with no words of the app's falls back.
         checked={brief ? brief.checked : app.name}
         greeting={greet()}
@@ -1559,6 +1655,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
         floats={floats}
         phone={phone}
         threadDrafts={threadDrafts}
+        waitingDrafts={waitingDrafts}
       />
     ),
     // Row S15, Dec 4: "One control: with the strip there, the top bar's Show the pane goes." On a phone, the tabs open it.
@@ -1585,12 +1682,15 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
     chatAt,
     phoneChat: chatScreen ? chatPanel : null,
     noChat,
+    micKey,
     steps: { canBack: places.canBack, canForward: places.canForward, onBack: places.back, onForward: places.forward },
     floats: (
       <>
         <FloatLayer f={floats} traded={traded} />
         {/* Row S23: right click, anywhere in the shell. Its one new action is Clear all floats. */}
-        <RightClick f={floats} open={open} />
+        <RightClick f={floats} open={open} read={readRecord} />
+        {/* Row A8, step 1.72: a key that holds the mic, from anywhere in the page. */}
+        <MicKeyListener id={micKey} />
         {/* Row S27: Find anything. What this person kept and the app's places, here. The app's records, through the seam. */}
         <FindAnything
           app={app.name}
@@ -1635,11 +1735,11 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
             onEscape={chat.open ? () => chatDo({ type: "down" }) : undefined}
             aside={dockAside}
             // Step 1.35: on a phone the box's own words carry the line, in the same order.
-            line={dropped ? CHAT_WORDS.dropped : chatWaits(chat) ? CHAT_WORDS.waits : draftReady && openAsks.length && !pane ? "A draft is ready." : (said ?? undefined)}
+            line={dropped ? CHAT_WORDS.dropped : chatWaits(chat) ? CHAT_WORDS.waits : draftReady && openAsks.length && !pane ? "A draft is ready." : (saidNow ?? undefined)}
             // On a phone the box names what it is about: the place's scope, unless the person took it away.
             about={shown.scope[0]?.label}
             // Step 1.32: with no plug, the box says so in words, row J10.
-            note={said ?? (port.plug === "none" ? NO_PLUG : undefined)}
+            note={saidNow ?? (port.plug === "none" ? NO_PLUG : undefined)}
             // Step 1.34, row A1: while the agent works on an ask, the line says so, with Stop.
             onStop={thinking > 0 && portStatus?.stage === "working" ? () => void port.cancel(portStatus.turn, person) : undefined}
             // Step 1.29: on a phone the tray lives in the ask sheet, every chip with its x, and Start a thread with it.
@@ -1780,9 +1880,9 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   return (
     <>
       {bar ? <BenchBar draw={bar} at={benchAt} /> : null}
-      {/* Row S21: a mention anywhere in the shell previews its record, and a click keeps it as a float. */}
+      {/* Row S21: a click on a mention anywhere in the shell opens its record as a float. */}
       <FoldKeep value={folds}>
-        <Mentions resolve={(p) => engine.resolve(p)} onOpen={open}>
+        <Mentions onOpen={open}>
           {/* Row S28: every mark reads this person's notes. */}
           <NotesContext value={{ of: (p) => notesOn(notes, p), open: (n) => floats.open(noteRef(n)) }}>
             {/* Row S7e: every speech mark reads what this person has heard. */}

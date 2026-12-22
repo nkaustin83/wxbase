@@ -33,6 +33,12 @@ export type DraftSurface<T = unknown> = {
   parts?: boolean | undefined;
   /** The shape's own parser. It never throws: a field that does not fit is a problem in words. */
   parse(fields: unknown): DraftFit<T>;
+  /**
+   * Step 1.73, Lines' door 15: a second parser, for a draft a person left half filled. A reload brings their draft back as
+   * they left it, fit or not, when this takes it. It asks only that the surface can draw it. Accept still asks `parse`.
+   * Without it, a kept draft that does not fit its shape is dropped, as before.
+   */
+  parseKept?: ((fields: unknown) => DraftFit<T>) | undefined;
   /** What it opens with when a person starts one by hand, with every model off, row J10. */
   empty: T;
   /** Draws it. `change` is the person's: every field is theirs. */
@@ -46,6 +52,15 @@ export type DraftSurfaces = Readonly<Record<string, DraftSurface>>;
 
 /** A draft on the stage. `by` is who drafted it, null when the person started it by hand. */
 export type OpenDraft = { shape: string; value: unknown; by: string | null; model: boolean; changed: boolean };
+
+/** A place, as a draft remembers it: its layout, and what it names. */
+export type DraftPlace = { layout: string; of?: Pointer | undefined };
+/**
+ * Step 1.73, Lines' door 15, Nate's pick, Dec 19: "A draft stays in its place, and comes back as left". `at` is the place
+ * that shows it, and no other place does. `from` is where the person was when they asked for it, if that was elsewhere:
+ * once it is accepted or cleared, they go back there.
+ */
+export type PlacedDraft = OpenDraft & { at: DraftPlace; from?: DraftPlace | undefined };
 
 export const article = (w: string) => (/^[aeiou]/i.test(w) ? `an ${w}` : `a ${w}`);
 
@@ -83,26 +98,53 @@ export function draftWords(d: OpenDraft, what: string): string {
   return `${head}${d.by && d.changed ? " You have changed it." : ""} It changes nothing until you accept it.`;
 }
 
+/** A kept draft, read back: as its shape, or as the person left it, when the app has a parser for that. Null: dropped. */
+function readKept(surface: DraftSurface, value: unknown): { value: unknown } | null {
+  for (const parse of [surface.parse, surface.parseKept]) {
+    try {
+      const fit = parse?.(value);
+      if (fit && "value" in fit) return { value: fit.value };
+    } catch {
+      // A parser that throws is a draft it does not take.
+    }
+  }
+  return null;
+}
+
 /**
- * Where a changed draft is kept: one for each person, on the device, like words not sent, row S7a. Only a draft the
- * person changed is kept. Accept and Clear take it away.
+ * Where changed drafts are kept: for each person, on the device, like words not sent, row S7a. Step 1.73: one for each
+ * place, by the place's key. Only a draft the person changed is kept. Accept and Clear take it away.
  */
 export const draftStore = (store: KeyStore, user: string) => {
   const key = `wx.draft.${user}`;
+  const held = (): Record<string, unknown> => {
+    try {
+      const v = JSON.parse(store.getItem(key) ?? "null") as unknown;
+      return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  };
   return {
-    read(drafts: DraftSurfaces | undefined): OpenDraft | null {
-      try {
-        const kept = JSON.parse(store.getItem(key) ?? "null") as OpenDraft | null;
-        const surface = kept && drafts?.[kept.shape];
-        if (!kept || !surface) return null;
-        const fit = surface.parse(kept.value);
-        return "value" in fit ? { ...kept, value: fit.value, changed: true } : null;
-      } catch {
-        return null;
+    /** What this person left, by place. `home` is where a shape's draft lives, for one kept before drafts had places. */
+    read(drafts: DraftSurfaces | undefined, home: (shape: string) => { key: string; at: DraftPlace }): Record<string, PlacedDraft> {
+      const all = held();
+      const old = typeof all["shape"] === "string" ? home(all["shape"]) : null;
+      const out: Record<string, PlacedDraft> = {};
+      for (const [place, kept] of old ? [[old.key, { ...all, at: old.at }] as const] : Object.entries(all)) {
+        const d = kept as PlacedDraft | null;
+        const surface = d && typeof d === "object" && d.at ? drafts?.[d.shape] : undefined;
+        const back = d && surface ? readKept(surface, d.value) : null;
+        if (d && back) out[place] = { ...d, value: back.value, changed: true };
       }
+      return out;
     },
-    keep(d: OpenDraft | null) {
-      if (d?.changed) store.setItem(key, JSON.stringify(d));
+    /** Keeps one place's draft, or takes it away. Every other place's is left as the device holds it. */
+    keep(place: string, d: PlacedDraft | null) {
+      const { [place]: _was, ...all } = held();
+      const rest = typeof all["shape"] === "string" ? {} : all;
+      const next = d?.changed ? { ...rest, [place]: d } : rest;
+      if (Object.keys(next).length) store.setItem(key, JSON.stringify(next));
       else store.removeItem(key);
     },
   };

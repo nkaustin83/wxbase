@@ -169,27 +169,12 @@ html[data-wx-dragging] .wx-shell * {
   transition: none;
 }
 
-/* A mention's preview grows from the mention, quickly. Row S21. Under reduced motion it simply appears. */
-.wx-preview {
-  transform-origin: top left;
-  animation: wx-preview-in var(--wx-open) var(--wx-ease-out);
-}
-@keyframes wx-preview-in {
-  from {
-    opacity: 0;
-    transform: translateY(calc(var(--wx-space-1) * -1)) scale(0.98);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .wx-shell,
   .wx-pane,
   .wx-edge-line,
   .wx-edge-grip {
     transition: none;
-  }
-  .wx-preview {
-    animation: none;
   }
 }
 

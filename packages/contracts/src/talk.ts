@@ -46,6 +46,13 @@ export const Line = z
     was: z.array(Was),
     /** When its author removed it. It stays in its place and says "Removed by its author". */
     removed: When.optional(),
+    /** Step 1.66, Lines' door 23: who removed it, when that is not its author. Then it says "Removed by the owner". */
+    removedBy: Actor.optional(),
+    /**
+     * Step 1.66, Lines' door 23, Nate's pick, Dec 19: "The app says who may remove a line". Whether the one reading it may
+     * remove it. Left out: only its author may, as before. It offers the press. The app's post still decides.
+     */
+    removable: z.boolean().optional(),
     /** A person's line that asks the agent, by @ and its name. Row S7e: the agent answers only when a person asks it there. */
     asks: z.literal(true).optional(),
     /** The agent's line: the line it answers, which asked it. Its actingFor names who asked, row S7b. */
@@ -58,6 +65,7 @@ export const Line = z
     if (l.by.kind !== "agent" && l.answers !== undefined) say(["answers"], "only the agent's line answers an ask");
     if (l.by.kind !== "person" && l.asks) say(["asks"], "only a person asks the agent");
     if (l.words === undefined && !l.removed) say(["words"], "a line says something");
+    if (l.removedBy && !l.removed) say(["removedBy"], "only a removed line names who removed it");
     if (l.words === undefined && l.was.length) say(["was"], "a removed line kept from you keeps its old words from you too");
     if (l.words !== undefined) {
       const missing = nameMissing(l.words, l.names);

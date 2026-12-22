@@ -1,0 +1,427 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "wxbase",
+  "homepage": "https://github.com/nkaustin83/wxbase",
+  "items": [
+    {
+      "name": "button",
+      "type": "registry:ui",
+      "title": "Button",
+      "description": "A button, in three tones.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/button.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/button.tsx"
+        },
+        {
+          "path": "packages/ui/src/cx.ts",
+          "type": "registry:ui",
+          "target": "@ui/wx/cx.ts"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    },
+    {
+      "name": "card",
+      "type": "registry:ui",
+      "title": "Card",
+      "description": "A card, and the Start here flag.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/card.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/card.tsx"
+        },
+        {
+          "path": "packages/ui/src/cx.ts",
+          "type": "registry:ui",
+          "target": "@ui/wx/cx.ts"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    },
+    {
+      "name": "count",
+      "type": "registry:ui",
+      "title": "Count",
+      "description": "The count of what needs a person.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/count.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/count.tsx"
+        },
+        {
+          "path": "packages/ui/src/cx.ts",
+          "type": "registry:ui",
+          "target": "@ui/wx/cx.ts"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    },
+    {
+      "name": "float-frame",
+      "type": "registry:ui",
+      "title": "Float frame",
+      "description": "The frame of a float: its title, its controls, its body.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/float-frame.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/float-frame.tsx"
+        },
+        {
+          "path": "packages/ui/src/cx.ts",
+          "type": "registry:ui",
+          "target": "@ui/wx/cx.ts"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    },
+    {
+      "name": "fold",
+      "type": "registry:ui",
+      "title": "Fold",
+      "description": "One fold, that opens in place.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2",
+        "@base-ui/react@1.9.0"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/fold.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/fold.tsx"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    },
+    {
+      "name": "icon",
+      "type": "registry:ui",
+      "title": "Icon",
+      "description": "The icons, behind one part.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2",
+        "@hugeicons/core-free-icons@4.4.0",
+        "@hugeicons/react@1.1.10"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/icon.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/icon.tsx"
+        },
+        {
+          "path": "packages/ui/src/cx.ts",
+          "type": "registry:ui",
+          "target": "@ui/wx/cx.ts"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    },
+    {
+      "name": "notice",
+      "type": "registry:ui",
+      "title": "Notice",
+      "description": "A warning, a block, or an outside effect.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/notice.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/notice.tsx"
+        },
+        {
+          "path": "packages/ui/src/cx.ts",
+          "type": "registry:ui",
+          "target": "@ui/wx/cx.ts"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    },
+    {
+      "name": "point-menu",
+      "type": "registry:ui",
+      "title": "Point menu",
+      "description": "A menu at a point, for a right click.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2",
+        "@base-ui/react@1.9.0"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/point-menu.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/point-menu.tsx"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    },
+    {
+      "name": "tag",
+      "type": "registry:ui",
+      "title": "Tag",
+      "description": "A small label.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/tag.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/tag.tsx"
+        },
+        {
+          "path": "packages/ui/src/cx.ts",
+          "type": "registry:ui",
+          "target": "@ui/wx/cx.ts"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    },
+    {
+      "name": "tip",
+      "type": "registry:ui",
+      "title": "Tip",
+      "description": "A few words, on pointing or focus.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2",
+        "@base-ui/react@1.9.0"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/tip.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/tip.tsx"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    }
+  ]
+}

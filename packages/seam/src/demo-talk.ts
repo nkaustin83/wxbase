@@ -58,7 +58,7 @@ export type DemoTalk = {
  * titleOf: a record's name, or null when it is gone. The demo app's records with a channel are its items and its top
  * record, row S7e: "The top record has one too."
  */
-export function demoTalk(o: { app: string; data: ExampleData; now: () => string; store?: TalkStore | undefined; titleOf: (p: { type: string; id: string }) => string | null }): DemoTalk {
+export function demoTalk(o: { app: string; data: ExampleData; now: () => string; store?: TalkStore | undefined; owner?: string | undefined; titleOf: (p: { type: string; id: string }) => string | null }): DemoTalk {
   const person = (id: string): Person => ({ kind: "person", id, name: o.data.people.find((p) => p.id === id)?.name ?? id });
   const recordOf = (p: { type: string; id: string }, label?: string): Ref => ({ app: o.app, type: p.type, id: p.id, label: o.titleOf(p) ?? label ?? p.id });
   const seedRecord = (on: string) => (on === "top" ? { type: "top", id: o.data.top.id } : { type: "item", id: on });
@@ -120,9 +120,13 @@ export function demoTalk(o: { app: string; data: ExampleData; now: () => string;
   const threadOf = (id: string) => kept.threads.find((t) => t.id === id);
   /** Whether this person may see a line: anyone sees a channel's, and only its people see a thread's. */
   const sees = (l: Line, who: Actor) => ("record" in l.to ? true : !!threadOf(l.to.thread) && inThread(threadOf(l.to.thread) as Thread, who));
+  /** Step 1.66, door 23: the demo app's owner, when the lab or a test names one. */
+  const isOwner = (who: Actor) => who.kind === "person" && o.owner !== undefined && who.id === o.owner;
   /** A removed line keeps its words only for its author. Nate's answer, Dec 5, and the report says who reads them. */
   const asSeenBy = (l: Line, who: Actor): Line => {
-    if (!l.removed || sameActor(l.by, who)) return l;
+    // Door 23: the demo app's owner may remove any line they see. With no owner, a line says nothing of it.
+    if (!l.removed) return isOwner(who) && !sameActor(l.by, who) ? { ...l, removable: true } : l;
+    if (sameActor(l.by, who)) return l;
     const { words: _gone, ...rest } = l;
     return { ...rest, was: [] };
   };
@@ -257,7 +261,9 @@ export function demoTalk(o: { app: string; data: ExampleData; now: () => string;
       const at = kept.lines.findIndex((l) => l.id === edit.id);
       const l = kept.lines[at];
       if (!l) return refuse("That line is not here any more.");
-      if (!sameActor(l.by, who)) return refuse(p.line.do === "change" ? "Only its author can change a line." : "Only its author can remove a line.");
+      const mine = sameActor(l.by, who);
+      // Step 1.66, door 23: the owner may remove a line they see. Only its author ever changes one.
+      if (!mine && !(p.line.do === "remove" && isOwner(who) && sees(l, who))) return refuse(p.line.do === "change" ? "Only its author can change a line." : "Only its author can remove a line.");
       if (l.removed) return refuse("That line was removed.");
       const on = onOf(l);
       if (on && !exists(on)) return refuse("Its record is gone, so its channel is read only.");
@@ -268,11 +274,11 @@ export function demoTalk(o: { app: string; data: ExampleData; now: () => string;
         // Its old words stay one press away, Nate's answer. Words a removed line kept for its author stay with it.
         next = Line.parse({ ...l, words: p.line.words, names: p.line.names, was: l.words === undefined ? l.was : [...l.was, { words: l.words, at: now }] });
       } else {
-        next = Line.parse({ ...l, removed: now });
+        next = Line.parse({ ...l, removed: now, ...(mine ? {} : { removedBy: who }) });
       }
       kept.lines[at] = next;
       save(next);
-      return Posted.parse({ posted: true, line: next });
+      return Posted.parse({ posted: true, line: asSeenBy(next, who) });
     },
 
     async talk(on, who) {

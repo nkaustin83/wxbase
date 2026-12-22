@@ -1,5 +1,7 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { CHAT_WORDS } from "./chat";
+import { MIC_KEY_DOES, MIC_KEYS } from "./mic-keys";
+import type { MicKeyId } from "./settings";
 
 // The page that lists the keys, row S24. Built at step 1.13 from Nate's base-love answer, Dec 4: "What I name, plus
 // the two you found." And on Dec 5: "Make it a row: every key the shell handles is on the page." One table says
@@ -14,6 +16,8 @@ export type KeyRow = {
   codes: readonly string[];
   /** The files in the shell that handle it. None when the browser does it, like Enter in a form. */
   in: readonly string[];
+  /** Step 1.72: the key that holds the mic. Its press is the person's own pick in Settings, and a phone has none. */
+  mic?: true;
   /** Step 1.56, Lines' door 17: a key of the dock's chat alone. An app that leaves the chat out does not list it. */
   chat?: true;
 };
@@ -27,10 +31,12 @@ export const KEYS: readonly KeyGroup[] = [
       // Row S27, Nate's pick on Dec 5: "Planning's three, plus Alt Enter to add to the tray"
       { press: [["Ctrl", "K"]], does: "Find anything: a record, something said, something you kept, or a place.", codes: ["k", "K"], in: ["find.tsx"] },
       { press: [["?"]], does: "Show these keys. Not while you type in a box.", codes: ["?"], in: ["keys.tsx"] },
-      { press: [["Esc"]], does: "Close what is on top: the menu, a preview, Find anything, this page, a phone's rail, the filter icon's menu, a phone's ask sheet, or the top float.", codes: ["Escape"], in: ["dock.tsx", "find.tsx", "floats.tsx", "keys.tsx", "mention.tsx", "menu.tsx", "shell.tsx"] },
+      { press: [["Esc"]], does: "Close what is on top: the menu, a preview, Find anything, this page, a phone's rail, the filter icon's menu, a phone's ask sheet, or the top float.", codes: ["Escape"], in: ["dock.tsx", "find.tsx", "floats.tsx", "keys.tsx", "menu.tsx", "preview.tsx", "shell.tsx"] },
       // Step 1.35, row A1: "Esc steps down." Its words live with the dock's chat parts, row S7e.
       // oxlint-disable-next-line wx/no-chat -- a file's name, which the keys check reads, and the page never shows.
       { press: [["Esc"]], does: CHAT_WORDS.esc, codes: ["Escape"], in: ["chat.tsx"], chat: true },
+      // Step 1.72, row A8. Handled by its place on the keyboard, not by a key's name, in mic-key.tsx.
+      { press: [], does: MIC_KEY_DOES, codes: [], in: [], mic: true },
       { press: [["Menu"], ["Shift", "F10"]], does: "Open the menu right click opens, for what has focus. The browser sends these keys as a right click. In a box you type in, its own menu.", codes: [], in: [] },
     ],
   },
@@ -150,7 +156,8 @@ function Press({ keys }: { keys: readonly string[] }) {
  * leaving every float under it as it was. It is the browser's own dialog, so it holds focus while open and gives it
  * back to where it was when it shuts.
  */
-export function KeysPage({ noChat = false }: { noChat?: boolean | undefined }) {
+export function KeysPage({ noChat = false, mic = "none" }: { noChat?: boolean | undefined; mic?: MicKeyId | undefined }) {
+  const micPress = MIC_KEYS[mic]?.press ?? null;
   const open = useSyncExternalStore(watch, () => page.open, () => false);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -212,10 +219,10 @@ export function KeysPage({ noChat = false }: { noChat?: boolean | undefined }) {
           <section key={g.where} data-key-group={g.where} className="col-span-full grid grid-cols-subgrid gap-y-1">
             <h3 className="col-span-full m-0 text-xs font-label text-text-2">{g.where}</h3>
             <dl className="col-span-full m-0 grid grid-cols-subgrid items-baseline gap-y-1">
-              {g.rows.filter((r) => !(noChat && r.chat)).map((r) => (
+              {g.rows.filter((r) => !(noChat && r.chat) && !(r.mic && !micPress)).map((r) => (
                 <div key={r.does} data-key-row="" className="contents">
                   <dt className="flex flex-wrap items-center gap-1">
-                    {r.press.map((p, i) => (
+                    {(r.mic && micPress ? [micPress] : r.press).map((p, i) => (
                       <span key={p.join("+")} className="inline-flex items-center gap-1">
                         {i > 0 ? <span className="text-xs text-text-2">or</span> : null}
                         <Press keys={p} />
