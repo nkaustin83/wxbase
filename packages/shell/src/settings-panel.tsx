@@ -115,11 +115,12 @@ export function SettingsPanel({ settings, onChange, more, looks = baseLooks, hea
         {/* Step 1.27, Nate's note on strip-way-setting: Settings lists it, "with a line that says it shows on a phone and
             on a narrow stage. The filter menu stays the quick door. Both show the same value." */}
         <StripWayChoice label="Strip" value={settings.strip} onChange={(strip) => onChange({ strip })} where="Shows on a phone, and when the page is narrow." inRail />
-        {/* Step 1.72, row A8: Nate's ruling, Dec 20, "Each person can change it in the settings." A phone has no such key. */}
+        {/* Step 1.72, row A8: Nate's ruling, Dec 20, "Each person can change it in the settings." A phone has no such key.
+            Step 1.78: beside it, who takes the key before this page hears it. */}
         {phone || !hears ? null : (
           <div className="grid gap-1">
             <SettingsChoice label="Key to talk" value={settings.mic} options={micKeyIds.map((id) => ({ id, name: MIC_KEYS[id]?.press.join(" ") ?? "None" }))} onChange={(mic) => onChange({ mic })} />
-            <p className="m-0 text-xs text-rail-text-2">Hold it to talk into the box you are in. {settings.mic === "ctrl-space" ? "Windows takes this one where a Chinese keyboard is set up." : ""}</p>
+            <p className="m-0 text-xs text-rail-text-2">{["Hold it to talk into the box you are in.", MIC_KEYS[settings.mic]?.taken].filter(Boolean).join(" ")}</p>
           </div>
         )}
       </SettingsGroup>

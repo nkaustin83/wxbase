@@ -158,6 +158,7 @@ function Press({ keys }: { keys: readonly string[] }) {
  */
 export function KeysPage({ noChat = false, mic = "none" }: { noChat?: boolean | undefined; mic?: MicKeyId | undefined }) {
   const micPress = MIC_KEYS[mic]?.press ?? null;
+  const micTaken = MIC_KEYS[mic]?.taken;
   const open = useSyncExternalStore(watch, () => page.open, () => false);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -229,7 +230,7 @@ export function KeysPage({ noChat = false, mic = "none" }: { noChat?: boolean | 
                       </span>
                     ))}
                   </dt>
-                  <dd className="m-0">{r.does}</dd>
+                  <dd className="m-0">{r.mic && micTaken ? `${r.does} ${micTaken}` : r.does}</dd>
                 </div>
               ))}
             </dl>

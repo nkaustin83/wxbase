@@ -171,6 +171,11 @@
       "version": "0.7.6",
       "date": "2026-12-21",
       "packages": "sha256:8da0ed7cc43ec24020ec28bafa9f488c8ffc569f16d4884d6dfc9a85bfd509b7"
+    },
+    {
+      "version": "0.7.7",
+      "date": "2026-12-21",
+      "packages": "sha256:53a1fb17c836bc5804e3abbf9a10eda647622a969876561671f477b9afc20304"
     }
   ]
 }

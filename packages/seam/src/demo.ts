@@ -205,6 +205,13 @@ export function demoEngine(o: DemoOptions): DemoEngine {
   // Row J1: the demo app's own lane, with its own questions and lines. A rule finds a likely copy first. The lane only
   // scores it, and with the model off, the job's floor asks with both choices.
   const lane = createLane({ app: APP, model: o.model ?? off, questions: QuestionsFile.parse(laneQuestions), lines: o.lines ?? LinesFile.parse(laneLines), actions: ACTIONS, now: o.now });
+  /**
+   * When an item began to wait. Step 1.78: a real time that never moves while the item waits, as 0.7.6 asks of every app.
+   * It was counted back from the clock at each feed, so it moved on each day, and a Done older than the item's days came
+   * back open with nothing new asked.
+   */
+  const startedAt = Date.parse(o.now());
+  const since = (i: Item) => i.since ?? new Date(startedAt - i.waitingDays * DAY_MS).toISOString();
   const held = new Map<string, Held>();
   const proposals = new Map<string, Proposal>();
   const trail: HistoryEntry[] = [];
@@ -533,8 +540,6 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       const ev = evidence();
       const cards: Card[] = [];
       // Step 1.25, row F9: when each began to wait, so the Brief can filter by date and sort by age.
-      const now = Date.parse(o.now());
-      const since = (i: Item) => new Date(now - i.waitingDays * DAY_MS).toISOString();
       for (const i of open.filter((x) => !x.duplicate && x.waitingDays >= 5)) {
         cards.push({
           id: `remind-${i.id}`,

@@ -8,6 +8,8 @@ export type Item = {
   /** Who it is waiting on. Empty when nobody is named. */
   owner: string;
   waitingDays: number;
+  /** When it began to wait, as an ISO time. Without one, it is counted back once, from when the engine started. */
+  since?: string;
   /** How many other things wait on this one. */
   blocks: number;
   open: boolean;

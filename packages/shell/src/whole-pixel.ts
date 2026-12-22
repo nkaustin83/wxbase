@@ -1,5 +1,8 @@
 import { type RefObject, useLayoutEffect } from "react";
 
+/** Every thousandth of the box, so a move of a small part of a px is heard. */
+const EACH_BIT = Array.from({ length: 1001 }, (_, i) => i / 1000);
+
 /**
  * Step 1.39, Lines' door missing item 7: puts an element's box on a whole device pixel at every pixel ratio.
  *
@@ -15,6 +18,10 @@ import { type RefObject, useLayoutEffect } from "react";
  * second after the page settled left the mark at 899.596 device px for good. So after each placing, an intersection
  * observer is fitted to the box exactly. Any move of the box changes how much of it is inside, and the box is placed
  * again. It is how Floating UI notices that an anchor moved. Nothing is polled, and nothing runs while the box is still.
+ *
+ * Step 1.78: that last part was not so from 0.3.2 to 0.7.6. The bounds lose their part of a px, so at most ratios above 1
+ * the box was never whole inside them, and it was placed and drawn again in every frame for good, about 60 times a second.
+ * So was one scrolled out of sight, at any ratio. Now it is placed again only when it is somewhere else, by its own numbers.
  */
 export function useWholePixel(ref: RefObject<HTMLElement | null>, then?: () => void) {
   useLayoutEffect(() => {
@@ -39,27 +46,22 @@ export function useWholePixel(ref: RefObject<HTMLElement | null>, then?: () => v
       }
       then?.();
     };
-    // The box's spot, watched: an observer whose bounds are the box itself. Moved, the box is less than whole inside it.
+    // The box's spot, watched: an observer whose bounds are the box itself, in whole px, since an engine drops the rest of a
+    // px there. It says so each time the box covers more or less of them. Only a box that is somewhere else is placed again:
+    // one cut by a whole px, or scrolled out of sight, is not whole inside, and has not moved.
     let spot: IntersectionObserver | null = null;
     const watchSpot = () => {
       spot?.disconnect();
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return;
       const page = document.documentElement;
-      const margin = `${-r.top}px ${-(page.clientWidth - r.right)}px ${-(page.clientHeight - r.bottom)}px ${-r.left}px`;
-      let first = true;
+      const [top, right, bottom, left] = [r.top, r.right, r.bottom, r.left].map(Math.floor) as [number, number, number, number];
       spot = new IntersectionObserver(
-        (seen) => {
-          const inside = seen[0]?.intersectionRatio ?? 0;
-          // Its first word is where the box is now. Whole inside, nothing moved.
-          if (first && inside >= 0.999) {
-            first = false;
-            return;
-          }
-          first = false;
-          soon();
+        () => {
+          const now = el.getBoundingClientRect();
+          if (Math.abs(now.top - r.top) > 0.01 || Math.abs(now.left - r.left) > 0.01) soon();
         },
-        { root: document, rootMargin: margin, threshold: [0.999, 1] },
+        { root: document, rootMargin: `${-top}px ${right - page.clientWidth}px ${bottom - page.clientHeight}px ${-left}px`, threshold: EACH_BIT },
       );
       spot.observe(el);
     };

@@ -4,11 +4,21 @@ import type { MicKeyId } from "./settings";
 // the keys page reads this file with no loop through the speech code, and a check can read it in plain Node.
 // Ctrl Space was planning's first candidate. Windows takes it to switch a Chinese input method on and off, and a Mac lists
 // it too, so the first key is Ctrl Shift Space, which Chrome, Edge, Windows, and the Mac name nowhere. Checked Dec 20.
+//
+// Step 1.78, Nate's order of Dec 21, item 6: which apps take a key for the whole machine. A page never hears a key another
+// app took first, so each key says who takes it. Read Dec 21:
+// - 1Password lists Ctrl Shift Space on Windows under "Global keyboard shortcuts", as Show Quick Access. Its Settings can
+//   change it. On a Mac its key is another one. https://support.1password.com/keyboard-shortcuts/
+// - Slack mutes a huddle with Ctrl Shift Space on Windows, and says nowhere that it works outside Slack, so it is not named
+//   here. https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts
+// - Apple lists Control Space, "Select the previous or next input source", and no Control Shift Space.
+//   https://support.apple.com/en-us/102650
+// - PowerToys, ChatGPT, Claude, and Alfred list other keys. Wispr Flow and Raycast name no first key on the pages read.
 
-type MicKey = { press: readonly string[]; code: string; ctrl: boolean; shift: boolean };
+type MicKey = { press: readonly string[]; code: string; ctrl: boolean; shift: boolean; /** Who takes the key before the page can hear it. */ taken?: string };
 export const MIC_KEYS: Readonly<Record<MicKeyId, MicKey | null>> = {
-  "ctrl-shift-space": { press: ["Ctrl", "Shift", "Space"], code: "Space", ctrl: true, shift: true },
-  "ctrl-space": { press: ["Ctrl", "Space"], code: "Space", ctrl: true, shift: false },
+  "ctrl-shift-space": { press: ["Ctrl", "Shift", "Space"], code: "Space", ctrl: true, shift: true, taken: "1Password on Windows takes this key first, in every window. If you use it, change the key in 1Password, or pick another one in Settings." },
+  "ctrl-space": { press: ["Ctrl", "Space"], code: "Space", ctrl: true, shift: false, taken: "Windows takes this key first where a Chinese keyboard is set up, and so does a Mac with more than one keyboard language." },
   f8: { press: ["F8"], code: "F8", ctrl: false, shift: false },
   none: null,
 };

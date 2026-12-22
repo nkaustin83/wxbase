@@ -81,7 +81,10 @@ export function ImageMark({ image }: { image: string }) {
     const img = loaded.current;
     if (!el || !c) return;
     const ratio = window.devicePixelRatio || 1;
-    const side = Math.round(el.getBoundingClientRect().width * ratio);
+    // Step 1.78: a phone's rail starts shut, so the box has no width yet. It is drawn then too, at the width it will have,
+    // so the mark is there in the first frame the rail shows. It was drawn only after the rail opened, a frame or more late.
+    const width = el.getBoundingClientRect().width || Number.parseFloat(getComputedStyle(el).width) || 0;
+    const side = Math.round(width * ratio);
     if (c.width !== side) c.width = side;
     if (c.height !== side) c.height = side;
     const g = c.getContext("2d");
