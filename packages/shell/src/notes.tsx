@@ -192,7 +192,7 @@ export function NoteBody({
               placeholder="Add a comment"
               className="min-w-0 flex-1 rounded-sm border border-border-2 bg-surface px-2 py-1 text-sm text-text"
             />
-            <Button tone="quiet" onClick={add}>
+            <Button tone="quiet" edge="end" onClick={add}>
               Comment
             </Button>
           </div>
@@ -222,7 +222,7 @@ export function NoteBody({
             </div>
           ) : (
             <div>
-              <Button tone="quiet" data-note-share-open="" onClick={() => setAsking(true)}>
+              <Button tone="quiet" edge="start" data-note-share-open="" onClick={() => setAsking(true)}>
                 {last ? "Share the new words in its channel" : "Share in its channel"}
               </Button>
             </div>

@@ -43,7 +43,18 @@ export const RunTrouble = z.discriminatedUnion("trouble", [
 export type RunTrouble = z.infer<typeof RunTrouble>;
 
 /** One run of a job: where it is, and what went wrong with it, side by side. Rows A14 and A6. */
-export const Run = z.object({ id: Id, title: Sentence, stage: RunStage, trouble: RunTrouble });
+export const Run = z.object({
+  id: Id,
+  title: Sentence,
+  stage: RunStage,
+  trouble: RunTrouble,
+  /**
+   * Step 1.90, row A4, Lines' door 28: what really happened because of it, as things stand now. An act's own result says it
+   * to the page that made the act, and no other page has that result. So a run opened from the list, or after a reload, says
+   * it here. Left out, the Work pane says nothing of it, since a guess would be a claim.
+   */
+  effect: EffectState.optional(),
+});
 export type Run = z.infer<typeof Run>;
 
 /** One event in a run's numbered stream. Every long job sends the same events. Row A14. */

@@ -131,6 +131,11 @@ export type ShellProps = {
   heading?: string | undefined;
   /** The stage draws the page's own h1, so the shell draws none. A phone's chat screen still gets the shell's. */
   headed?: boolean;
+  /**
+   * Step 1.85, row S14: no tab in a phone's top row names this place, so on a phone the page's heading is drawn, as its title.
+   * On a desktop the top bar names it. Left out, the heading is for a screen reader alone, as before.
+   */
+  titled?: boolean;
 };
 
 /**
@@ -211,7 +216,7 @@ export function ShellPage({ children }: { children: ReactNode }) {
   );
 }
 
-export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, micKey = "none", heading, headed = false }: ShellProps) {
+export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, micKey = "none", heading, headed = false, titled = false }: ShellProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const frame = useFrame(frameRef);
   // A phone's frame, Nate's Dec 7 handoff: a top row, the strip, the page, and a bottom row. The rail opens from the
@@ -222,8 +227,10 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
   const pageId = useId();
   const mainRef = useRef<HTMLElement>(null);
   const h1 = shellHeading({ heading, headed, chatScreen: chatScreen != null });
+  // Its title, drawn, where nothing else on a phone names the place. It comes under the glance, over what it names.
+  const drawnTitle = phone && titled && !headed && !chatScreen;
   const pageHeading = h1 ? (
-    <h1 data-page-heading="" className="sr-only">
+    <h1 data-page-heading="" data-page-title={drawnTitle ? "" : undefined} className={drawnTitle ? "m-0 mb-2 font-display text-xl font-label wrap-anywhere" : "sr-only"}>
       {h1}
     </h1>
   ) : null;
@@ -575,15 +582,16 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
             data-region="stage"
             data-scrolls={layout === "brief" && !chatAt ? "" : undefined}
             data-chat-at={chatAt ?? undefined}
-            className={cx(layout === "brief" && !chatAt ? "h-full min-h-0 overflow-y-auto overscroll-contain p-4 max-desk:p-3" : cx("h-full min-h-0 overflow-hidden p-4 max-desk:p-3", phone && "grid grid-rows-[auto_minmax(0,1fr)]"), "outline-none")}
+            className={cx(layout === "brief" && !chatAt ? "h-full min-h-0 overflow-y-auto overscroll-contain p-4 max-desk:p-3" : cx("h-full min-h-0 overflow-hidden p-4 max-desk:p-3", phone && (drawnTitle ? "grid grid-rows-[auto_auto_minmax(0,1fr)]" : "grid grid-rows-[auto_minmax(0,1fr)]")), "outline-none")}
           >
-            {pageHeading}
+            {drawnTitle ? null : pageHeading}
             {/* On a phone the glance is the page's first line, and scrolls away with it. It still folds and opens, row S4. */}
             {phone ? (
               <div data-region="glance" className="-mx-3 -mt-3 mb-1 min-w-0">
                 {glance}
               </div>
             ) : null}
+            {drawnTitle ? pageHeading : null}
             {stage}
           </main>
           )}

@@ -169,8 +169,12 @@ export function CollectionFrame({ filters, bulk, list, side }: { filters?: React
   );
 }
 
-/** Reset everything a surface could inherit, so the shell never styles it. Row S11. */
-const RESET = ":host{all:initial;display:block;}";
+/**
+ * Reset everything a surface could inherit, so the shell never styles it. Row S11. One thing passes, step 1.80: whether the
+ * page is light or dark. A surface that draws with the system's own colors read black on a dark page without it, since
+ * `all:initial` took that with the rest. It is no style: a surface with colors of its own draws as it did.
+ */
+const RESET = ":host{all:initial;display:block;color-scheme:inherit;}";
 
 /**
  * Step 1.53, row S11, Nate's pick on canvas-parts, Dec 9: "A sheet of the base parts' styles that a Canvas may choose to
@@ -296,7 +300,7 @@ export function GoneRecord({ name, away, talk }: { name?: string | undefined; aw
     <article data-frame-layout="record" data-record-gone="" aria-labelledby={titleId} className="grid content-start gap-3">
       <header className="grid min-w-0 gap-1">
         {away ? (
-          <Button tone="quiet" data-record-away="" onClick={away.go} className="-ml-3 w-fit max-w-full justify-start">
+          <Button tone="quiet" edge="start" data-record-away="" onClick={away.go} className="w-fit max-w-full justify-start">
             <span aria-hidden="true">←</span>
             <span className="truncate">{away.label}</span>
           </Button>
@@ -308,7 +312,7 @@ export function GoneRecord({ name, away, talk }: { name?: string | undefined; aw
         <p className="m-0 text-text-2">{talk ? "This record is gone. Its talk stays, read only." : "This record is gone."}</p>
         {talk ? (
           <div className="flex flex-wrap gap-2 pt-1">
-            <Button tone="quiet" data-record-talk="" onClick={(e) => talk.open(e.currentTarget.getBoundingClientRect())}>
+            <Button tone="quiet" edge="start" data-record-talk="" onClick={(e) => talk.open(e.currentTarget.getBoundingClientRect())}>
               Open its channel
             </Button>
           </div>
@@ -354,7 +358,7 @@ export function RecordFrame({
       </OnStrip>
       <header className="grid min-w-0 gap-1">
         {away ? (
-          <Button tone="quiet" data-record-away="" onClick={away.go} className="-ml-3 w-fit max-w-full justify-start">
+          <Button tone="quiet" edge="start" data-record-away="" onClick={away.go} className="w-fit max-w-full justify-start">
             <span aria-hidden="true">←</span>
             <span className="truncate">{away.label}</span>
           </Button>
@@ -381,7 +385,7 @@ export function RecordFrame({
         <div className="flex flex-wrap gap-2 pt-1">
           {actions}
           {talk ? (
-            <Button tone="quiet" data-record-talk="" className="ml-auto" onClick={(e) => talk.open(e.currentTarget.getBoundingClientRect())}>
+            <Button tone="quiet" edge="end" data-record-talk="" className="ml-auto" onClick={(e) => talk.open(e.currentTarget.getBoundingClientRect())}>
               Open its channel
             </Button>
           ) : null}

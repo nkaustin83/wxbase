@@ -55,4 +55,5 @@ export { AppMount, type AppMountProps, type BenchAt, type MountApp, type MountPa
 export { type DraftAccept, type DraftFit, DraftFrame, type DraftSurface, type DraftSurfaces, draftsMissing, draftWords, fitDraft, type OpenDraft, type PlacedDraft } from "./draft";
 export { appKey, type AppStore, appStore } from "./kept-keys";
 export { plantFromUrl } from "./plant";
+export { keepClear } from "./stuck";
 export { FloatGuard, type Guards, GuardsContext, type Region, regions, Stopped, STOPPED_WORDS, type WayBack } from "./stopped";

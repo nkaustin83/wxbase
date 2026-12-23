@@ -492,7 +492,8 @@ function Foot({ f, item }: { f: Floats; item: FloatItem }) {
     );
   }
   return (
-    <>
+    // Step 1.95, row S16: a narrow float gives these two or three lines, and each line starts where the float's words start.
+    <div className="wx-hang flex min-w-0 flex-1 flex-wrap gap-2">
       {f.rail ? (
         <Button tone="quiet" data-pin-toggle="" onClick={() => f.rail?.toggle(item.ref)}>
           {f.rail.has(item.ref) ? "Unpin from the rail" : "Pin to the rail"}
@@ -516,7 +517,7 @@ function Foot({ f, item }: { f: Floats; item: FloatItem }) {
         </Button>
       ) : null}
       {f.notes && note ? (
-        <Button tone="quiet" data-note-ask-remove="" className="ml-auto" onClick={() => setRemoving(item.key)}>
+        <Button tone="quiet" edge="end" data-note-ask-remove="" className="ml-auto" onClick={() => setRemoving(item.key)}>
           Remove the note
         </Button>
       ) : null}
@@ -525,7 +526,7 @@ function Foot({ f, item }: { f: Floats; item: FloatItem }) {
           Open the full record
         </Button>
       ) : null}
-    </>
+    </div>
   );
 }
 

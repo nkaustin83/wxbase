@@ -49,6 +49,12 @@ const DecideCard = z.object({
    * card a better call." `call` is that better call, for them.
    */
   waitsOn: z.object({ who: Id, call: Call.optional() }).optional(),
+  /**
+   * Step 1.94, row F1, Lines' door 26, Nate's pick on card-opens, Dec 22: "Yes, the card may name what it opens". What Open
+   * it opens, when that is not the thing the card is about, like a page of the app's own, by placeRef. The note, the pin, the
+   * tray and Ask stay with what the card is about. Left out, Open it opens the thing.
+   */
+  opens: Ref.optional(),
 });
 
 /** Done for you, listed under Filed for you, with Undo. Row J3. */
@@ -83,7 +89,18 @@ export const decisionCount = (cards: readonly Card[]): number => cards.filter(ne
 
 /** One app's feed, in the app's order. */
 export const Feed = z
-  .object({ app: Slug, asOf: When, cards: z.array(Card) })
+  .object({
+    app: Slug,
+    asOf: When,
+    cards: z.array(Card),
+    /**
+     * Step 1.93, rows F6 and S8, Lines' door 25: what the app could not read this time, by how the ids of its cards begin,
+     * like "people-". A whole id is its own beginning. No card and a card that could not be read are not the same, so while
+     * this names any, the Brief says only what it could read, and a mark on a card it covers stays. The app's own line, its
+     * Brief's `stale`, says what was not read in words. Left out, or empty, everything was read.
+     */
+    notRead: z.array(Id).optional(),
+  })
   .superRefine((f, ctx) => {
     const seen = new Set<string>();
     f.cards.forEach((c, i) => {

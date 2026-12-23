@@ -45,12 +45,20 @@ html:has(.wx-shell) body {
   white-space: nowrap;
 }
 
-/* Row S16: a column eases to its new width after a key, a reset, or the pane opening. Under the pointer it follows at once. */
-.wx-shell {
-  transition: grid-template-columns var(--wx-open) var(--wx-ease-out);
+/* Step 1.89, rows S16, S19, and L6, from Nate's note of Dec 21: "a sudden distortion as the screen noticeably refreshes and
+   the cards in the stage/brief resize and all the contents resize." A column that eased its width wrapped the stage's words
+   again at every frame. So a column takes its new width in one move, after a key, a reset, the rail, or the pane, and the
+   stage's words wrap once. What moves is the panel itself, whole, at its full width: the rail from the left, and the pane
+   from the right. It moves by transform, so nothing is laid out again on the way. */
+@media (width >= 761px) and (prefers-reduced-motion: no-preference) {
+  .wx-pane[data-moved] > div {
+    animation: wx-pane-in var(--wx-open) var(--wx-ease-out);
+  }
 }
-.wx-pane {
-  transition: width var(--wx-open) var(--wx-ease-out);
+@keyframes wx-pane-in {
+  from {
+    transform: translateX(100%);
+  }
 }
 
 /* Rows S16 and S17: the edge a person drags. As wide as two spaces, centered on what it resizes.
@@ -170,8 +178,6 @@ html[data-wx-dragging] .wx-shell * {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wx-shell,
-  .wx-pane,
   .wx-edge-line,
   .wx-edge-grip {
     transition: none;
@@ -195,8 +201,14 @@ html[data-wx-dragging] .wx-shell * {
 
 /* Row S19: the rail hides and shows. Hidden, it leaves the grid and waits off the left edge. Hovered, it slides in over
    the stage, which never moves, and slides back out a moment after the pointer leaves. The rest of the frame keeps its
-   own columns, so nothing else moves. A phone has no rail. */
+   own columns, so nothing else moves. A phone has no rail.
+   Step 1.89: it is drawn at its own width however it opens, never squeezed by its column. Kept from a preview, it is
+   already where it belongs, so it does not move. Shown with no preview, it slides in over the room the stage has made. */
 @media (width >= 761px) {
+  .wx-shell > [data-region="rail"] {
+    width: var(--wx-rail-width);
+    transition: transform var(--wx-open) var(--wx-ease-out);
+  }
   .wx-shell[data-rail="hidden"] {
     grid-template-columns: 0 minmax(0, 1fr) auto;
   }
@@ -220,8 +232,11 @@ html[data-wx-dragging] .wx-shell * {
     transition: transform var(--wx-open) var(--wx-ease-out);
   }
 }
+/* As specific as the rules above, or they win and the rail still slides for a person who asked for no motion. Row L6. */
 @media (prefers-reduced-motion: reduce) {
-  .wx-shell > [data-region="rail"] {
+  .wx-shell > [data-region="rail"],
+  .wx-shell[data-rail="hidden"] > [data-region="rail"],
+  .wx-shell[data-rail="hidden"][data-peek] > [data-region="rail"] {
     transition: none;
   }
 }

@@ -10,6 +10,19 @@
   box-shadow: 0 0 0 var(--wx-focus-gap) var(--wx-focus-paper);
 }
 
+/* Step 1.95, rows S16 and J5: a row that starts with a quiet button, and may take a second line. The row hangs by that button's
+   own space and its line, so the words that start each of its lines start where the rest does. */
+.wx-hang {
+  margin-left: calc((var(--wx-space-3) + var(--wx-line)) * -1);
+}
+/* Row L3: at an edge the ring is drawn just inside the button, so a float or the pane never cuts it. A quiet button has no
+   fill, so the paper around its words is the ring's gap. */
+.wx-quiet[data-edge]:focus-visible,
+.wx-hang > .wx-quiet:focus-visible {
+  outline-offset: calc((var(--wx-focus-width) + var(--wx-line)) * -1);
+  box-shadow: none;
+}
+
 /* A menu holds focus while it is open, and its highlighted item shows where, so the menu's own box wears no ring. */
 [data-wx-menu]:focus-visible {
   outline: none;
@@ -44,10 +57,12 @@
   scale: 0.97;
 }
 
-/* The fold opens and closes in a short ease out. Base UI sets the panel's height while it moves. */
+/* The fold opens and closes in a short ease out. Base UI sets the panel's height while it moves. Step 1.95: it cuts only the way
+   it moves, so a quiet button at its edge keeps its whole press area, and its ring. */
 .wx-fold-panel {
   height: var(--collapsible-panel-height);
-  overflow: hidden;
+  overflow-x: visible;
+  overflow-y: clip;
   transition: height var(--wx-open) var(--wx-ease-out);
 }
 .wx-fold-panel[data-starting-style],

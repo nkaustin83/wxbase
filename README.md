@@ -55,6 +55,11 @@ What you take is your own copy. It isn't pinned after it lands, nothing updates 
 
 Each release has a 0.x number and an upgrade note for a build agent, in `releases/`. The second number moves for a change an app has to act on. The third moves for one it need not. Newest first:
 
+- [0.7.12](releases/0.7.12.md), Dec 22, 2026
+- [0.7.11](releases/0.7.11.md), Dec 22, 2026
+- [0.7.10](releases/0.7.10.md), Dec 22, 2026
+- [0.7.9](releases/0.7.9.md), Dec 22, 2026
+- [0.7.8](releases/0.7.8.md), Dec 21, 2026
 - [0.7.7](releases/0.7.7.md), Dec 21, 2026
 - [0.7.6](releases/0.7.6.md), Dec 21, 2026
 - [0.7.5](releases/0.7.5.md), Dec 20, 2026

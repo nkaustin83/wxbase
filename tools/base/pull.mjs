@@ -160,6 +160,12 @@ export function resolvePackageJson(text, catalog, file) {
 }
 
 /**
+ * The build tools the copy's README names with a version. No package uses them, so the snapshot keeps them in its catalog
+ * by this list. Step 1.79: until 0.7.7 it did not, and a copy pulled from wxbase had words where the two numbers belong.
+ */
+export const TOLD_VERSIONS = ["@vitejs/plugin-react", "oxc-transform-react"];
+
+/**
  * Step 1.39: what an app has to know that is not a door, in the base's own words. Lines found these on its first
  * pulls, in its door missing list under "Not a door, but an app has to know", Dec 8. The versions are the base's
  * catalog's at the commit.

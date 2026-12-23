@@ -61,6 +61,17 @@ export function learned(events: readonly UsageEvent[]): UsageEvent[] {
   return out.filter((e): e is UsageEvent => e !== null);
 }
 
+/**
+ * Step 1.86, row S10: what a person did, in words that are true of it. An act on a card is not an open, and the rail said it
+ * was. The count and the order are as they were: an open and an act still weigh the same.
+ */
+const DID = {
+  open: { now: "open it", was: "opened it" },
+  act: { now: "act on it", was: "acted on it" },
+  both: { now: "use it", was: "used it" },
+} as const;
+const didWords = (uses: readonly UsageEvent[]) => (uses.every((e) => e.did === "open") ? DID.open : uses.every((e) => e.did === "act") ? DID.act : DID.both);
+
 export type Suggestion = { target: Ref; why: string; score: number };
 
 const DAY = 86_400_000;
@@ -98,14 +109,15 @@ export function rankSuggested(events: readonly UsageEvent[], now: string, o: { i
     const thisWeek = uses.filter((e) => at - Date.parse(e.at) < 7 * DAY).length;
     const last = Math.max(...uses.map((e) => Date.parse(e.at)));
     const ago = Math.floor((at - last) / DAY);
+    const did = didWords(uses);
     const why =
       uses.length >= 3 && top && top.n / uses.length >= 0.6
-        ? `You open it most ${weekdays[top.d]}.`
+        ? `You ${did.now} most ${weekdays[top.d]}.`
         : thisWeek >= 2
-          ? `You opened it ${thisWeek} times this week.`
+          ? `You ${did.was} ${thisWeek} times this week.`
           : thisWeek === 1
-            ? "You opened it this week."
-            : `You opened it ${uses.length === 1 ? "once" : `${uses.length} times`}. The last was ${ago} days ago.`;
+            ? `You ${did.was} this week.`
+            : `You ${did.was} ${uses.length === 1 ? "once" : `${uses.length} times`}. The last was ${ago} days ago.`;
     out.push({ target, why, score, last });
   }
   return out

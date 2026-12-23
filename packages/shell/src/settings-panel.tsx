@@ -3,7 +3,7 @@ import { cx } from "@wxbase/ui";
 import { type ReactNode, useId } from "react";
 import type { ModeSetting, Settings, StripWay } from "./settings";
 import { micKeyIds, modeSettings, spacingIds, stripWays } from "./settings";
-import { MIC_KEYS } from "./mic-keys";
+import { MIC_KEYS, takenWords } from "./mic-keys";
 import { usePhone } from "./phone";
 
 // Settings, in the rail. Step 1.23. Nate on Dec 7: "It's a good time to build the settings menu and include the
@@ -120,7 +120,7 @@ export function SettingsPanel({ settings, onChange, more, looks = baseLooks, hea
         {phone || !hears ? null : (
           <div className="grid gap-1">
             <SettingsChoice label="Key to talk" value={settings.mic} options={micKeyIds.map((id) => ({ id, name: MIC_KEYS[id]?.press.join(" ") ?? "None" }))} onChange={(mic) => onChange({ mic })} />
-            <p className="m-0 text-xs text-rail-text-2">{["Hold it to talk into the box you are in.", MIC_KEYS[settings.mic]?.taken].filter(Boolean).join(" ")}</p>
+            <p className="m-0 text-xs text-rail-text-2">{["Hold it to talk into the box you are in.", takenWords(settings.mic, "settings")].filter(Boolean).join(" ")}</p>
           </div>
         )}
       </SettingsGroup>

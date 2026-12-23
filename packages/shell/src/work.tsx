@@ -152,6 +152,8 @@ export type WorkPaneProps = {
   run: Run | null;
   events: readonly ProgressEvent[];
   result: Result | null;
+  /** Step 1.90, row A4: what really happened. Null is not known, and then the pane says nothing of it. */
+  effect: EffectState | null;
   outputs: readonly Output[];
   trail: readonly HistoryEntry[];
   /** Whether a trail line can still be taken back. */
@@ -169,22 +171,29 @@ function workOf(proposal: Proposal | null, run: Run | null): WorkState {
 }
 
 export function WorkPane(p: WorkPaneProps) {
-  const used: Evidence[] = p.result?.evidence ?? [];
+  // Step 1.90, Lines' door 28, and row J5: "Unset is its own state. Never a zero and never a default." What happened, and
+  // what it used, come with an act's own result. A run opened from the list has none, and the pane said "Nothing has
+  // happened yet." and "Nothing used yet." of work that was done. What is not known is left out. So are its outputs, when it
+  // names none, and its trail: a line on an app's trail need not name its run, so no line for this run is not "nothing".
+  const used: Evidence[] | null = p.result ? p.result.evidence : p.run ? null : [];
+  const made = !!p.outputs.length || !p.run || !!p.result;
+  const trailed = !!p.trail.length || !p.run;
   const work = workOf(p.proposal, p.run);
-  const effect: EffectState = p.result?.effect ?? "none";
   return (
     <div className="grid gap-4" data-work-pane="">
       {p.proposal ? <ProposalCard proposal={p.proposal} busy={p.busy} onDecide={p.onDecide} onOpen={p.onOpen} /> : null}
 
-      <p className="m-0 grid gap-px text-sm" data-work={work} data-effect={effect}>
+      <p className="m-0 grid gap-px text-sm" data-work={work} data-effect={p.effect ?? undefined}>
         <span>
           <b className="font-label">Work. </b>
           {workWords[work]}.
         </span>
-        <span>
-          <b className="font-label">What really happened. </b>
-          {effectWords[effect]}
-        </span>
+        {p.effect ? (
+          <span>
+            <b className="font-label">What really happened. </b>
+            {effectWords[p.effect]}
+          </span>
+        ) : null}
       </p>
 
       <Section title="Progress">
@@ -227,87 +236,96 @@ export function WorkPane(p: WorkPaneProps) {
         )}
       </Section>
 
-      <Section title="Outputs">
-        {p.outputs.length ? (
-          <ul className="m-0 grid list-none gap-2 p-0">
-            {p.outputs.map((o) => (
-              <li key={o.id}>
-                <button type="button" onClick={() => p.onOpenOutput(o)} aria-label={`Open ${o.title}, its start and its finish`} data-output={o.id} className="wx-btn grid w-full gap-1 rounded-sm border border-border bg-surface p-2 text-left hover:border-border-2">
-                  <span className="text-sm font-label wrap-anywhere">{o.title}</span>
-                  <span className="grid grid-cols-2 gap-2">
-                    <span className="grid gap-px">
-                      <span className="text-xs text-text-2">Start</span>
-                      <SnapshotView snapshot={o.start} large={false} />
+      {made ? (
+        <Section title="Outputs">
+          {p.outputs.length ? (
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {p.outputs.map((o) => (
+                <li key={o.id}>
+                  <button type="button" onClick={() => p.onOpenOutput(o)} aria-label={`Open ${o.title}, its start and its finish`} data-output={o.id} className="wx-btn grid w-full gap-1 rounded-sm border border-border bg-surface p-2 text-left hover:border-border-2">
+                    <span className="text-sm font-label wrap-anywhere">{o.title}</span>
+                    <span className="grid grid-cols-2 gap-2">
+                      <span className="grid gap-px">
+                        <span className="text-xs text-text-2">Start</span>
+                        <SnapshotView snapshot={o.start} large={false} />
+                      </span>
+                      <span className="grid gap-px">
+                        <span className="text-xs text-text-2">Finish</span>
+                        <SnapshotView snapshot={o.finish} large={false} />
+                      </span>
                     </span>
-                    <span className="grid gap-px">
-                      <span className="text-xs text-text-2">Finish</span>
-                      <SnapshotView snapshot={o.finish} large={false} />
-                    </span>
-                  </span>
-                </button>
-                {linksOf(o).map((l) => (
-                  <p key={l.address} className="m-0 mt-1 text-xs" data-output-link="">
-                    <OutsideLink address={l.address} label={l.label} />
-                  </p>
-                ))}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="m-0 text-sm text-text-2">Nothing made yet.</p>
-        )}
-      </Section>
-
-      <Section title="Used">
-        {used.length ? (
-          <ul className="m-0 grid list-none gap-1 p-0 text-sm" data-used="">
-            {used.map((e, i) => (
-              <li key={`${e.source}${i}`} className="wrap-anywhere">
-                {e.link && "record" in e.link ? (
-                  <button type="button" ref={opensRef(e.link.record)} onClick={(ev) => e.link && "record" in e.link && p.onOpen(e.link.record, ev.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens">
-                    {e.source}
                   </button>
-                ) : e.link ? (
-                  // Door 22, and row A5's "An outside address is the fallback": a link out, in a new tab.
-                  <OutsideLink address={e.link.address} label={e.source} />
-                ) : (
-                  e.source
-                )}
-                <span className="text-text-2">
-                  , as of {when(e.asOf)}
-                  {e.stale ? ". Stale" : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="m-0 text-sm text-text-2">Nothing used yet.</p>
-        )}
-      </Section>
+                  {linksOf(o).map((l) => (
+                    <p key={l.address} className="m-0 mt-1 text-xs" data-output-link="">
+                      <OutsideLink address={l.address} label={l.label} />
+                    </p>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 text-sm text-text-2">Nothing made yet.</p>
+          )}
+        </Section>
+      ) : null}
 
-      <Section title="The trail">
-        {p.trail.length ? (
-          <ol className="m-0 grid list-none gap-1 p-0 text-sm" data-trail="">
-            {[...p.trail].reverse().map((h) => (
-              <li key={h.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                <span className="grid gap-px">
-                  <span className="wrap-anywhere">
-                    <Said s={h.did} />
+      {used ? (
+        <Section title="Used">
+          {used.length ? (
+            <ul className="m-0 grid list-none gap-1 p-0 text-sm" data-used="">
+              {used.map((e, i) => (
+                <li key={`${e.source}${i}`} className="wrap-anywhere">
+                  {e.link && "record" in e.link ? (
+                    <button type="button" ref={opensRef(e.link.record)} onClick={(ev) => e.link && "record" in e.link && p.onOpen(e.link.record, ev.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens">
+                      {e.source}
+                    </button>
+                  ) : e.link ? (
+                    // Door 22, and row A5's "An outside address is the fallback": a link out, in a new tab.
+                    <OutsideLink address={e.link.address} label={e.source} />
+                  ) : (
+                    e.source
+                  )}
+                  <span className="text-text-2">
+                    , as of {when(e.asOf)}
+                    {e.stale ? ". Stale" : ""}
                   </span>
-                  <span className="text-xs text-text-2">
-                    {h.who.name}, {when(h.at)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 text-sm text-text-2">Nothing used yet.</p>
+          )}
+        </Section>
+      ) : null}
+
+      {trailed ? (
+        <Section title="The trail">
+          {p.trail.length ? (
+            <ol className="m-0 grid list-none gap-1 p-0 text-sm" data-trail="">
+              {[...p.trail].reverse().map((h) => (
+                <li key={h.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                  <span className="grid gap-px">
+                    <span className="wrap-anywhere">
+                      <Said s={h.did} />
+                    </span>
+                    <span className="text-xs text-text-2">
+                      {h.who.name}, {when(h.at)}
+                    </span>
                   </span>
-                </span>
-                {p.canUndo(h) ? (
-                  <Button tone="quiet" onClick={() => p.onUndo(h)} disabled={p.busy}>
-                    Undo
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-        ) : null}
-      </Section>
+                  {p.canUndo(h) ? (
+                    <Button tone="quiet" edge="end" onClick={() => p.onUndo(h)} disabled={p.busy}>
+                      Undo
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            // Step 1.83, row W2: its three neighbors each said they were empty. The trail drew its name over nothing.
+            <p className="m-0 text-sm text-text-2">Nothing on the trail yet.</p>
+          )}
+        </Section>
+      ) : null}
     </div>
   );
 }

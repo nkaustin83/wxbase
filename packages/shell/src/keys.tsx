@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { CHAT_WORDS } from "./chat";
-import { MIC_KEY_DOES, MIC_KEYS } from "./mic-keys";
+import { MIC_KEY_DOES, MIC_KEYS, takenWords } from "./mic-keys";
 import type { MicKeyId } from "./settings";
 
 // The page that lists the keys, row S24. Built at step 1.13 from Nate's base-love answer, Dec 4: "What I name, plus
@@ -158,7 +158,7 @@ function Press({ keys }: { keys: readonly string[] }) {
  */
 export function KeysPage({ noChat = false, mic = "none" }: { noChat?: boolean | undefined; mic?: MicKeyId | undefined }) {
   const micPress = MIC_KEYS[mic]?.press ?? null;
-  const micTaken = MIC_KEYS[mic]?.taken;
+  const micTaken = takenWords(mic, "keys");
   const open = useSyncExternalStore(watch, () => page.open, () => false);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();

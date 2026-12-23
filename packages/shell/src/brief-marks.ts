@@ -97,11 +97,13 @@ export function stamped(m: BriefMarks, feed: Feed | null, now: string): BriefMar
 /**
  * Once a feed has arrived, a mark for a card the app no longer sends goes. A line's marks wait for the talk. From step
  * 1.76, a card marked Done that asks again comes back open, and says it changed. A Done kept before step 1.76 has no ask
- * kept, so it takes this feed's, as of now.
+ * kept, so it takes this feed's, as of now. Step 1.93: a card the app could not read this time is not one it no longer
+ * sends, so its marks stay as they are.
  */
 export const settledByFeed = (m: BriefMarks, feed: Feed, now: string): BriefMarks => {
   const cards = new Map(feed.cards.map((c) => [c.id, c]));
-  const kept = settle(m, (id) => isLine(id) || cards.has(id));
+  const unread = feed.notRead ?? [];
+  const kept = settle(m, (id) => isLine(id) || cards.has(id) || unread.some((start) => id.startsWith(start)));
   const again = Object.keys(kept.done).filter((id) => {
     const card = cards.get(id);
     const a = kept.asked[id];

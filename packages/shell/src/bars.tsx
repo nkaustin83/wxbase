@@ -1,6 +1,6 @@
 import type { Glance, Ref } from "@wxbase/contracts";
 import { Button, Count, cx, Fold, Tip } from "@wxbase/ui";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useLayoutEffect, useState } from "react";
 import { Mention } from "./mention";
 import { needsWords } from "./needs";
 import { NoteMark } from "./notes";
@@ -23,11 +23,45 @@ const glanceValue = new Intl.NumberFormat("en");
 const valueOf = (f: Glance) => (typeof f.value === "number" ? glanceValue.format(f.value) : f.value);
 const sayOf = (f: Glance) => `${f.label}, ${valueOf(f)}, ${f.reading}. Opens ${f.opens.label}.`;
 
-/** A figure at its full size, in the open glance. Its words wrap and are never cut, on a phone too. Row F8: its reading. */
+/**
+ * A value in words, as its statements: "3 filed, 2 asked" is two. Row F8, Nate on Dec 22: "each statement needs it's own
+ * line, multiple can be on the same line." and "Fragments are visually unacceptable." A statement ends at a comma, a
+ * semicolon or a full stop with a space after it, so "1,200 filed" is one.
+ */
+export const statementsOf = (words: string): string[] => words.trim().replace(/([,;.])\s+/g, "$1\n").split("\n");
+/** The letters a figure's one column always has room for, like "At least 4". A value of more takes a wider place. */
+const ONE_COLUMN = 10;
+/**
+ * The open glance's columns. Step 1.99: the least width is ONE_COLUMN letters of a figure's size, each 0.6 of it in the
+ * numbers' font, and the figure's own padding. It came from the spacing alone, so under compact a value ran over the next.
+ */
+const FIGURE_COLUMNS = "grid-cols-[repeat(auto-fill,minmax(calc(var(--wx-text-xl)*6+var(--wx-space-3)*2),1fr))]";
+
+/**
+ * Words drawn as their statements. The space between two is outside both, so a line ends there first. A statement breaks
+ * inside only when it is wider than all the room there is, since nothing is ever cut and nothing runs over its neighbor.
+ */
+const Statements = ({ words }: { words: string }) =>
+  statementsOf(words).map((s, i) => (
+    <Fragment key={i}>
+      {i ? " " : null}
+      <span data-statement="" className="inline-block max-w-full text-balance wrap-anywhere">
+        {s}
+      </span>
+    </Fragment>
+  ));
+
+/**
+ * A figure at its full size, in the open glance. Its words are never cut, on a phone too. Row F8: its reading.
+ * Step 1.98: a number stays whole. A value in words starts a new line only between its statements. When one column is too
+ * narrow for it, it takes two, and on a phone the row. The label and the reading wrap in lines of about one length, so no
+ * word is left alone on the last. Step 1.99: the reading's statements stay whole too, where they fit.
+ */
 function Figure({ figure, onOpen }: { figure: Glance; onOpen: (r: Ref, from?: DOMRect) => void }) {
+  const words = typeof figure.value === "string" ? figure.value : null;
   return (
     // Row S28: a figure whose list has a note wears the folded corner.
-    <div className="relative grid">
+    <div className={cx("relative grid", words && words.length > ONE_COLUMN && "col-span-2 max-desk:col-span-full")}>
     <button
       type="button"
       data-figure=""
@@ -36,10 +70,12 @@ function Figure({ figure, onOpen }: { figure: Glance; onOpen: (r: Ref, from?: DO
       aria-label={sayOf(figure)}
       className="wx-btn grid min-w-0 content-start justify-items-start gap-px rounded-sm px-3 py-2 text-left hover:bg-bg-2"
     >
-      <span className="text-xs text-text-2 wrap-anywhere">{figure.label}</span>
-      <b className="font-num text-xl font-normal whitespace-nowrap tabular-nums">{valueOf(figure)}</b>
-      <span data-reading="" className="text-xs text-text-2 wrap-anywhere">
-        {figure.reading}
+      <span className="text-xs text-balance text-text-2 wrap-anywhere">{figure.label}</span>
+      <b className={cx("font-num text-xl font-normal tabular-nums", !words && "whitespace-nowrap")}>
+        {words ? <Statements words={words} /> : valueOf(figure)}
+      </b>
+      <span data-reading="" className="text-xs text-balance text-text-2 wrap-anywhere">
+        <Statements words={figure.reading} />
       </span>
     </button>
     <NoteMark of={figure.opens} />
@@ -95,7 +131,7 @@ export function GlanceStrip({
           height holds the room its padding gave. */}
       <div className="px-4 py-1 max-desk:py-0 max-desk:[&_[data-wx-fold]>button]:min-h-[var(--wx-press-area)]">
         <Fold label="Open the glance" openLabel="Fold the glance" open={shown} onOpenChange={change}>
-          <div data-glance-open="" className="grid grid-cols-[repeat(auto-fill,minmax(calc(var(--wx-space-7)*3),1fr))] gap-px pb-1">
+          <div data-glance-open="" className={cx("grid gap-px pb-1", FIGURE_COLUMNS)}>
             {figures.map((f) => (
               <Figure key={f.label} figure={f} onOpen={onOpen} />
             ))}
@@ -154,7 +190,7 @@ export function SwapButton({ at, onSwap }: { at: "side" | "stage"; onSwap: () =>
   return (
     <Tip says={says}>
       {/* The height of the top bar's words, like the rail's button, so the top bar never grows. Row S19. */}
-      <Button tone="quiet" data-trade={at} aria-label={`Swap. ${says}`} onClick={onSwap} className="h-[calc(var(--wx-text-sm)*var(--wx-leading))] shrink-0 px-2 py-0 max-desk:hidden">
+      <Button tone="quiet" data-trade={at} aria-label={`Swap. ${says}`} onClick={onSwap} className="h-[calc(var(--wx-text-sm)*var(--wx-leading))] shrink-0 max-desk:hidden">
         <span aria-hidden="true">⇄</span>
         Swap
       </Button>
@@ -171,6 +207,10 @@ export function SwapButton({ at, onSwap }: { at: "side" | "stage"; onSwap: () =>
  */
 export function SidePane({ title, open, onOpen, onClose, status, waiting = 0, trade, kept, tab: given, onTab, children }: SidePaneProps) {
   const count = waiting ? <Count n={waiting} says={yours} /> : null;
+  // Step 1.89, row L6: motion answers an action, so a pane that is open as the page opens does not slide in.
+  const [first] = useState(open);
+  const [moved, setMoved] = useState(false);
+  if (open !== first && !moved) setMoved(true);
   const [own, setOwn] = useState<PaneTab>("work");
   const tab = given ?? own;
   const setTab = (t: PaneTab) => {
@@ -187,13 +227,14 @@ export function SidePane({ title, open, onOpen, onClose, status, waiting = 0, tr
       aria-label={title}
       data-region="pane"
       data-state={open ? "open" : "tucked"}
+      data-moved={moved ? "" : undefined}
       className={cx(
         "wx-pane flex min-h-0 flex-col overflow-hidden bg-bg desk:col-start-3 desk:w-[var(--wx-pane-width)] desk:data-[state=tucked]:w-[var(--wx-space-7)]",
         open ? "max-desk:z-20 max-desk:col-start-1 max-desk:row-start-1 max-desk:row-end-4 max-desk:w-auto" : "max-desk:hidden",
       )}
     >
       {open ? (
-        // The inside keeps the pane's width while the pane eases open, so nothing in it rewraps on the way.
+        // The inside keeps the pane's width while the pane slides in, so nothing in it rewraps on the way.
         <div className="flex min-h-0 flex-1 flex-col desk:w-[var(--wx-pane-width)]">
           <header className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2">
             <h2 data-pane-title="" className="m-0 min-w-0 flex-1 truncate text-sm font-label text-text-2">
@@ -266,11 +307,55 @@ export function SidePane({ title, open, onOpen, onClose, status, waiting = 0, tr
 export type Tab = { id: string; label: string; count?: number; current?: boolean; home?: boolean; pin?: boolean; onSelect: () => void; unpin?: () => void };
 
 /**
+ * Step 1.84, row S14: how far the row must be scrolled for a tab in it to show whole, or null when it already does. `held`
+ * is the room at the left that Needs you keeps, since it stays put over the row. A tab too wide for the room shows its start.
+ */
+export function tabScroll({ at, room, held, start, end }: { at: number; room: number; held: number; start: number; end: number }): number | null {
+  if (start < at + held || end - start > room - held) return Math.max(0, start - held) === at ? null : Math.max(0, start - held);
+  return end > at + room ? end - room : null;
+}
+
+/**
+ * Step 1.84, row S14: the tab a person is on shows whole when a page opens there, as a tap on it always made it. A link
+ * opened the page with that tab cut off. The row is watched until the person moves it, since a count or a font can widen a
+ * tab after the page has drawn. Once they move it, it is theirs, until they go to another place.
+ */
+function useTabInView(current: string | undefined, ids: string) {
+  useLayoutEffect(() => {
+    const tab = current ? [...document.querySelectorAll<HTMLElement>("[data-region='tabs'] [data-tab]")].find((t) => t.dataset.tab === current) : undefined;
+    const row = tab?.closest<HTMLElement>("[data-scrolls-x]");
+    if (!tab || !row) return undefined;
+    const all = [...row.querySelectorAll<HTMLElement>("[data-tab]")];
+    const home = all.find((t) => t.dataset.tabHome !== undefined);
+    // Needs you stays put, so it is always whole.
+    if (tab === home) return undefined;
+    const place = () => {
+      const left = row.getBoundingClientRect().left - row.scrollLeft;
+      const box = tab.getBoundingClientRect();
+      const to = tabScroll({ at: row.scrollLeft, room: row.clientWidth, held: home?.offsetWidth ?? 0, start: box.left - left, end: box.right - left });
+      if (to !== null) row.scrollLeft = to;
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    for (const t of [row, ...all]) watch.observe(t);
+    const theirs = () => watch.disconnect();
+    row.addEventListener("pointerdown", theirs);
+    row.addEventListener("wheel", theirs, { passive: true });
+    return () => {
+      watch.disconnect();
+      row.removeEventListener("pointerdown", theirs);
+      row.removeEventListener("wheel", theirs);
+    };
+  }, [current, ids]);
+}
+
+/**
  * A phone's top row of places. Nate's Dec 7 handoff, his pick "Bottom corners": the app's places and the person's pins
  * moved up from the tabs row, which is gone. Each name is whole, never cut: the row scrolls sideways instead. The one a
  * person is on is underlined, in ink.
  */
 export function PhoneTabs({ tabs }: { tabs: readonly Tab[] }) {
+  useTabInView(tabs.find((t) => t.current)?.id, tabs.map((t) => t.id).join(" "));
   return (
     <>
       {tabs.map((t) =>
@@ -297,6 +382,7 @@ function PhoneTab({ t }: { t: Tab }) {
     <button
       type="button"
       data-tab={t.id}
+      data-tab-home={t.home ? "" : undefined}
       data-pin-tab={t.pin ? "" : undefined}
       onClick={t.onSelect}
       aria-current={t.current ? "page" : undefined}

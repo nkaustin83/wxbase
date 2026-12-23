@@ -15,13 +15,33 @@ import type { MicKeyId } from "./settings";
 //   https://support.apple.com/en-us/102650
 // - PowerToys, ChatGPT, Claude, and Alfred list other keys. Wispr Flow and Raycast name no first key on the pages read.
 
-type MicKey = { press: readonly string[]; code: string; ctrl: boolean; shift: boolean; /** Who takes the key before the page can hear it. */ taken?: string };
+/** Where the words about a key are read. A person in Settings is told to pick another key here, not in Settings. */
+type ReadAt = "settings" | "keys";
+type MicKey = {
+  press: readonly string[];
+  code: string;
+  ctrl: boolean;
+  shift: boolean;
+  /** Who takes the key before the page can hear it. */
+  taken?: string;
+  /** What to do about it, in the words of the place that says it. Step 1.79. */
+  instead?: Readonly<Record<ReadAt, string>>;
+};
 export const MIC_KEYS: Readonly<Record<MicKeyId, MicKey | null>> = {
-  "ctrl-shift-space": { press: ["Ctrl", "Shift", "Space"], code: "Space", ctrl: true, shift: true, taken: "1Password on Windows takes this key first, in every window. If you use it, change the key in 1Password, or pick another one in Settings." },
+  "ctrl-shift-space": {
+    press: ["Ctrl", "Shift", "Space"],
+    code: "Space",
+    ctrl: true,
+    shift: true,
+    taken: "1Password on Windows takes this key first, in every window.",
+    instead: { settings: "If you use it, change the key in 1Password, or pick another one here.", keys: "If you use it, change the key in 1Password, or pick another one in Settings." },
+  },
   "ctrl-space": { press: ["Ctrl", "Space"], code: "Space", ctrl: true, shift: false, taken: "Windows takes this key first where a Chinese keyboard is set up, and so does a Mac with more than one keyboard language." },
   f8: { press: ["F8"], code: "F8", ctrl: false, shift: false },
   none: null,
 };
+/** Who takes this key first and what to do about it, as Settings or the keys page says it. Nothing, for a key no one takes. */
+export const takenWords = (mic: MicKeyId, at: ReadAt): string => [MIC_KEYS[mic]?.taken, MIC_KEYS[mic]?.instead?.[at]].filter(Boolean).join(" ");
 /** What the keys page and Settings say of it. The page's key hears a person only while the page has focus. */
 export const MIC_KEY_DOES = "Hold to talk, from anywhere on this page, also while you type in a box. Let go to stop. The words land in the box you were in, or the ask box. It works while this page has focus. The desktop app's key, when there is one, will work from any window.";
 

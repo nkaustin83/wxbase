@@ -312,21 +312,21 @@ export function ChatPanel({ state, agent, words, onEvent, proposal, phone, onSav
           ) : null}
         </h2>
         {onSave && state.lines.length && !over ? (
-          <Button tone="quiet" data-chat-save="" onClick={onSave} className="px-2 py-0">
+          <Button tone="quiet" data-chat-save="" onClick={onSave}>
             {CHAT_WORDS.save}
           </Button>
         ) : null}
         {onNew && state.lines.length && !over ? (
-          <Button tone="quiet" data-chat-new="" onClick={onNew} className="px-2 py-0">
+          <Button tone="quiet" data-chat-new="" onClick={onNew}>
             {CHAT_WORDS.newChat}
           </Button>
         ) : null}
         {sizes.map((size) => (
-          <Button key={size} tone="quiet" data-chat-to={size} onClick={() => onEvent({ type: "size", size })} className="px-2 py-0">
+          <Button key={size} tone="quiet" data-chat-to={size} onClick={() => onEvent({ type: "size", size })}>
             {CHAT_WORDS.sizes[size]}
           </Button>
         ))}
-        <Button tone="quiet" data-chat-close="" aria-label={CHAT_WORDS.close} onClick={() => onEvent({ type: "close" })} className="px-2 py-0">
+        <Button tone="quiet" edge="end" data-chat-close="" aria-label={CHAT_WORDS.close} onClick={() => onEvent({ type: "close" })}>
           <span aria-hidden="true">×</span>
         </Button>
       </div>
@@ -373,7 +373,7 @@ export function ChatFull({ chat, place, onBack }: { chat: ReactNode; place: stri
   return (
     <div data-chat-full="" className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2">
       <div>
-        <Button tone="quiet" data-chat-back="" onClick={onBack} className="px-2 py-0">
+        <Button tone="quiet" edge="start" data-chat-back="" onClick={onBack}>
           <span aria-hidden="true">←</span>
           {`Back to ${place}`}
         </Button>
@@ -579,7 +579,7 @@ export function ChatSaveFirst({ onChat, onRecord, onClear, onBack }: { onChat: (
   return (
     <div data-chat-save-first="" className="grid gap-3">
       <p className={cx(words, "font-label")}>{CHAT_WORDS.first}</p>
-      <div className="flex flex-wrap gap-2">
+      <div className="wx-hang flex flex-wrap gap-2">
         <Button tone="quiet" data-chat-first="chat" onClick={onChat}>
           {CHAT_WORDS.keep}
         </Button>
@@ -617,7 +617,7 @@ export function KeptChats({ chats, when, onOpen, onRecord, onRemove }: { chats: 
             {asking === c.id ? (
               <div data-kept-chat-remove-ask="" className="grid gap-1">
                 <p className={meta}>{CHAT_WORDS.removeAsk(c.lines.length)}</p>
-                <div className="flex flex-wrap gap-2">
+                <div className="wx-hang flex flex-wrap gap-2">
                   <Button tone="quiet" data-kept-chat-remove-yes="" onClick={() => onRemove(c)}>
                     {CHAT_WORDS.remove}
                   </Button>
@@ -627,11 +627,11 @@ export function KeptChats({ chats, when, onOpen, onRecord, onRemove }: { chats: 
                 </div>
               </div>
             ) : (
-              <div className="flex flex-wrap gap-2">
-                <Button tone="quiet" data-kept-chat-record="" onClick={() => onRecord(c)} className="px-2 py-0">
+              <div className="wx-hang flex flex-wrap gap-2">
+                <Button tone="quiet" data-kept-chat-record="" onClick={() => onRecord(c)}>
                   {CHAT_WORDS.saveRecord}
                 </Button>
-                <Button tone="quiet" data-kept-chat-remove="" onClick={() => setAsking(c.id)} className="px-2 py-0">
+                <Button tone="quiet" data-kept-chat-remove="" onClick={() => setAsking(c.id)}>
                   {CHAT_WORDS.remove}
                 </Button>
               </div>

@@ -123,7 +123,7 @@ const rowOf = (h: Hit, inTray: boolean): Row =>
 export function FindButton() {
   return (
     // On a phone its width is set, not drawn from its words, so a look's type never moves the top row. Row L2.
-    <Button tone="quiet" data-find-open="" aria-keyshortcuts="Control+K" aria-label="Find anything" onClick={showFind} className="h-[calc(var(--wx-text-sm)*var(--wx-leading))] shrink-0 px-2 py-0 max-desk:w-[calc(var(--wx-text-sm)*5)] max-desk:justify-center">
+    <Button tone="quiet" data-find-open="" aria-keyshortcuts="Control+K" aria-label="Find anything" onClick={showFind} className="h-[calc(var(--wx-text-sm)*var(--wx-leading))] shrink-0 max-desk:w-[calc(var(--wx-text-sm)*5)] max-desk:justify-center">
       <span aria-hidden="true">⌕</span>
       {/* Nate's Dec 7 handoff: a phone's top row holds the places, so its door to Find is one word. */}
       <span>

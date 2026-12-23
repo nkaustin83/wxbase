@@ -1,4 +1,4 @@
-# The WX base's public snapshot. Its packages, and the versions they use.
+# The WX base's public snapshot. Its packages, the versions they use, and the ones its README names.
 packages:
   - packages/*
 catalog:
@@ -9,6 +9,8 @@ catalog:
   "@types/node": 24.19.4
   "@types/react": 19.3.3
   "@types/react-dom": 19.3.0
+  "@vitejs/plugin-react": 6.3.1
+  "oxc-transform-react": 0.156.0
   "react": 19.3.1
   "react-dom": 19.3.1
   "typescript": 7.0.2

@@ -264,6 +264,9 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     effect: h.undone ? "undone" : effectOf(h.action, h.done.length, h.targets.length),
   });
 
+  /** Step 1.90: a run as the app tells it, with what really happened as things stand now, so an Undo shows there too. */
+  const told = (h: Held): Run => ({ ...h.run, effect: h.result.effect });
+
   /** Plays one run under the engine's condition. Row A14: one list of stages. Row A6: what went wrong. */
   function play(a: Action, act: Act, targets: Item[], at: string): Held {
     const id = next("r");
@@ -466,11 +469,11 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     },
 
     async run(id) {
-      return heldBy(id).run;
+      return told(heldBy(id));
     },
 
     async runs() {
-      return [...held.values()].map((h) => h.run);
+      return [...held.values()].map(told);
     },
 
     async outputs(id) {

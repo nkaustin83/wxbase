@@ -62,6 +62,20 @@ const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eig
 const whole = new Intl.NumberFormat("en");
 /** A small count in words, the way a person says it. Past ten, in figures. */
 export const countWords = (n: number): string => WORDS[n] ?? whole.format(n);
+/**
+ * Step 1.82, row J5: what the fold of quiet cards says it holds: the ones that need nothing from you, and the ones you have
+ * seen. A part with none in it is left out, so the words and the cards inside always agree.
+ */
+export const nothingWords = (left: number, seen: number): string =>
+  [left ? `${countWords(left)} ${left === 1 ? "thing needs" : "things need"} nothing from you.` : null, seen ? `${countWords(seen)} seen by you.` : null].filter(Boolean).join(" ");
+
+/**
+ * Step 1.93, row F6, Nate's pick on brief-not-read, Dec 22: "Say it is only what could be read, and keep my marks". With a
+ * source the app could not read, the Brief does not know that there is nothing, so its line and its ending say what they know.
+ */
+export const quietWords = (someLeft: boolean, notRead: boolean): string =>
+  someLeft ? (notRead ? "No decisions left in what I could read." : "No decisions left.") : notRead ? "Nothing needs you in what I could read." : "Nothing needs you right now.";
+export const endWords = (notRead: boolean): string => (notRead ? "That is all I could read." : "That is all of it.");
 
 const byWords = { person: "A person", agent: "The agent", model: "A model", rule: "A rule", system: "The app" } as const;
 
@@ -148,6 +162,9 @@ function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (
   );
 }
 
+/** Step 1.95, row S16: the button with a box that starts a row that hangs, .wx-hang, steps back in to where the rest starts. */
+const STEPS_IN = "ml-[calc(var(--wx-space-3)+var(--wx-line))]";
+
 /**
  * Row S7a: a card's pin. It sits in the card's top line, so the row of verbs keeps its width, row S16. Nate's pick of
  * Dec 7 for row R7: "Build it now, kept on the device". A phone's pins are tabs in its top row, so it pins too.
@@ -155,7 +172,7 @@ function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (
 function Pin({ card, pin }: { card: Card; pin: BriefProps["pin"] }) {
   if (!pin) return null;
   return (
-    <Button tone="quiet" data-pin-toggle="" data-menu-item="" className="ml-auto" onClick={() => pin.toggle(card)}>
+    <Button tone="quiet" edge="end" data-pin-toggle="" data-menu-item="" className="ml-auto" onClick={() => pin.toggle(card)}>
       {pin.has(card) ? "Unpin from the rail" : "Pin to the rail"}
     </Button>
   );
@@ -169,7 +186,7 @@ type Acts = { first?: (() => void) | undefined; later?: (() => void) | undefined
 
 function Footer({ card, acts, onAsk, tray, children }: { card: Card; acts: Acts; onAsk: (c: Card) => void; tray: BriefProps["tray"]; children?: ReactNode }) {
   return (
-    <footer className="flex flex-wrap items-center gap-2 pt-1 @wide:flex-nowrap">
+    <footer className="wx-hang flex flex-wrap items-center gap-2 pt-1 @wide:flex-nowrap">
       {children}
       <Button tone="quiet" onClick={() => onAsk(card)}>
         Ask
@@ -192,7 +209,7 @@ function Footer({ card, acts, onAsk, tray, children }: { card: Card; acts: Acts;
       ) : null}
       {/* Nate, Dec 4: "The plus on a card has no words. It adds the card to the tray. Say so on the screen."
           Its words are what it does now, so there is no pressed state to guess at. */}
-      <Button tone="quiet" data-tray-toggle="" data-menu-item="" className="ml-auto" onClick={() => tray.toggle(card)}>
+      <Button tone="quiet" edge="end" data-tray-toggle="" data-menu-item="" className="ml-auto" onClick={() => tray.toggle(card)}>
         {tray.has(card) ? "Take out of the tray" : "Add to the tray"}
       </Button>
     </footer>
@@ -211,7 +228,7 @@ function Receipt({ id, says, undo }: { id: string; says: Sentence; undo?: (() =>
         <Said s={says} />
       </span>
       {undo ? (
-        <Button tone="quiet" data-undo="" onClick={undo}>
+        <Button tone="quiet" edge="end" data-undo="" onClick={undo}>
           Undo
         </Button>
       ) : null}
@@ -268,12 +285,13 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
     s.acts.decided(await onCall(card, call));
   };
   // Row F1, Nate's answer on waits-on-me: a card that waits on the person looking leads with the app's call for them, or
-  // with Open it, the floor. Null is Open it. It opens what the card is about, where its own actions are.
+  // with Open it, the floor. Null is Open it. It opens what the card names, step 1.94, or what the card is about, where its
+  // own actions are.
   const theirs = !!card.waitsOn && me !== undefined && card.waitsOn.who === me;
   const lead: Call | null = theirs ? (card.waitsOn?.call ?? null) : card.call;
   const openIt = (e: MouseEvent<HTMLElement>) => {
-    const about = card.about[0];
-    if (about) onOpen(about, e.currentTarget.getBoundingClientRect());
+    const to = card.opens ?? card.about[0];
+    if (to) onOpen(to, e.currentTarget.getBoundingClientRect());
   };
   const openButton = (
     <Button key="open-it" data-open-it="" disabled={busy} onClick={openIt}>
@@ -350,11 +368,11 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
       {/* Row S16, Nate on Dec 5: "On a desktop, the narrow form keeps the verb at its own width. Full width is for touch." */}
       <Footer card={card} acts={{ first: s.canFirst ? s.acts.first : undefined, later: s.later ? undefined : s.acts.later, done: s.acts.done }} onAsk={onAsk} tray={tray}>
         {sure && lead ? (
-          <Button tone="primary" verb disabled={busy} className="@max-wide:pointer-coarse:w-full" onClick={() => void act(lead)}>
+          <Button tone="primary" verb disabled={busy} className={cx(STEPS_IN, "@max-wide:pointer-coarse:w-full")} onClick={() => void act(lead)}>
             {lead.action.verb}
           </Button>
         ) : sure ? (
-          <Button tone="primary" verb data-open-it="" className="@max-wide:pointer-coarse:w-full" onClick={openIt}>
+          <Button tone="primary" verb data-open-it="" className={cx(STEPS_IN, "@max-wide:pointer-coarse:w-full")} onClick={openIt}>
             Open it
           </Button>
         ) : null}
@@ -393,7 +411,7 @@ function Nothing(props: { card: NothingCard; ringed: boolean; onHere: () => void
       </h3>
       <Work card={card} call={null} onOpen={onOpen} />
       <Footer card={card} acts={{}} onAsk={onAsk} tray={tray}>
-        <Button onClick={() => setMarks((m) => ({ ...m, done: { ...m.done, [card.id]: around("Seen by you. ", card.title, ".") } }))}>Got it</Button>
+        <Button className={STEPS_IN} onClick={() => setMarks((m) => ({ ...m, done: { ...m.done, [card.id]: around("Seen by you. ", card.title, ".") } }))}>Got it</Button>
       </Footer>
     </Box>
   );
@@ -410,7 +428,7 @@ function FiledRow({ card, marks, setMarks }: { card: FiledCard; marks: BriefMark
         <span className="text-text-2">{undone ? "Unfiled by you. It comes back as a decision." : `Filed: ${card.call.says}`}</span>
       </span>
       {undone ? null : (
-        <Button tone="quiet" onClick={() => setMarks((m) => ({ ...m, unfiled: { ...m.unfiled, [card.id]: true } }))}>
+        <Button tone="quiet" edge="end" onClick={() => setMarks((m) => ({ ...m, unfiled: { ...m.unfiled, [card.id]: true } }))}>
           Undo
         </Button>
       )}
@@ -457,8 +475,8 @@ function NamedLine({ line, gone, thread, s, answer }: { line: Line; gone: boolea
       <p className="m-0 wrap-anywhere" data-named-words="">
         {line.words !== undefined ? <LineWords words={line.words} names={line.names} /> : null}
       </p>
-      <footer className="flex flex-wrap items-center gap-2 pt-1">
-        <Button data-menu-item="" onClick={(e) => answer(line, e.currentTarget.getBoundingClientRect())}>
+      <footer className="wx-hang flex flex-wrap items-center gap-2 pt-1">
+        <Button data-menu-item="" className={STEPS_IN} onClick={(e) => answer(line, e.currentTarget.getBoundingClientRect())}>
           {gone ? "Open its channel" : "Answer in its channel"}
         </Button>
         {later ? null : (
@@ -629,16 +647,12 @@ export function Brief(props: BriefProps) {
     },
   });
 
-  const line = pending.length
-    ? `${countWords(pending.length)} ${pending.length === 1 ? "thing needs" : "things need"} a decision.`
-    : nothingLeft || namedOpen
-      ? "No decisions left."
-      : "Nothing needs you right now.";
+  const notRead = !!feed.notRead?.length;
+  const line = pending.length ? `${countWords(pending.length)} ${pending.length === 1 ? "thing needs" : "things need"} a decision.` : quietWords(nothingLeft > 0 || namedOpen > 0, notRead);
   const talkLine = namedOpen ? ` ${countWords(namedOpen)} ${namedOpen === 1 ? "line names" : "lines name"} you.` : "";
   // Step 1.54, row J5: the fold said "No things need nothing from you" once each was seen, and "Show them" for one.
-  const nothingSays = nothingLeft
-    ? `${countWords(nothingLeft)} ${nothingLeft === 1 ? "thing needs" : "things need"} nothing from you.`
-    : `${countWords(nothing.length)} seen by you.`;
+  // Step 1.82: it counted only what is left, and then said "Show them" of all of them. It opens to every one, so it says each part.
+  const nothingSays = nothingWords(nothingLeft, nothing.length - nothingLeft);
   const rest = nothingLeft ? ` ${countWords(nothingLeft)} ${nothingLeft === 1 ? "needs" : "need"} nothing from you.` : "";
 
   const jump = (id: string) => document.getElementById(`card-${id}`)?.scrollIntoView({ block: "start" });
@@ -839,7 +853,7 @@ export function Brief(props: BriefProps) {
         </section>
       ) : null}
       <p data-feed-end="" className="m-0 border-t border-border pt-3 text-sm text-text-2">
-        <b className="font-label text-text">That is all of it.</b> Last checked {lastChecked}.{laterCount ? ` ${countWords(laterCount)} set aside for later.` : ""}
+        <b className="font-label text-text">{endWords(notRead)}</b> Last checked {lastChecked}.{laterCount ? ` ${countWords(laterCount)} set aside for later.` : ""}
       </p>
     </>
   );
