@@ -1,7 +1,7 @@
 {
   "id": "seshm-classic",
   "name": "Sesh-M classic",
-  "from": "Sesh-M at commit 15c61b3: src/app/globals.css for colors, src/styles/fonts.ts for fonts, and its components' most used corner, 4px. Yours to act on and the count use Sesh-M's blue, and info uses its secondary text color, on Nate's answer of Dec 4.",
+  "from": "Sesh-M at commit 15c61b3: src/app/globals.css for colors, src/styles/fonts.ts for fonts, and its components' most used corner, 4px. Yours to act on and the count use Sesh-M's blue, and info uses its secondary text color, on Nate's answer of Dec 4. Caution in light is #806113, a little darker than Sesh-M's #8A6914, so small words are easy to read on both of its papers.",
   "type": {
     "ui": "'Geist', system-ui, sans-serif",
     "display": "'Spectral', Georgia, serif",
@@ -25,7 +25,7 @@
     "accent": "#1A1814",
     "onAccent": "#F7F4ED",
     "mark": "#1A1814",
-    "attn": "#8A6914",
+    "attn": "#806113",
     "attnDot": "#2B5A8A",
     "yours": "#2B5A8A",
     "good": "#2D5A27",

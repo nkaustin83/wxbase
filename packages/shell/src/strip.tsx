@@ -20,6 +20,16 @@ export function OnStrip({ children }: { children: ReactNode }) {
 }
 
 /**
+ * The strip's room, while what fills it is still being read. Step 1.101, row S14: a phone's strip came with its cards, and
+ * pushed the glance and the stage down a row. As tall as a record's strip and Channels' filters.
+ */
+export const StripRoom = () => (
+  <OnStrip>
+    <div aria-hidden="true" data-strip-room="" className="h-[calc(var(--wx-space-6)+var(--wx-space-2)+var(--wx-line))] border-b border-border" />
+  </OnStrip>
+);
+
+/**
  * The strip's way, from the person's settings, row L1, and how to change it. Nate on Dec 7: "strip, count (current),
  * none." The shell passes it down to what draws a strip: the Brief's index, Channels' filters, and a record's sections.
  */

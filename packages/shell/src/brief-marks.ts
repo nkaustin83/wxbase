@@ -119,6 +119,16 @@ export const settledByFeed = (m: BriefMarks, feed: Feed, now: string): BriefMark
     : kept;
   return stamped(open, feed, now);
 };
+/**
+ * Step 1.101, row J3: a filed card that changed nothing has nothing to take back. Once a person unfiles it, it is a decision
+ * again, with the same call, in the count and in the list. One that changed something is the app's to send again, once
+ * its Undo went through. The same feed when there is none.
+ */
+export function unfiledAsDecisions(feed: Feed, unfiled: BriefMarks["unfiled"]): Feed {
+  const asks = (c: Card) => c.section === "filed" && !!unfiled[c.id] && c.call.action.effect.reach === "nothing";
+  if (!feed.cards.some(asks)) return feed;
+  return { ...feed, cards: feed.cards.map((c) => (c.section === "filed" && asks(c) ? { ...c, section: "decide", band: "likely", alternates: [] } : c)) };
+}
 /** Once the talk has arrived, a mark for a line that names this person no more goes. */
 export const settledByTalk = (m: BriefMarks, named: readonly Pick<Line, "id">[]): BriefMarks => {
   const ids = new Set(named.map(lineMark));

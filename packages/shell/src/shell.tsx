@@ -160,7 +160,7 @@ export function SkipLink({ to, onSkip }: { to: string; onSkip: () => void }) {
         e.preventDefault();
         onSkip();
       }}
-      className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[60] focus:rounded-md focus:border focus:border-border-2 focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:text-text focus:shadow-lifted"
+      className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[60] focus:rounded-sm focus:border focus:border-border-2 focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:text-text focus:shadow-lifted"
     >
       Skip to the page
     </a>
@@ -412,7 +412,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
   // A phone's Back: one chevron at the left of the top bar, while there is somewhere to go back to.
   const phoneBack =
     steps && steps.canBack ? (
-      <button type="button" data-phone-back="" aria-label="Back" onClick={steps.onBack} className="wx-btn -ml-2 grid size-8 shrink-0 place-items-center rounded-sm text-md desk:hidden">
+      <button type="button" data-phone-back="" aria-label="Back" onClick={steps.onBack} className="wx-btn -ml-2 grid size-[var(--wx-press-area)] shrink-0 place-items-center rounded-sm text-md desk:hidden">
         <span aria-hidden="true">‹</span>
       </button>
     ) : null;
@@ -421,7 +421,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
   // with the ask box between them, in thumb reach.
   // As tall as the handoff's sketch, 40 px at comfortable spacing, for a thumb.
   // Step 1.26: a hold on a corner peeks. shell.css keeps the browser's own touch moves off the corners.
-  const cornerClass = "wx-btn flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] shrink-0 items-center gap-1 rounded-md border border-border-2 bg-surface px-2 text-sm";
+  const cornerClass = "wx-btn flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] shrink-0 items-center gap-1 rounded-sm border border-border-2 bg-surface px-2 text-sm";
   const railCorner = (
     // Its words say what a press does, as the rail's button on a desktop does. Row S5: it is not a fold, so no expanded.
     // Nate, Dec 8: "Work button gets the word "Work", the rail button gets the icon for rail." So it is square, with the
@@ -538,7 +538,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
           {phone ? (
             // Its height is set to the tabs', since a row that scrolls sideways is laid out with room for a scrollbar it
             // never draws.
-            <nav aria-label="Places and pins" data-region="tabs" data-scrolls-x="" className="wx-tabs flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
+            <nav aria-label="Places and pins" data-region="tabs" data-scrolls-x="" className="flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
               {tabs}
             </nav>
           ) : null}

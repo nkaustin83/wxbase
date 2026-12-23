@@ -11,8 +11,9 @@ import { createContext, type ReactNode, use, useEffect, useRef, useState, useSyn
 import { agentAnswer } from "./agent-talk";
 import { toAsk, askSheet } from "./ask-sheet";
 import { GlanceStrip, type PaneTab, PhoneTabs, SidePane, SwapButton, TopBar } from "./bars";
-import { Brief, briefCount, type BriefMarks, namedCount } from "./brief";
-import { marksKey, marksStore, settledByFeed, settledByTalk, stamped } from "./brief-marks";
+import { StripRoom } from "./strip";
+import { Brief, briefCount, type BriefMarks, type FiledCard, namedCount } from "./brief";
+import { marksKey, marksStore, settledByFeed, settledByTalk, stamped, unfiledAsDecisions } from "./brief-marks";
 import { type BriefFilter, BriefFilterChoice, briefDated, briefFilterOn, briefTypes, noBriefFilter } from "./brief-filter";
 import { ChannelsPlace, type TalkFilter, talkFilters } from "./channels";
 import {
@@ -564,12 +565,42 @@ function MountRail(p: MountRailProps) {
   );
 }
 
+/** The glance before its figures are read. */
+const NO_FIGURES: Glance[] = [];
+
 /**
  * A prototype's frame, drawn in a part of its own. Called in the mount's large part, the call would read, to both React
  * compilers, as a change to every part of the shell, and they would keep those parts in different ways, row P6.
  */
 function BenchFrame({ draw, regions, figures, onOpen }: { draw: (parts: MountParts) => ReactNode; regions: ShellProps; figures: Glance[]; onOpen: (r: Ref, from?: DOMRect) => void }) {
   return draw({ regions, glance: { figures, onOpen } });
+}
+
+/** What a person does to go somewhere else on the page. A drag of the scroll bar starts with a press. */
+const THEIRS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/**
+ * Puts a page back where it was, and once more when its fonts have come. Step 1.101, row S20, measured on Dec 23: after a
+ * reload the page is put back in the spare font. On a phone the real one changed the lines above by a pixel, and the browser
+ * moved the scroll with them. Each reload kept that, so the page crept. A person who moves first stays where they went. Gives
+ * back what stops the waiting.
+ */
+function putBack(el: HTMLElement, to: number): () => void {
+  el.scrollTop = to;
+  let over = false;
+  const stop = () => {
+    over = true;
+    for (const t of THEIRS) window.removeEventListener(t, stop, true);
+  };
+  for (const t of THEIRS) window.addEventListener(t, stop, { capture: true, passive: true });
+  // One frame on, so the fonts that this draw asks for are on their way, and `ready` waits for them too.
+  requestAnimationFrame(() =>
+    document.fonts.ready.then(() => {
+      if (!over && el.isConnected) el.scrollTop = to;
+      stop();
+    }),
+  );
+  return stop;
 }
 
 /**
@@ -655,7 +686,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   const firstRecord = oneOf(given.find((p) => p.layout === "record" && p.of)?.of);
   // Step 1.7. The Brief runs on the app's seam, so a verb acts through the seam. Row A2.
   const [engine] = useState(() => seam);
-  const [feed, setFeed] = useState<Feed | null>(null);
+  const [feedRead, setFeed] = useState<Feed | null>(null);
   // Step 1.71, row S8: the Brief's marks, kept on the device for each person, so a reload keeps Done, Later, and first.
   const [marksKept] = useState(() => {
     const s = marksStore(local);
@@ -663,6 +694,8 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
     return { key, read: () => s.read(key), write: (v: BriefMarks) => s.write(key, v) };
   });
   const [marks, setMarks] = useKept(local, marksKept);
+  // Step 1.101, row J3: a card unfiled with nothing to take back is a decision, everywhere the feed is read.
+  const feed = feedRead ? unfiledAsDecisions(feedRead, marks.unfiled) : null;
   // Step 1.93: a feed that fails whole said "Reading the feed." for good. Now it says so, and a press reads it again.
   const [feedFailed, setFeedFailed] = useState(false);
   const [feedTry, setFeedTry] = useState(0);
@@ -924,6 +957,10 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   // Where a place's stage is to be scrolled back to.
   const scrollTo = useRef<number | null>(memory.read(placeKey(startPlace)).scroll || null);
   const stageEl = () => document.querySelector<HTMLElement>('[data-region="stage"]');
+  // Step 1.101: while a kept scroll still waits for its stage, that is the place's scroll. The 0 of an empty stage is not.
+  /** Stops the last put back, while it waits for the fonts. */
+  const settle = useRef<(() => void) | null>(null);
+  const scrollNow = () => scrollTo.current ?? stageEl()?.scrollTop ?? 0;
   // Step 1.17, row S28: this person's notes, kept on this device, row S25. A note not yet written is a draft, kept only
   // in memory: a note with no words is not kept.
   const [notesKept] = useState(() => {
@@ -1068,7 +1105,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   const hereKept = here ? { here } : {};
   const places = usePlaces(startPlace, {
     normal,
-    leave: (key) => memory.write(key, { floats: floats.snapshot().filter((f) => !f.pinned), folds: folds.opened(), scroll: stageEl()?.scrollTop ?? 0, ...hereKept }),
+    leave: (key) => memory.write(key, { floats: floats.snapshot().filter((f) => !f.pinned), folds: folds.opened(), scroll: scrollNow(), ...hereKept }),
     enter: (key) => {
       const m = memory.read(key);
       const kept = floats.snapshot().filter((f) => f.pinned);
@@ -1092,20 +1129,23 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   const recordAt = oneOf(recordOfPlace(places.place)) ?? firstRecord;
   // The place on screen is written for this tab as it changes, so a reload finds it. Its scroll is read as the page goes.
   useEffect(() => {
-    memory.write(places.key, { floats: floats.floats, folds: folds.opened(), scroll: stageEl()?.scrollTop ?? 0, ...hereKept });
-    const away = () => memory.write(places.key, { floats: floats.floats, folds: folds.opened(), scroll: stageEl()?.scrollTop ?? 0, ...hereKept });
+    memory.write(places.key, { floats: floats.floats, folds: folds.opened(), scroll: scrollNow(), ...hereKept });
+    const away = () => memory.write(places.key, { floats: floats.floats, folds: folds.opened(), scroll: scrollNow(), ...hereKept });
     window.addEventListener("pagehide", away);
     return () => window.removeEventListener("pagehide", away);
   });
   // A place comes back where it was scrolled to, once its stage is drawn. The target is kept until the frame runs, so a
-  // draw in between cannot drop it.
+  // draw in between cannot drop it. Step 1.101: the Brief is drawn once its feed is read. After a reload that comes later than
+  // the first frame, so the page went to 0 and stayed there.
+  const stageRead = layout !== "brief" || feed !== null;
   useEffect(() => {
     const to = scrollTo.current;
-    if (to === null) return;
+    if (to === null || !stageRead) return;
     const id = window.requestAnimationFrame(() => {
       scrollTo.current = null;
+      settle.current?.();
       const el = stageEl();
-      if (el) el.scrollTop = to;
+      if (el) settle.current = putBack(el, to);
     });
     return () => window.cancelAnimationFrame(id);
   });
@@ -1120,7 +1160,8 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
   const [listRead, setListRead] = useState<{ of: string; view: EntityView | "failed" } | null>(null);
   const [listTry, setListTry] = useState(0);
   // The glance's figures come from the app, counted from what each one opens. They are counted again when a run ends.
-  const [figures, setFigures] = useState<Glance[]>([]);
+  const [figuresRead, setFigures] = useState<Glance[] | null>(null);
+  const figures = figuresRead ?? NO_FIGURES;
   useEffect(() => {
     void engine.glance().then(setFigures);
   }, [engine, layout, work.result]);
@@ -1208,6 +1249,24 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
     if (o.outcome === "done") return around("Done by you. ", o.result.says);
     if (o.outcome === "asks") return around("It asks first: ", o.proposal.says, ". It waits for a yes.");
     return o.why;
+  };
+
+  // Step 1.101, row J3: Undo on a filed card. What was done is taken back through the seam, by the line that did it, and the
+  // feed is read again, so what the app asks about it now is there. A card that changed nothing is a decision again here.
+  const unfile = async (card: FiledCard): Promise<Sentence | null> => {
+    if (card.call.action.effect.reach === "nothing") {
+      setMarks((m) => ({ ...m, unfiled: { ...m.unfiled, [card.id]: true } }));
+      return null;
+    }
+    if (!card.line) return "It could not be undone. The app did not say what filed it.";
+    const o = await engine.undo(card.line, person);
+    if (o.outcome === "done") {
+      setFeedTry((n) => n + 1);
+      return null;
+    }
+    if (o.outcome === "refused") return o.why;
+    showWork(o);
+    return around("It asks first: ", o.proposal.says, ". It waits for a yes.");
   };
 
   // Row S2, as amended Dec 4: a rail item, a tab, a pin, Back and Forward, and Open the full record change the stage.
@@ -1445,6 +1504,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
         lastChecked={clock(feed.asOf)}
         stale={brief?.stale ?? null}
         onCall={call}
+        onUnfile={unfile}
         onAsk={ask}
         onOpen={open}
         // Row F1: the person looking. A card that waits on them leads with Open it.
@@ -1481,7 +1541,10 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
         }}
       />
     ) : (
-      <p className="m-0 text-text-2">Reading the feed.</p>
+      <>
+        <StripRoom />
+        <p className="m-0 text-text-2">Reading the feed.</p>
+      </>
     ),
     collection:
       channelsHere && placeHere?.channels ? (
@@ -1611,7 +1674,10 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
       // Row S7e: a gone record's place says so, with the name its talk still knows, and opens its channel read only.
       <GoneRecord name={goneTalk?.on.label} away={away} talk={goneTalk ? { open: (from) => floats.openTalk(goneTalk.on, from) } : undefined} />
     ) : (
-      <p className="m-0 text-text-2">Reading the record.</p>
+      <>
+        <StripRoom />
+        <p className="m-0 text-text-2">Reading the record.</p>
+      </>
     ),
   } satisfies Record<LayoutId, unknown>;
 
@@ -1734,8 +1800,8 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
         pinned={pinItems}
         used={used}
         today={today}
-        // Row S10: what is pinned or open now is in reach already, so it is not suggested.
-        inReach={[...(recordAt ? [recordAt] : []), ...floats.floats.map((f) => f.ref)]}
+        // Row S10: what is pinned or open now is in reach already, so it is not suggested. Step 1.101: the pins were left out.
+        inReach={[...pins, ...(recordAt ? [recordAt] : []), ...floats.floats.map((f) => f.ref)]}
         open={open}
         current={railItems(given, "current", places.key, normal, goTo)}
         floats={floats}
@@ -1754,6 +1820,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
     glance: (
       <GlanceStrip
         figures={figures}
+        reading={figuresRead === null}
         onOpen={open}
         open={glanceOpen}
         onFold={(next) => {
@@ -1864,7 +1931,7 @@ function Mount({ app: appGiven, me, people, seam, plug, agent: agentName, chat: 
           ) : null}
           {askedHere.outcome?.outcome === "asks" ? (
             <p className="m-0" data-ask-outcome="asks">
-              It asks first: <Said s={askedHere.outcome.proposal.says} />. It waits for a yes.
+              It asks first: <Said s={askedHere.outcome.proposal.says} then="." /> It waits for a yes.
             </p>
           ) : null}
         </div>

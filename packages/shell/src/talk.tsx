@@ -1,7 +1,7 @@
-import { type Actor, type Channel, type Heard, type Landed, type Line, type Person, piecesOf, type Pointer, type Post, type Posted, type Ref, type Sentence, type Surface, textOf } from "@wxbase/contracts";
+import { type Actor, type Channel, type Heard, type Landed, type Line, type Person, type Pointer, type Post, type Posted, type Ref, type Sentence, type Surface, textOf } from "@wxbase/contracts";
 import { Button, cx, Tip } from "@wxbase/ui";
 import { createContext, Fragment, type KeyboardEvent, type ReactNode, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Mention } from "./mention";
+import { Mention, saidPieces } from "./mention";
 import { keepClear } from "./stuck";
 import { floatKeyOf, keepUnsent, unsentKey, unsentOf } from "./unsent";
 
@@ -173,6 +173,9 @@ const day = new Intl.DateTimeFormat("en", { weekday: "long", month: "short", day
 const full = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const sameDay = (a: string, b: string) => new Date(a).toDateString() === new Date(b).toDateString();
 
+/** The mark after a name in a list, "A, B and C": a comma, none before the and, and `last` after the last one. Step 1.103. */
+const listMark = (i: number, n: number, last: string): string | undefined => (i === n - 1 ? last : i < n - 2 ? "," : undefined);
+
 /** Who said it, as a person reads it. The agent's line names who it acted for, row S7b. */
 export const saidBy = (a: Actor) => (a.kind === "agent" ? `${a.name}, for ${a.actingFor}` : a.name);
 
@@ -207,9 +210,9 @@ export function LineWords({ words, names, agent }: { words: Sentence; names: rea
   };
   return (
     <>
-      {piecesOf(words).map((p, i) =>
+      {saidPieces(words).map((p, i) =>
         p.to ? (
-          <Mention key={i} to={p.to}>
+          <Mention key={i} to={p.to} mark={p.mark}>
             {p.text}
           </Mention>
         ) : (
@@ -691,11 +694,12 @@ export function ChannelView(props: {
             About{" "}
             {c.thread.about.map((r, i, all) => (
               <Fragment key={`${r.type}/${r.id}`}>
-                {i ? (i === all.length - 1 ? " and " : ", ") : null}
-                <Mention to={r}>{r.label}</Mention>
+                {i ? (i === all.length - 1 ? " and " : " ") : null}
+                <Mention to={r} mark={listMark(i, all.length, ".")}>
+                  {r.label}
+                </Mention>
               </Fragment>
             ))}
-            .
           </p>
           <p data-thread-people="" className="m-0">
             Only its people see it: {c.thread.people.map((p) => (p.id === t.me.id ? "you" : p.name)).join(", ")}.
@@ -842,11 +846,13 @@ export function StartThread({
         About{" "}
         {about.map((r, i, all) => (
           <Fragment key={`${r.type}/${r.id}`}>
-            {i ? (i === all.length - 1 ? " and " : ", ") : null}
-            <Mention to={r}>{r.label}</Mention>
+            {i ? (i === all.length - 1 ? " and " : " ") : null}
+            <Mention to={r} mark={listMark(i, all.length, ",")}>
+              {r.label}
+            </Mention>
           </Fragment>
-        ))}
-        , from the tray. Only the people you pick, and you, see it.
+        ))}{" "}
+        from the tray. Only the people you pick, and you, see it.
       </p>
       <label htmlFor={`${id}-title`} className="grid gap-1 text-xs font-label text-text-2">
         Its title

@@ -333,7 +333,7 @@ export function WorkPane(p: WorkPaneProps) {
 /** An output blown up: its start and its finish, side by side, in a float that grows from what opened it. Row W1. */
 export function OutputFloat({ output, onClose }: { output: Output; onClose: () => void }) {
   return (
-    <FloatFrame crumb="Output" title={output.title} onClose={onClose} className="pointer-events-auto absolute top-4 right-4 w-[calc(100%-var(--wx-space-6))] max-w-[calc(var(--wx-space-7)*12)] @max-wide:inset-x-0 @max-wide:top-auto @max-wide:right-auto @max-wide:bottom-0 @max-wide:w-full @max-wide:max-w-none @max-wide:rounded-b-none">
+    <FloatFrame crumb="Output" title={output.title} onClose={onClose} className="pointer-events-auto absolute top-4 right-4 w-[calc(100%-var(--wx-space-6))] max-w-[var(--wx-reading)] @max-wide:inset-x-0 @max-wide:top-auto @max-wide:right-auto @max-wide:bottom-0 @max-wide:w-full @max-wide:max-w-none @max-wide:rounded-b-none">
       <div className="grid gap-3 @wide:grid-cols-2" data-output-float="">
         <section aria-label="Start" className="grid content-start gap-1">
           <h3 className="m-0 text-xs font-label text-text-2">Start</h3>

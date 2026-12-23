@@ -57,8 +57,12 @@ const DecideCard = z.object({
   opens: Ref.optional(),
 });
 
-/** Done for you, listed under Filed for you, with Undo. Row J3. */
-const FiledCard = z.object({ ...card, section: z.literal("filed"), band: z.literal("sure"), call: Call });
+/**
+ * Done for you, listed under Filed for you, with Undo. Row J3. Step 1.101: `line` is the id of the line in the app's own
+ * history that filed it, the one the seam's undo takes, so Undo on the card takes back what was done. A card that changed
+ * something names it. One that changed nothing has none: Undo makes it a decision again.
+ */
+const FiledCard = z.object({ ...card, section: z.literal("filed"), band: z.literal("sure"), call: Call, line: Id.optional() });
 
 /** Needs nothing. It sits in the folded Nothing to do section. Row F3. */
 const NothingCard = z.object({ ...card, section: z.literal("nothing") });
@@ -78,6 +82,10 @@ export const Card = z.discriminatedUnion("section", [DecideCard, FiledCard, Noth
     }
     if (effect.reach !== "nothing" && takeBack.way === "compensate") {
       ctx.addIssue({ code: "custom", path: ["call", "action", "takeBack"], message: "compensate is not Undo, so it is never filed without asking" });
+    }
+    // Step 1.101, row J3: an Undo with no line to take back does nothing, so a card that changed something names its line.
+    if (effect.reach === "inside" && takeBack.way === "undo" && !c.line) {
+      ctx.addIssue({ code: "custom", path: ["line"], message: "a filed card that changed something names the line in history that Undo takes back" });
     }
   }
 });

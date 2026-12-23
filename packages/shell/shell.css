@@ -128,6 +128,35 @@ html:has(.wx-shell) body {
   background: var(--wx-text-2);
 }
 
+/* Step 1.103: a comfortable width to read at, for a box of words that opens over the page. It comes from the letters, not
+   the spacing, so compact doesn't narrow it. A float takes at most this. Find, the keys page and an output's box take it. */
+:root {
+  --wx-reading: calc(var(--wx-text-sm) * 56);
+}
+/* Step 1.103, row S17. Nate, Dec 22: "have the floats open at the correct size that keeps all sentences on their own
+   lines." fit-width.ts turns data-fitting on, reads the width, and turns it off, before the page is drawn. A float is
+   then as wide as its longest line, and never wider than a reading width or than its room. Running words, a
+   channel's, take the most. A button that says something else once pressed keeps room for the longer of the two. */
+.wx-fits[data-fitting] {
+  width: max-content !important;
+  max-width: min(var(--wx-reading), calc(100% - var(--wx-space-4)));
+}
+/* A title runs around its buttons, so while the width is read the two sit side by side, and both count. */
+.wx-fits[data-fitting] [data-float-head] {
+  display: flex;
+}
+.wx-fits[data-fitting="talk"] {
+  width: 100% !important;
+}
+.wx-fits[data-fitting] [data-or] {
+  display: inline-grid;
+}
+.wx-fits[data-fitting] [data-or]::after {
+  content: attr(data-or);
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+
 /* Row S17: a float's edges sit on its sides and its bottom. Its corner shows that it resizes. */
 [data-float] > .wx-edge[data-wx-edge="right"],
 [data-float] > .wx-edge[data-wx-edge="left"] {
@@ -360,6 +389,16 @@ html[data-wx-dragging] .wx-shell * {
 }
 .wx-talk-mark[data-unread] svg {
   fill: currentColor;
+}
+/* Step 1.103: the room a mention leaves for the marks between it and its comma or period. mention.tsx reads it. */
+[data-held]:has(.wx-talk-mark) {
+  --wx-marks-room: calc(var(--wx-space-3) + var(--wx-space-1));
+}
+[data-held]:has(.wx-note-mark) {
+  --wx-marks-room: calc(var(--wx-space-3) + var(--wx-space-1));
+}
+[data-held]:has(.wx-note-mark):has(.wx-talk-mark) {
+  --wx-marks-room: calc((var(--wx-space-3) + var(--wx-space-1)) * 2);
 }
 .wx-note-mark-inline {
   position: relative;

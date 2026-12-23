@@ -118,7 +118,8 @@ function Mic({ speech, opens = false, big = false }: { speech: Speech; opens?: b
       onPointerCancel={() => stop()}
       onKeyDown={(e) => holdKey(e, true)}
       onKeyUp={(e) => holdKey(e, false)}
-      className={cx("wx-btn grid shrink-0 place-items-center rounded-full border border-border-2 text-text-2 disabled:opacity-50", big ? "size-7" : "size-6", listening && "border-accent bg-accent text-on-accent")}
+      // Step 1.101: one ink at a time. With both on, the quiet one won, and a mic that hears was gray on the accent.
+      className={cx("wx-btn grid shrink-0 place-items-center rounded-full border disabled:opacity-50", big ? "size-7" : "size-6", listening ? "border-accent bg-accent text-on-accent" : "border-border-2 text-text-2")}
     >
       <Icon name="mic" />
     </button>
@@ -261,11 +262,11 @@ function PhoneAsk({ value, onChange, onAsk, refused = null, about, tray, note, o
     if (refused) askSheet.show();
   }, [refused]);
   return (
-    <div data-ask-box="" className="relative flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] min-w-0 flex-1 items-center gap-1 rounded-md border border-border-2 bg-surface pr-1 pl-3">
+    <div data-ask-box="" className="relative flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] min-w-0 flex-1 items-center gap-1 rounded-sm border border-border-2 bg-surface pr-1 pl-3">
       {/* Nate's pick on phone-chat-layer, Dec 8: one field at a time. While the sheet is open, this box's words and mic
           step away under a plain cover. The box keeps its place, so the corners do not move, and the mic's hold that
           opened the sheet still hears its release. */}
-      {open ? <span data-ask-covered="" aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 rounded-md bg-bg" /> : null}
+      {open ? <span data-ask-covered="" aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 rounded-sm bg-bg" /> : null}
       <button type="button" data-ask-open="" aria-haspopup="dialog" aria-expanded={open} onClick={() => askSheet.show()} className={cx("wx-btn flex min-w-0 flex-1 items-baseline text-left text-sm whitespace-nowrap", words ? "text-text" : "text-text-2")}>
         <span className="min-w-0 truncate" data-ask-line={!words && line ? "" : undefined}>
           {label}

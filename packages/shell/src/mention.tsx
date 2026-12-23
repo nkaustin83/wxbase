@@ -1,4 +1,4 @@
-import { piecesOf, type Ref, type Sentence } from "@wxbase/contracts";
+import { type Piece, piecesOf, type Ref, type Sentence } from "@wxbase/contracts";
 import { cx } from "@wxbase/ui";
 import { type ComponentProps, createContext, type CSSProperties, type ReactNode, use } from "react";
 import { NoteMark } from "./notes";
@@ -13,7 +13,12 @@ import { TalkMark } from "./talk";
 type Open = (r: Ref, from?: DOMRect) => void;
 const OpenContext = createContext<Open | null>(null);
 
-type MentionProps = { to: Ref; children: ReactNode } & Omit<ComponentProps<"button">, "type" | "onClick" | "ref">;
+type MentionProps = {
+  to: Ref;
+  children: ReactNode;
+  /** Step 1.103, row 32 of Lines' door list: a comma or a period right after it. It stays on the mention's last line. */
+  mark?: string | undefined;
+} & Omit<ComponentProps<"button">, "type" | "onClick" | "ref">;
 
 /**
  * Step 1.65, row S23: a hold on a mention opens WX's menu, so the phone must not take the hold to select its words or show a
@@ -21,18 +26,39 @@ type MentionProps = { to: Ref; children: ReactNode } & Omit<ComponentProps<"butt
  */
 const HELD: CSSProperties = { userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" };
 
+// A mention is a press, and a line may end on either side of one. So the mark after it could stand alone on the next line.
+// No line ends inside HOLDS. The mention still breaks inside itself, and leaves room at its side for what follows it.
+const HOLDS: CSSProperties = { whiteSpace: "nowrap" };
+const HELD_IN: CSSProperties = { whiteSpace: "normal", maxWidth: "calc(100% - var(--wx-space-2) - var(--wx-marks-room, 0px))" };
+
+/** A sentence's piece, with the mark that must stay beside it when it is a mention. */
+export type SaidPiece = Piece & { mark?: string };
+
+/** A sentence's pieces, each mark right after a mention moved onto it. `then` is what the sentence ends with. Step 1.103. */
+export function saidPieces(s: Sentence, then = ""): SaidPiece[] {
+  const pieces = piecesOf(s);
+  const out: SaidPiece[] = [];
+  for (const p of then ? [...pieces, { text: then }] : pieces) {
+    const before = out.at(-1);
+    const mark = before?.to && !p.to ? (/^[.,;:!?)\]]+/.exec(p.text)?.[0] ?? "") : "";
+    if (before && mark) before.mark = (before.mark ?? "") + mark;
+    if (p.to || p.text.length > mark.length) out.push({ ...p, text: p.text.slice(mark.length) });
+  }
+  return out;
+}
+
 /** A record named in a sentence. It wears the mark of everything that opens a record: a dotted line, solid when pointed at. */
-export function Mention({ to, children, className, style, ...rest }: MentionProps) {
+export function Mention({ to, children, mark, className, style, ...rest }: MentionProps) {
   const open = use(OpenContext);
   if (!open) throw new Error("A mention is drawn inside Mentions, which opens its float.");
   // Row S28: a mentioned record with a note wears the folded corner after its words. Row S7e: one with talk, the speech mark.
-  return (
+  const drawn = (
     <>
       <button
         {...rest}
         type="button"
         data-mention=""
-        style={{ ...HELD, ...style }}
+        style={{ ...HELD, ...(mark ? HELD_IN : null), ...style }}
         ref={opensRef(to)}
         onClick={(e) => open(to, e.currentTarget.getBoundingClientRect())}
         className={cx("wx-btn wx-opens inline p-0 text-left text-[length:inherit] text-[color:inherit]", className)}
@@ -41,18 +67,26 @@ export function Mention({ to, children, className, style, ...rest }: MentionProp
       </button>
       <NoteMark of={to} inline />
       <TalkMark of={to} />
+      {mark}
     </>
+  );
+  return mark ? (
+    <span data-held="" style={HOLDS}>
+      {drawn}
+    </span>
+  ) : (
+    drawn
   );
 }
 
-/** A sentence, drawn with its mentions. Plain words name nothing. */
-export function Said({ s }: { s: Sentence }) {
+/** A sentence, drawn with its mentions. Plain words name nothing. `then` is the mark it ends with, if its words have none. */
+export function Said({ s, then }: { s: Sentence; then?: string }) {
   // A sentence's pieces never change order, so where each one sits is its key.
   return (
     <>
-      {piecesOf(s).map((p, i) =>
+      {saidPieces(s, then).map((p, i) =>
         p.to ? (
-          <Mention key={i} to={p.to}>
+          <Mention key={i} to={p.to} mark={p.mark}>
             {p.text}
           </Mention>
         ) : (

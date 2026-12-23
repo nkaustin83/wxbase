@@ -5,6 +5,8 @@ import type { Expect, Page } from "@playwright/test";
 
 /** The mount's own words for a region that stopped. The same as STOPPED_WORDS in @wxbase/shell, checked there. */
 export const KIT_STOPPED = { says: "This part stopped working.", again: "Try again" } as const;
+/** What a float says while its record is read, and when the app cannot read it. The mount's own words, in floats.tsx. */
+const KIT_NOT_OPEN = /^\s*(Opening\.|This app cannot open it\.)\s*$/;
 
 /** What the kit needs of a test runner: Playwright's test, or one extended from it. */
 type Test = (name: string, body: (args: { page: Page }) => Promise<void>) => void;
@@ -58,6 +60,11 @@ export function mountKit(test: Test, expect: Expect, kit: MountKit) {
     await askField(page);
     await page.keyboard.press("Escape");
     await again(page, "stage");
+    // Step 1.101: that the words were gone was all this asked, so a blank stage passed. A place's layout is read, not the
+    // stage's own words, since on a phone the glance is inside the stage.
+    const drawn = page.locator('[data-region="stage"]').locator("[data-frame-layout], [data-draft]").first();
+    await expect(drawn, "the place draws").toBeVisible();
+    await expect(drawn, "with words in it").toHaveText(/\S/);
   });
 
   test("[S14] kit: a pane that stops says so in the pane, the stage keeps working, and Try again draws the work fresh", async ({ page }) => {
@@ -75,6 +82,11 @@ export function mountKit(test: Test, expect: Expect, kit: MountKit) {
     await saysItStopped(page, "float");
     await expect(page.locator('[data-region="stage"]')).toBeVisible();
     await again(page, "float");
+    // Step 1.101: a blank float passed too. Its body is what is between its header and its foot.
+    const body = page.locator("[data-float], [data-sheet]").locator("[role=dialog] > :not(header):not(footer)").first();
+    await expect(body, "the float's own body draws").toBeVisible();
+    await expect(body, "with words in it").toHaveText(/\S/);
+    await expect(body, "and they are the record's, not that it is still opening or cannot be opened").not.toHaveText(KIT_NOT_OPEN);
     await page.keyboard.press("Escape");
     await askField(page);
   });

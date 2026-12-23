@@ -2,7 +2,7 @@
 // The shell frame: rail, top bar, glance strip, stage, dock, side pane, five layouts, and the phone reflow. Row S14.
 // Step 1.14: places, mentions, and right click, rows S20 to S23.
 // Styled with Tailwind utilities from @wxbase/tokens/tailwind.css, plus @wxbase/shell/shell.css.
-export { type Asked, Brief, briefCount, type BriefMarks, type BriefProps, countWords, lineMark, namedCount, noMarks } from "./brief";
+export { type Asked, Brief, briefCount, type BriefMarks, type BriefProps, countWords, type FiledCard, lineMark, namedCount, noMarks } from "./brief";
 export { needsWords } from "./needs";
 export { AskBox, type AskBoxProps, chipsOf, Tray, type TrayProps, withoutChip } from "./dock";
 export { CHAT_WORDS, ChatDropped, chatPrompt, chatTitle, type ChatWords, type ChatEvent, ChatFull, type ChatLine, ChatPanel, type ChatPanelProps, chatRecords, chatReloadMark, ChatSaveAsChat, ChatSaveAsRecord, ChatSaveChoose, ChatSaveFirst, type ChatSize, chatSizes, chatSizesOffered, chatSizeStore, ChatSplit, type ChatState, chatStep, ChatToggle, chatUnsaved, chatWaits, ChatWaits, firstAsk, freshChat, type KeptChat, KeptChats, keptChatStore } from "./chat";
@@ -20,7 +20,7 @@ export { opensRef, recordAt, recordOn } from "./opens";
 export { useSystemDark } from "./system-mode";
 export { defaultSettings, glanceStore, type ModeSetting, modeSettings, modeShown, notesStore, pinsStore, type KeyStore, memoryStore, type MicKeyId, micKeyIds, parseSettings, type Settings, railStore, settingsStore, spacingIds, type StripWay, stripWays, tradeStore, type Widths, widthsStore } from "./settings";
 export { KEEP, learned, rankSuggested, type Suggestion, usageStore, type UsageStore } from "./usage";
-export { type Box, type Columns, columnLimits, fitColumns, FLOAT_MIN, type FloatEdge, moveTo, openAt, type Rect, resizeFloat, type Side, snapAt, snapRect, tallest } from "./geometry";
+export { type Box, type Columns, columnLimits, drawAt, fitColumns, FLOAT_MIN, type FloatEdge, moveTo, openAt, type Rect, resizeFloat, type Side, snapAt, snapRect, tallest } from "./geometry";
 export { Edge, type EdgeProps } from "./edge";
 export { FindAnything, FindButton, type FindPlace, type FindProps, type Kept, showFind } from "./find";
 export { type KeyGroup, type KeyRow, KEYS, KeysPage, showKeys, typing } from "./keys";

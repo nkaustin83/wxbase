@@ -11,7 +11,7 @@ export type Side = "left" | "right";
 export const EDGE = 46;
 /** The gap a float keeps from the stage's sides. */
 export const GAP = 8;
-/** About how wide a float is, so one that opens near the right side stays on the stage. */
+/** The least room a float opens with, to its right and under its top. A wider one moves left once its words are read. */
 export const ROOM = 340;
 /** The least of a float that stays on the stage when it is moved, so it can always be grabbed again. */
 export const GRAB = { w: 120, h: 48 };
@@ -49,6 +49,16 @@ export function openAt(box: Box, from?: { left: number; bottom: number }, parent
     x: Math.min(Math.max(x, GAP), Math.max(GAP, box.width - ROOM - GAP)),
     y: Math.min(Math.max(y, GAP), Math.max(GAP, box.height - ROOM - GAP)),
   };
+}
+
+/**
+ * Step 1.103, row S17: where a float that is as wide as its words is drawn. It keeps the place it opened at while it fits
+ * there. Too wide for that, it moves left, and it is never wider than the stage. One a person moved stays where they put it.
+ */
+export function drawAt(at: { x: number; moved?: boolean | undefined }, w: number, box: Box): { x: number; w: number } {
+  if (!box.width) return { x: at.x, w };
+  const wide = Math.min(w, Math.max(GRAB.w, box.width - GAP * 2));
+  return { x: at.moved ? at.x : Math.min(at.x, Math.max(GAP, box.width - wide - GAP)), w: wide };
 }
 
 /** Where a moved float may go: anywhere, so long as enough of it stays on the stage to grab. */

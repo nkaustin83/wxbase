@@ -2,7 +2,9 @@ import type { EntityView, Pointer, Ref } from "@wxbase/contracts";
 import { FloatFrame } from "@wxbase/ui";
 import { type RefObject, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useFitWidth } from "./fit-width";
 import { EntityBody } from "./floats";
+import { FLOAT_MIN } from "./geometry";
 
 // Preview, in the right click menu. Step 1.69, rows S21 and S23. Nate's pick of Dec 19: "On a desktop, a small look that
 // isn't kept". It shows the record beside what was clicked, and it is no float: it joins no list, and nothing brings it
@@ -67,13 +69,15 @@ export function Preview({ look, read, onOpen, onClose, box }: { look: Look; read
   }, [look, onClose]);
 
   const known = view && view !== "missing" ? view : null;
+  // Step 1.103, row S17: as wide as its words need, as a float is.
+  const wide = useFitWidth(box, known ? "record" : view === "missing" ? "missing" : "opening", "words") ?? FLOAT_MIN.w;
   return createPortal(
     <div
       ref={box}
       data-wx-preview=""
       tabIndex={-1}
-      style={{ left: `max(${GAP}px, min(${look.at.left}px, calc(100% - var(--wx-space-7) * 7 - ${GAP}px)))`, ...besideOf(look.at, window.innerHeight) }}
-      className="fixed z-50 flex w-[calc(var(--wx-space-7)*7)] outline-none"
+      style={{ width: wide, left: `max(${GAP}px, min(${look.at.left}px, calc(100% - ${wide + GAP}px)))`, ...besideOf(look.at, window.innerHeight) }}
+      className="wx-fits fixed z-50 flex outline-none"
     >
       <FloatFrame crumb="A preview" title={known ? known.title : look.ref.label} onClose={shut} className="w-full">
         {view === "missing" ? (

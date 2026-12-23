@@ -88,6 +88,8 @@ const OPENED_AT = "2026-11-29T09:00:00-06:00";
 /** When the list was last synced, in the stale condition. */
 const STALE_AT = "2026-12-01T09:00:00-06:00";
 const DAY_MS = 86_400_000;
+/** The demo app's own rule, which closes what nobody has touched. Row J3. */
+const TIDY = { kind: "rule", name: "Close what nobody touches", owner: "Ana Ruiz" } as const;
 const whole = new Intl.NumberFormat("en");
 const plural = new Intl.PluralRules("en");
 const things = (n: number) => `${whole.format(n)} ${plural.select(n) === "one" ? "thing" : "things"}`;
@@ -181,6 +183,8 @@ type Held = {
   result: Result;
   line: string;
   undone: boolean;
+  /** Step 1.101: a rule filed it before this visit. It has a line and an Undo, and is not one of this visit's runs. */
+  filed?: true;
   /** Each target's status before the run, by its id, so the result says where each one came from. */
   was: Readonly<Record<string, string>>;
 };
@@ -310,6 +314,22 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     h.line = line({ at, who: act.caller.who, did: run.title, run: id, act, takeBack: a.takeBack }, targets);
     held.set(id, h);
     return h;
+  }
+
+  // Step 1.101, row J3: what a rule closed before this visit has its own line in the trail, so Undo on its filed card takes
+  // it back. Before, the card said Closed it, and nothing in the history had.
+  for (const i of items.values()) {
+    if (i.open) continue;
+    const at = o.now();
+    const a = action("close-item");
+    const title = naming(`Closed ${i.title}`, i);
+    const id = `filed-${i.id}`;
+    const act = Act.parse({ request: request(a.id, [pointer(i)], {}), caller: { who: TIDY, how: "rule", where: "web" } });
+    const h: Held = { run: { id, title, stage: "done", trouble: { trouble: "none" } }, events: [{ run: id, seq: 0, at, stage: "done", says: "Done." }], listeners: new Set(), action: a, act, targets: [i], done: [i], remaining: [], outputs: [], result: undefined as unknown as Result, line: id, undone: false, filed: true, was: { [i.id]: "Open" } };
+    h.result = resultOf(h);
+    trail.push(HistoryEntry.parse({ id, at, who: TIDY, did: title, run: id, act, takeBack: a.takeBack }));
+    lineAbout.set(id, new Set([i.id]));
+    held.set(id, h);
   }
 
   const read: Reader = (text, context) => {
@@ -473,7 +493,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     },
 
     async runs() {
-      return [...held.values()].map(told);
+      return [...held.values()].filter((h) => !h.filed).map(told);
     },
 
     async outputs(id) {
@@ -539,7 +559,10 @@ export function demoEngine(o: DemoOptions): DemoEngine {
 
     async feed() {
       const all = [...items.values()];
-      const open = all.filter((i) => i.open);
+      // Step 1.101, row J3: what a rule filed, and what a person took back. That one asks now, and has no other card.
+      const filed = [...held.values()].filter((h) => h.filed);
+      const back = new Set(filed.filter((h) => h.undone).flatMap((h) => h.done.map((i) => i.id)));
+      const open = all.filter((i) => i.open && !back.has(i.id));
       const ev = evidence();
       const cards: Card[] = [];
       // Step 1.25, row F9: when each began to wait, so the Brief can filter by date and sort by age.
@@ -573,8 +596,12 @@ export function demoEngine(o: DemoOptions): DemoEngine {
         if (d.band === "sure") cards.push({ ...base, section: "filed", band: "sure", title: naming(`${i.title} looked like a copy`, i), call: d.call });
         else cards.push({ ...base, section: "decide", band: d.band, title: naming(`${i.title} looks like a copy`, i), call: d.call, alternates: d.alternates });
       }
-      for (const i of all.filter((x) => !x.open)) {
-        cards.push({ id: `closed-${i.id}`, kind: "cleanup", rank: cards.length, section: "filed", band: "sure", title: naming(`${i.title} was closed`, i), about: [ref(i)], call: { says: "Closed it. Nobody had touched it in a while.", action: action("close-item") }, evidence: ev, rows: [] });
+      for (const h of filed) {
+        for (const i of h.done) {
+          const base = { id: `closed-${i.id}`, kind: "cleanup", rank: cards.length, about: [ref(i)], evidence: ev, rows: [] };
+          if (!h.undone) cards.push({ ...base, section: "filed", band: "sure", title: naming(`${i.title} was closed`, i), call: { says: "Closed it. Nobody had touched it in a while.", action: action("close-item") }, line: h.line });
+          else if (i.open) cards.push({ ...base, section: "decide", band: "likely", title: naming(`${i.title} is open again`, i), call: { says: "Close it. Nobody has touched it in a while.", action: action("close-item") }, alternates: [{ says: "Leave it open.", action: action("keep-item") }] });
+        }
       }
       for (const i of open.filter((x) => !x.duplicate && x.waitingDays < 5)) {
         cards.push({ id: `fine-${i.id}`, kind: "item", rank: cards.length, section: "nothing", title: naming(`${i.title} is on track`, i), about: [ref(i)], evidence: ev, rows: [{ label: "Waiting on", value: i.owner || "Nobody named", opens: ownerRef(i) }] });

@@ -50,17 +50,21 @@ export function FloatFrame({ crumb, title, onClose, controls, drag, footer, grow
         onPointerUp={drag?.onPointerUp}
         className={cx("grid gap-px border-b border-border px-3 py-2", drag && "cursor-grab touch-none select-none")}
       >
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
+        {/* Step 1.103, row S17: a long title runs around the buttons, so its second line has the float's full width. It kept
+            to the room beside them, and took three lines in half the head. */}
+        <div data-float-head="" className="flow-root">
+          <div className="float-right ml-2 flex items-start gap-2">
+            {controls}
+            <button type="button" onClick={onClose} aria-label="Close" className="wx-btn grid size-6 shrink-0 place-items-center rounded-sm text-text-2 hover:text-text">
+              ×
+            </button>
+          </div>
+          <div>
             {crumb ? <span className="block font-num text-xs text-text-2">{crumb}</span> : null}
-            <h2 id={titleId} className="m-0 font-display text-md font-label">
+            <h2 id={titleId} className="m-0 font-display text-md font-label text-pretty">
               {title}
             </h2>
           </div>
-          {controls}
-          <button type="button" onClick={onClose} aria-label="Close" className="wx-btn grid size-6 shrink-0 place-items-center rounded-sm text-text-2 hover:text-text">
-            ×
-          </button>
         </div>
         {/* Step 1.27, Nate's note on keep-open-lines: "Give it the float's full width, on its own row under the title and
             the buttons. One line at the float's smallest width." */}

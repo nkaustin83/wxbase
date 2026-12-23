@@ -358,7 +358,7 @@ export function FindAnything(props: FindProps) {
       onCancel={hideFind}
       onKeyDown={escape}
       // It may sit inside a layer that lets the pointer through, as the floats' does. The box takes the pointer itself.
-      className="pointer-events-auto mx-auto mt-[calc(var(--wx-space-7)*2)] mb-auto w-[min(calc(100%-var(--wx-space-4)*2),calc(var(--wx-space-7)*12))] max-h-[min(calc(100%-var(--wx-space-7)*4),calc(var(--wx-space-7)*14))] grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden rounded-lg border border-border-2 bg-surface p-0 text-text shadow-lifted open:grid backdrop:bg-[color-mix(in_srgb,var(--wx-text)_24%,transparent)]"
+      className="pointer-events-auto mx-auto mt-[calc(var(--wx-space-7)*2)] mb-auto w-[min(calc(100%-var(--wx-space-4)*2),var(--wx-reading))] max-h-[min(calc(100%-var(--wx-space-7)*4),calc(var(--wx-space-7)*14))] grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden rounded-lg border border-border-2 bg-surface p-0 text-text shadow-lifted open:grid backdrop:bg-[color-mix(in_srgb,var(--wx-text)_24%,transparent)]"
     >
       <h2 id={titleId} className="sr-only">
         Find anything
@@ -429,7 +429,7 @@ export function FindAnything(props: FindProps) {
                   ) : null}
                 </span>
                 {r.line ? (
-                  <span className="text-xs text-text-2 wrap-anywhere">
+                  <span className="text-xs text-pretty text-text-2 wrap-anywhere">
                     <Marked text={r.line} at={marksIn(r, "line")} />
                   </span>
                 ) : null}

@@ -201,6 +201,21 @@
       "version": "0.7.12",
       "date": "2026-12-22",
       "packages": "sha256:2647af7d80270656d2a30235212ff6265de63f5cae7e209e6ca6467902e1d61f"
+    },
+    {
+      "version": "0.8.0",
+      "date": "2026-12-23",
+      "packages": "sha256:55ce78790caa3a83d16c8c8ea3c57da2ef9a159d12df96621b1447905f070ae5"
+    },
+    {
+      "version": "0.8.1",
+      "date": "2026-12-23",
+      "packages": "sha256:da0588e9bd1482a8e734509df5a2e5f1c8f921bb920a1a045586bb7ed1bdc98c"
+    },
+    {
+      "version": "0.8.2",
+      "date": "2026-12-23",
+      "packages": "sha256:0abdde9040c0d865e62d063f83e26a00f4e7209c6ea2e164c9feef61f8d7f291"
     }
   ]
 }

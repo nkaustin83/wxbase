@@ -6,6 +6,7 @@ import { BriefFrame, type BriefOnly } from "./layouts";
 import { Mention, Said } from "./mention";
 import { NoteSpot } from "./notes";
 import { opensRef } from "./opens";
+import { Sentences, Whole } from "./sentences";
 import { useStripWay } from "./strip";
 import { LineWords, saidBy } from "./talk";
 
@@ -14,7 +15,7 @@ import { LineWords, saidBy } from "./talk";
 // what was filed for you, and one for what needs nothing from you. Then the end, which says so.
 
 type DecideCard = Extract<Card, { section: "decide" }>;
-type FiledCard = Extract<Card, { section: "filed" }>;
+export type FiledCard = Extract<Card, { section: "filed" }>;
 type NothingCard = Extract<Card, { section: "nothing" }>;
 
 /** What a person has done on the Brief: decided, set aside for later, unfiled, or put first. Kept by the page that shows it. */
@@ -98,6 +99,11 @@ export type BriefProps = {
   stale: string | null;
   /** Do a call. It goes through the seam, and comes back as the words of a receipt. */
   onCall: (card: Card, call: Call) => Promise<Sentence>;
+  /**
+   * Step 1.101, row J3: Undo on a filed card. It takes back what was done, and comes back null once it has. When it could
+   * not, it comes back as the words that say why, and the card stays filed.
+   */
+  onUnfile: (card: FiledCard) => Promise<Sentence | null>;
   onAsk: (card: Card) => void;
   /** The plus on a card puts what it is about in the tray. From the planning doc's keys: plus on any card adds to the tray. */
   tray: { has: (card: Card) => boolean; toggle: (card: Card) => void };
@@ -144,7 +150,7 @@ function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (
         ) : null}
         {call ? (
           <p className="m-0 text-text-2">
-            {call.action.takeBack.way === "undo" ? `Undo: ${call.action.takeBack.how}` : call.action.takeBack.way === "compensate" ? `It cannot be undone. ${call.action.takeBack.how}` : "It cannot be taken back."}
+            <Sentences words={call.action.takeBack.way === "undo" ? `Undo: ${call.action.takeBack.how}` : call.action.takeBack.way === "compensate" ? `It cannot be undone. ${call.action.takeBack.how}` : "It cannot be taken back."} />
           </p>
         ) : null}
         <p className="m-0 text-xs text-text-2" data-evidence="">
@@ -243,7 +249,9 @@ function Receipt({ id, says, undo }: { id: string; says: Sentence; undo?: (() =>
 function Aside({ says, back }: { says: string; back: () => void }) {
   return (
     <p data-aside="" className="m-0 flex flex-wrap items-center gap-x-2 text-xs text-text-2">
-      <span>{says}</span>
+      <span>
+        <Sentences words={says} />
+      </span>
       <Button tone="quiet" data-put-back="" onClick={back}>
         Put it back
       </Button>
@@ -334,7 +342,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
         {sure ? (lead ? lead.says : "It waits on you. Open it.") : "Not sure. Pick one."}
       </h3>
       <p className="m-0 text-sm text-text-2 wrap-anywhere" data-situation="">
-        <Said s={card.title} />.
+        <Said s={card.title} then="." />
       </p>
       {sure && outside ? <Notice kind="outside">Outside effect: {outside.what}.</Notice> : null}
       {sure ? null : (
@@ -407,7 +415,7 @@ function Nothing(props: { card: NothingCard; ringed: boolean; onHere: () => void
         <Pin card={card} pin={pin} />
       </header>
       <h3 className="m-0 font-display text-md font-label wrap-anywhere" data-call="">
-        Nothing to do. <Said s={card.title} />.
+        Nothing to do. <Said s={card.title} then="." />
       </h3>
       <Work card={card} call={null} onOpen={onOpen} />
       <Footer card={card} acts={{}} onAsk={onAsk} tray={tray}>
@@ -417,18 +425,33 @@ function Nothing(props: { card: NothingCard; ringed: boolean; onHere: () => void
   );
 }
 
-function FiledRow({ card, marks, setMarks }: { card: FiledCard; marks: BriefMarks; setMarks: BriefProps["setMarks"] }) {
-  const undone = marks.unfiled[card.id];
+/** Step 1.101: what a filed row says once it is undone. The decision is named only when it is there. */
+const UNFILED = "Unfiled by you.";
+const NOT_UNDONE = "It could not be undone. Try again.";
+
+function FiledRow({ card, undone, asks, onUndo }: { card: FiledCard; undone: boolean; asks: boolean; onUndo: BriefProps["onUnfile"] }) {
+  const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState<Sentence | null>(null);
+  const undo = async () => {
+    setBusy(true);
+    setWhy(await onUndo(card).catch(() => NOT_UNDONE));
+    setBusy(false);
+  };
   return (
     <li data-filed={card.id} data-unfiled={undone ? "" : undefined} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border py-2 text-sm last:border-b-0">
       <span className="grid min-w-0 wrap-anywhere">
         <b className="font-label">
           <Said s={card.title} />
         </b>
-        <span className="text-text-2">{undone ? "Unfiled by you. It comes back as a decision." : `Filed: ${card.call.says}`}</span>
+        <span role="status" className="text-text-2">{undone ? `${UNFILED}${asks ? " It is back as a decision." : ""}` : `Filed: ${card.call.says}`}</span>
+        {why && !undone ? (
+          <span role="alert" data-unfile-why="" className="text-attn">
+            <Said s={why} />
+          </span>
+        ) : null}
       </span>
       {undone ? null : (
-        <Button tone="quiet" edge="end" onClick={() => setMarks((m) => ({ ...m, unfiled: { ...m.unfiled, [card.id]: true } }))}>
+        <Button tone="quiet" edge="end" disabled={busy} onClick={() => void undo()}>
           Undo
         </Button>
       )}
@@ -462,15 +485,26 @@ function NamedLine({ line, gone, thread, s, answer }: { line: Line; gone: boolea
       className={cx("relative scroll-mt-3", s.ringed && "wx-show-focus")}
     >
       <p className="m-0 text-sm text-text-2 wrap-anywhere">
-        {saidBy(line.by)} named you
-        {on ? (
-          <>
-            , on <Mention to={on}>{on.label}</Mention>
-          </>
-        ) : thread ? (
-          `, in the thread ${thread}`
-        ) : null}
-        . <time dateTime={line.at}>{when.format(new Date(line.at))}</time>.{gone ? " Its record is gone, so its channel is read only." : ""}
+        <Whole>
+          {saidBy(line.by)} named you
+          {on ? (
+            <>
+              , on{" "}
+              <Mention to={on} mark=".">
+                {on.label}
+              </Mention>
+            </>
+          ) : thread ? (
+            `, in the thread ${thread}.`
+          ) : (
+            "."
+          )}
+        </Whole>{" "}
+        <Whole>
+          <time dateTime={line.at}>{when.format(new Date(line.at))}</time>.
+        </Whole>
+        {gone ? " " : null}
+        {gone ? <Whole>Its record is gone, so its channel is read only.</Whole> : null}
       </p>
       <p className="m-0 wrap-anywhere" data-named-words="">
         {line.words !== undefined ? <LineWords words={line.words} names={line.names} /> : null}
@@ -527,13 +561,14 @@ const lineTitle = (l: Line, thread: string | null): string => `${saidBy(l.by)} n
 
 /** The Brief: the feed and its index. Rows F1 to F10. */
 export function Brief(props: BriefProps) {
-  const { feed, marks, setMarks, checked, greeting, lastChecked, stale, onCall, onAsk, onOpen, tray, pin, named, here, use, me, filter } = props;
-  const [nothingOpen, setNothingOpen] = useState(false);
+  const { feed, marks, setMarks, checked, greeting, lastChecked, stale, onCall, onUnfile, onAsk, onOpen, tray, pin, named, here, use, me, filter } = props;
   // Step 1.24: the filed fold can be opened from its pill in the strip, so the Brief holds it, and the place keeps it.
   // Step 1.25: so can Later's own fold.
   const memory = useContext(FoldKeep);
   const [filedOpen, setFiledOpen] = useState(() => memory?.isOpen("filed") ?? false);
   const [laterOpen, setLaterOpen] = useState(() => memory?.isOpen("later") ?? false);
+  // Step 1.101: this one was not kept, so it came back shut where the other two came back open.
+  const [nothingOpen, setNothingOpen] = useState(() => memory?.isOpen("nothing") ?? false);
   // Step 1.24, row F11: how the strip shows the index, from the person's settings. Nate on Dec 7: "strip, count
   // (current), none."
   const way = useStripWay();
@@ -541,7 +576,16 @@ export function Brief(props: BriefProps) {
   // the rest of its kind. The card put first stays first through a new feed while it is still in it.
   const cards = [...feed.cards].sort((a, b) => a.rank - b.rank);
   const decisions = cards.filter((c): c is DecideCard => c.section === "decide");
-  const filed = cards.filter((c): c is FiledCard => c.section === "filed");
+  // Step 1.101, row J3: a card a person undid here stays in its list for the visit, and says so. The feed holds it no more.
+  const [taken, setTaken] = useState<readonly FiledCard[]>([]);
+  const filedNow = cards.filter((c): c is FiledCard => c.section === "filed");
+  const filed = [...filedNow, ...taken.filter((t) => !filedNow.some((c) => c.id === t.id))].sort((a, b) => a.rank - b.rank);
+  const isTaken = (c: FiledCard) => taken.some((t) => t.id === c.id && t.line === c.line);
+  const unfile = async (card: FiledCard) => {
+    const why = await onUnfile(card);
+    if (why === null) setTaken((now) => [...now.filter((t) => t.id !== card.id), card]);
+    return why;
+  };
   const nothing = cards.filter((c): c is NothingCard => c.section === "nothing");
   const pending = decisions.filter((c) => !marks.done[c.id]);
   const firstId = marks.first && pending.some((c) => c.id === marks.first && !marks.later[c.id]) ? marks.first : null;
@@ -658,6 +702,7 @@ export function Brief(props: BriefProps) {
   const jump = (id: string) => document.getElementById(`card-${id}`)?.scrollIntoView({ block: "start" });
   const openNothing = () => {
     setNothingOpen(true);
+    memory?.set("nothing", true);
     requestAnimationFrame(() => document.getElementById("wx-brief-nothing")?.scrollIntoView({ block: "start" }));
   };
   const openFiled = () => {
@@ -702,12 +747,15 @@ export function Brief(props: BriefProps) {
           data-start={start ? "" : undefined}
           data-in-view={seen ? "" : undefined}
           className={cx(
-            "wx-btn grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-2 rounded-sm px-2 py-1 text-left text-sm text-text-2 hover:text-text",
+            "wx-btn grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-2 rounded-sm px-2 py-1 text-left text-sm hover:text-text",
+            // Step 1.101: one ink for the words, and one for the border. With two on at once, the later in the built sheet won, not
+            // the later here, so on a desktop no line was ever darker.
+            seen ? "text-text" : "text-text-2",
             pills
-              ? "@max-wide:flex @max-wide:w-auto @max-wide:max-w-full @max-wide:items-center @max-wide:rounded-full @max-wide:border @max-wide:border-border-2 @max-wide:px-3 @max-wide:py-px @max-wide:whitespace-nowrap"
-              : "@max-wide:size-6 @max-wide:shrink-0 @max-wide:grid-cols-1 @max-wide:place-items-center @max-wide:rounded-full @max-wide:border @max-wide:border-border-2 @max-wide:p-0",
-            seen && "text-text @max-wide:border-text",
-            start && !pills && "@max-wide:border-accent @max-wide:bg-accent @max-wide:text-on-accent",
+              ? "@max-wide:flex @max-wide:w-auto @max-wide:max-w-full @max-wide:items-center @max-wide:rounded-full @max-wide:border @max-wide:px-3 @max-wide:py-px @max-wide:whitespace-nowrap"
+              : "@max-wide:size-6 @max-wide:shrink-0 @max-wide:grid-cols-1 @max-wide:place-items-center @max-wide:rounded-full @max-wide:border @max-wide:p-0",
+            seen ? "@max-wide:border-text" : start && !pills ? "@max-wide:border-accent" : "@max-wide:border-border-2",
+            start && !pills && "@max-wide:bg-accent @max-wide:text-on-accent",
             id === hereAt && "wx-show-focus",
             nothingCard && "@max-wide:border-dashed",
             done && "line-through",
@@ -767,13 +815,14 @@ export function Brief(props: BriefProps) {
       <header data-hello="" className="grid gap-1">
         <h2 className="m-0 font-display text-xl font-label">{greeting}.</h2>
         <p className="m-0 text-text-2">
-          {checked ? `I checked ${checked}. ` : null}
-          {line}
-          {talkLine}
-          {rest}
+          <Sentences words={`${checked ? `I checked ${checked}. ` : ""}${line}${talkLine}${rest}`} />
         </p>
       </header>
-      {stale ? <Notice kind="warning">{stale}</Notice> : null}
+      {stale ? (
+        <Notice kind="warning">
+          <Sentences words={stale} />
+        </Notice>
+      ) : null}
       {/* Step 1.25, row S5: the page says what a filter hides, by name, with Clear. A sort alone says All. */}
       {filtering && total ? (
         <p data-filter-shown="" className="m-0 flex flex-wrap items-baseline gap-x-2 text-sm text-text-2">
@@ -830,7 +879,7 @@ export function Brief(props: BriefProps) {
           <Fold keep="filed" open={filedOpen} onOpenChange={setFiledOpen} label={`${countWords(filed.length)} filed for you since yesterday. ${filed.length === 1 ? "Show it" : "Show them"}`} openLabel={`${countWords(filed.length)} filed for you since yesterday. ${filed.length === 1 ? "Hide it" : "Hide them"}`}>
             <ul className="m-0 grid list-none p-0">
               {filed.map((c) => (
-                <FiledRow key={c.id} card={c} marks={marks} setMarks={setMarks} />
+                <FiledRow key={c.id} card={c} undone={isTaken(c)} asks={decisions.some((d) => d.id === c.id)} onUndo={unfile} />
               ))}
             </ul>
           </Fold>
@@ -839,6 +888,7 @@ export function Brief(props: BriefProps) {
       {nothing.length ? (
         <section id="wx-brief-nothing" aria-label="Nothing to do" data-section="nothing" className="scroll-mt-3 rounded-lg border border-border bg-surface px-4 py-2">
           <Fold
+            keep="nothing"
             open={nothingOpen}
             onOpenChange={setNothingOpen}
             label={`${nothingSays} ${nothing.length === 1 ? "Show it" : "Show them"}`}
@@ -853,7 +903,10 @@ export function Brief(props: BriefProps) {
         </section>
       ) : null}
       <p data-feed-end="" className="m-0 border-t border-border pt-3 text-sm text-text-2">
-        <b className="font-label text-text">{endWords(notRead)}</b> Last checked {lastChecked}.{laterCount ? ` ${countWords(laterCount)} set aside for later.` : ""}
+        <b className="font-label text-text">
+          <Sentences words={endWords(notRead)} />
+        </b>{" "}
+        <Sentences words={`Last checked ${lastChecked}.${laterCount ? ` ${countWords(laterCount)} set aside for later.` : ""}`} />
       </p>
     </>
   );

@@ -3,6 +3,7 @@ import { Count, cx } from "@wxbase/ui";
 import type { MouseEvent, ReactNode } from "react";
 import { needsWords } from "./needs";
 import { railView, useRailView } from "./rail-view";
+import { Sentences } from "./sentences";
 import { talkSpot } from "./talk";
 import { type UnsentPlace, useUnsentPlaces } from "./unsent";
 import { ImageMark } from "./image-mark";
@@ -81,15 +82,18 @@ function keepFocus(e: MouseEvent<HTMLButtonElement>) {
 
 function Item({ item }: { item: RailItem }) {
   const { unpin } = item;
+  // Step 1.104: a row that is tinted, the one you are on or point at, draws its mark and its x in the row's own ink. The quiet
+  // ink on the tint was 3.77 to 1 in Sesh-M classic's light, and words need 4.5.
+  // Step 1.101: a pin keeps room for its x at the right. The class for it made no rule, so a long name ran under the x.
   const go = (
     <button
       type="button"
       data-rail-go=""
       onClick={item.onSelect}
       aria-current={item.current ? "page" : undefined}
-      className={cx("wx-btn flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-rail-text hover:bg-rail-border", item.current && "bg-rail-border", unpin && "pr-8")}
+      className={cx("wx-btn group peer flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-rail-text hover:bg-rail-border", item.current && "bg-rail-border", unpin && "pr-[calc(var(--wx-space-6)+var(--wx-space-1)*2)]")}
     >
-      <span aria-hidden="true" className="w-4 shrink-0 text-center font-num text-xs text-rail-text-2">
+      <span aria-hidden="true" className={cx("w-4 shrink-0 text-center font-num text-xs", item.current ? "text-rail-text" : "text-rail-text-2 group-hover:text-rail-text")}>
         {item.glyph}
       </span>
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
@@ -112,7 +116,7 @@ function Item({ item }: { item: RailItem }) {
               keepFocus(e);
               unpin();
             }}
-            className="wx-btn wx-unpin absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-rail-text-2 hover:bg-[color-mix(in_srgb,currentColor_14%,transparent)] hover:text-rail-text"
+            className={cx("wx-btn wx-unpin absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm hover:bg-[color-mix(in_srgb,currentColor_14%,transparent)]", item.current ? "text-rail-text" : "text-rail-text-2 peer-hover:text-rail-text hover:text-rail-text")}
           >
             <span aria-hidden="true">×</span>
           </button>
@@ -133,7 +137,11 @@ function Group({ title, items, empty = "Nothing yet." }: { title: string; items:
       <h2 tabIndex={-1} className="m-0 mt-3 mb-1 px-2 text-xs font-label tracking-label text-rail-text-2 outline-none">
         {title}
       </h2>
-      {items.length ? items.map((i) => <Item key={i.id} item={i} />) : <p className="m-0 px-2 text-xs text-rail-text-2">{empty}</p>}
+      {items.length ? items.map((i) => <Item key={i.id} item={i} />) : (
+        <p className="m-0 px-2 text-xs text-rail-text-2">
+          <Sentences words={empty} />
+        </p>
+      )}
     </section>
   );
 }
@@ -190,8 +198,8 @@ export function Rail({ app, needsYou, places, pinned, suggested, current, unsent
       {unsent ? <UnsentGroup rows={unsent} /> : null}
       {settings ? (
         // Not a place, so a press opens Settings in the rail and never closes a phone's rail.
-        <button type="button" data-rail-settings="" onClick={() => railView.set("settings")} className="wx-btn mt-3 flex w-full items-center gap-2 rounded-sm border-t border-rail-border px-2 pt-3 pb-1 text-left text-sm text-rail-text hover:bg-rail-border">
-          <span aria-hidden="true" className="w-4 shrink-0 text-center font-num text-xs text-rail-text-2">
+        <button type="button" data-rail-settings="" onClick={() => railView.set("settings")} className="wx-btn group mt-3 flex w-full items-center gap-2 rounded-sm border-t border-rail-border px-2 pt-3 pb-1 text-left text-sm text-rail-text hover:bg-rail-border">
+          <span aria-hidden="true" className="w-4 shrink-0 text-center font-num text-xs text-rail-text-2 group-hover:text-rail-text">
             ⚙
           </span>
           Settings

@@ -26,9 +26,10 @@ const sayOf = (f: Glance) => `${f.label}, ${valueOf(f)}, ${f.reading}. Opens ${f
 /**
  * A value in words, as its statements: "3 filed, 2 asked" is two. Row F8, Nate on Dec 22: "each statement needs it's own
  * line, multiple can be on the same line." and "Fragments are visually unacceptable." A statement ends at a comma, a
- * semicolon or a full stop with a space after it, so "1,200 filed" is one.
+ * semicolon or a full stop with a space after it, so "1,200 filed" is one. A no-break space there ends nothing: the app
+ * that wrote it says the two hold together, as in "Dec 22,\u00a08:00 AM".
  */
-export const statementsOf = (words: string): string[] => words.trim().replace(/([,;.])\s+/g, "$1\n").split("\n");
+export const statementsOf = (words: string): string[] => words.trim().replace(/([,;.])(?:(?![\u00a0\u2007\u202f\ufeff])\s)+/g, "$1\n").split("\n");
 /** The letters a figure's one column always has room for, like "At least 4". A value of more takes a wider place. */
 const ONE_COLUMN = 10;
 /**
@@ -93,11 +94,14 @@ function Figure({ figure, onOpen }: { figure: Glance; onOpen: (r: Ref, from?: DO
  */
 export function GlanceStrip({
   figures,
+  reading = false,
   onOpen,
   open,
   onFold,
 }: {
   figures: readonly Glance[];
+  /** Step 1.101, row S14: the figures are still being read. The folded sentence holds its line, and the open glance a row, so the page does not drop when they come. */
+  reading?: boolean;
   onOpen: (r: Ref, from?: DOMRect) => void;
   /** Whether the glance is open. The app keeps it for each person. */
   open?: boolean;
@@ -117,12 +121,13 @@ export function GlanceStrip({
         // sentence is as tall as a number's press area, so an area stays inside its own line. The tall line holds the room
         // the padding above it gave, so the padding goes, and the glance grows only by what the areas need.
         <p data-glance-folded="" className="m-0 px-4 pt-2 text-sm wrap-anywhere max-desk:leading-[var(--wx-press-area)] max-desk:pt-0">
+          {reading ? "\u00a0" : null}
           {figures.map((f, i) => (
             <span key={f.label}>
-              <Mention to={f.opens} data-figure="" aria-label={sayOf(f)} className="relative max-desk:before:absolute max-desk:before:inset-x-0 max-desk:before:top-1/2 max-desk:before:h-[var(--wx-press-area)] max-desk:before:-translate-y-1/2 max-desk:before:content-['']">
+              <Mention to={f.opens} mark={i < figures.length - 1 ? "," : "."} data-figure="" aria-label={sayOf(f)} className="relative max-desk:before:absolute max-desk:before:inset-x-0 max-desk:before:top-1/2 max-desk:before:h-[var(--wx-press-area)] max-desk:before:-translate-y-1/2 max-desk:before:content-['']">
                 <b className="font-num font-normal tabular-nums">{valueOf(f)}</b> {f.label.toLowerCase()}
               </Mention>
-              {i < figures.length - 1 ? ", " : "."}
+              {i < figures.length - 1 ? " " : null}
             </span>
           ))}
         </p>
@@ -132,6 +137,14 @@ export function GlanceStrip({
       <div className="px-4 py-1 max-desk:py-0 max-desk:[&_[data-wx-fold]>button]:min-h-[var(--wx-press-area)]">
         <Fold label="Open the glance" openLabel="Fold the glance" open={shown} onOpenChange={change}>
           <div data-glance-open="" className={cx("grid gap-px pb-1", FIGURE_COLUMNS)}>
+            {reading ? (
+              // One figure's room, with the sizes a figure has.
+              <div aria-hidden="true" className="grid gap-px px-3 py-2">
+                <span className="text-xs">{"\u00a0"}</span>
+                <b className="font-num text-xl font-normal">{"\u00a0"}</b>
+                <span className="text-xs">{"\u00a0"}</span>
+              </div>
+            ) : null}
             {figures.map((f) => (
               <Figure key={f.label} figure={f} onOpen={onOpen} />
             ))}
@@ -309,10 +322,15 @@ export type Tab = { id: string; label: string; count?: number; current?: boolean
 /**
  * Step 1.84, row S14: how far the row must be scrolled for a tab in it to show whole, or null when it already does. `held`
  * is the room at the left that Needs you keeps, since it stays put over the row. A tab too wide for the room shows its start.
+ * Release 0.8.2: a scroll stops at the nearest whole pixel, so a part of one left the tab cut by that part. It is rounded
+ * here, to the side that leaves the tab whole.
  */
 export function tabScroll({ at, room, held, start, end }: { at: number; room: number; held: number; start: number; end: number }): number | null {
-  if (start < at + held || end - start > room - held) return Math.max(0, start - held) === at ? null : Math.max(0, start - held);
-  return end > at + room ? end - room : null;
+  if (start < at + held || end - start > room - held) {
+    const to = Math.max(0, Math.floor(start - held));
+    return to === at ? null : to;
+  }
+  return end > at + room ? Math.ceil(end - room) : null;
 }
 
 /**
@@ -330,9 +348,11 @@ function useTabInView(current: string | undefined, ids: string) {
     // Needs you stays put, so it is always whole.
     if (tab === home) return undefined;
     const place = () => {
-      const left = row.getBoundingClientRect().left - row.scrollLeft;
+      // Each as wide as it is, to the part of a pixel: clientWidth and offsetWidth are whole ones.
+      const seen = row.getBoundingClientRect();
+      const left = seen.left - row.scrollLeft;
       const box = tab.getBoundingClientRect();
-      const to = tabScroll({ at: row.scrollLeft, room: row.clientWidth, held: home?.offsetWidth ?? 0, start: box.left - left, end: box.right - left });
+      const to = tabScroll({ at: row.scrollLeft, room: seen.width, held: home?.getBoundingClientRect().width ?? 0, start: box.left - left, end: box.right - left });
       if (to !== null) row.scrollLeft = to;
     };
     place();

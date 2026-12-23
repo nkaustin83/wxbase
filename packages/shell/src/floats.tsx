@@ -1,15 +1,16 @@
 import { type EntityView, isNote, type Pointer, type Ref } from "@wxbase/contracts";
 import { Button, cx, FloatFrame, Tag } from "@wxbase/ui";
-import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type PointerEvent, type RefObject, type ReactNode, useEffect, useRef, useState } from "react";
 import { Edge } from "./edge";
 import { NoteMark } from "./notes";
 import { usePhone } from "./phone";
 import { TalkMark } from "./talk";
+import { useFitWidth } from "./fit-width";
 import { opensRef } from "./opens";
 import { FloatGuard } from "./stopped";
 import type { RailItem } from "./rail";
 import { holdsUnsent, nameUnsent, type UnsentPlace, useUnsentVersion } from "./unsent";
-import { type Box, type FloatEdge, FLOAT_MIN, moveTo, openAt, resizeFloat, type Side, snapAt, snapRect, tallest } from "./geometry";
+import { type Box, drawAt, type FloatEdge, FLOAT_MIN, moveTo, openAt, resizeFloat, type Side, snapAt, snapRect, tallest } from "./geometry";
 
 // Floats and drill. Step 1.10. Row S2: opening anything never leaves the layout. Row S5: every row and every figure
 // opens a float, and a row inside a float opens the next one. Row S7a: a float can be pinned.
@@ -20,13 +21,14 @@ import { type Box, type FloatEdge, FLOAT_MIN, moveTo, openAt, resizeFloat, type 
 export { usePhone };
 
 /**
- * w and h are set once a person resizes it. Until then it is as wide as a float is, and as tall as what it holds.
+ * w and h are set once a person resizes it. Until then it is as wide as its words need, step 1.103, and as tall as what it
+ * holds. moved: a person put it where it is.
  * side: it was opened from the side column while the work and the place were traded, row S26, so it is a sheet there.
  * found: Find anything opened it, row S27. On a phone, its sheet's Back goes back to the results.
  * talk: it shows its record's channel, row S7e. line: the line it was opened for, from Needs you. at: the line Find
  * found, shown and marked, row S27.
  */
-export type FloatItem = { key: string; ref: Ref; x: number; y: number; z: number; pinned: boolean; snap: Side | null; w?: number; h?: number; side?: boolean; found?: boolean; talk?: boolean; line?: string; at?: string };
+export type FloatItem = { key: string; ref: Ref; x: number; y: number; z: number; pinned: boolean; snap: Side | null; w?: number; h?: number; moved?: boolean; side?: boolean; found?: boolean; talk?: boolean; line?: string; at?: string };
 
 /** A float without the line Find opened it at. */
 const withoutAt = ({ at: _at, ...rest }: FloatItem): FloatItem => rest;
@@ -215,7 +217,8 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
     },
     /** Row S7e: a float shows its record's channel, or its record again. */
     showTalk(key: string, on: boolean) {
-      setFloats((fs) => fs.map((f) => (f.key === key ? (on ? { ...f, talk: true } : (({ talk: _t, line: _l, at: _a, ...rest }) => rest)(f)) : f)));
+      // Step 1.103: what it shows next may be wider, so it is placed on the stage again.
+      setFloats((fs) => fs.map((f) => (f.key === key ? (on ? { ...f, talk: true, moved: false } : (({ talk: _t, line: _l, at: _a, ...rest }) => ({ ...rest, moved: false }))(f)) : f)));
     },
     /** Row S28: notes. */
     notes: use.notes,
@@ -266,7 +269,7 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
     /** Moves a float. A snapped one that is moved comes off its side. */
     move(key: string, x: number, y: number) {
       const to = moveTo(x, y, box);
-      setFloats((fs) => fs.map((f) => (f.key === key ? { ...f, ...to, snap: null } : f)));
+      setFloats((fs) => fs.map((f) => (f.key === key ? { ...f, ...to, moved: true, snap: null } : f)));
     },
     /** Resizes a float by one edge. `from` is its box when the drag began. A snapped one comes off its side. Row S17. */
     resize(key: string, from: { x: number; y: number; w: number; h: number }, edge: FloatEdge, asked: number) {
@@ -312,18 +315,20 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
       {view.sections.map((s, i) => (
         <section key={s.label ?? i} aria-label={s.label ?? view.title} className="grid gap-1">
           {s.label ? <h3 className="m-0 text-xs font-label text-text-2">{s.label}</h3> : null}
-          <ul className="m-0 grid list-none p-0">
+          {/* Step 1.103, row S17: a name takes what it needs and its value the rest. They had half each, so a long one broke
+              beside empty room. The last column is a speech mark's. */}
+          <ul className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)_auto] p-0">
             {s.rows.map((r) => (
-              <li key={`${r.label}${keyOf(r.opens)}`} className="relative flex items-center border-b border-border last:border-b-0">
+              <li key={`${r.label}${keyOf(r.opens)}`} className="relative col-span-full grid grid-cols-subgrid items-center border-b border-border last:border-b-0">
                 <button
                   type="button"
                   data-row=""
                   ref={opensRef(r.opens)}
                   onClick={(e) => onOpen(r.opens, e.currentTarget.getBoundingClientRect())}
                   aria-label={`${r.label}: ${r.value}. Opens ${r.opens.label}.`}
-                  className="wx-btn grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 py-1 text-left hover:bg-bg-2"
+                  className="wx-btn col-span-3 grid grid-cols-subgrid py-1 text-left hover:bg-bg-2"
                 >
-                  <span className="wrap-anywhere">{r.label}</span>
+                  <span className="pr-4 wrap-anywhere">{r.label}</span>
                   <span className="text-text-2 wrap-anywhere">{r.value}</span>
                 </button>
                 {/* Row S7e: the speech mark sits beside the row's own button, on a row that names its thing by its name. */}
@@ -351,6 +356,9 @@ const onTalk = (f: Floats, item: FloatItem, view: EntityView | "missing" | undef
 const footless = (f: Floats, item: FloatItem, view: EntityView | "missing" | undefined) => !!f.talk?.always?.(item.ref) || (view === "missing" && !isNote(item.ref));
 const crumbOf = (f: Floats, item: FloatItem, view: EntityView | "missing" | undefined) => (onTalk(f, item, view) && !f.talk?.always?.(item.ref) ? `${kindOf(item.ref)}, its channel` : kindOf(item.ref));
 
+/** What a float shows, so it knows when to read its width again. Step 1.103. */
+const showingOf = (f: Floats, item: FloatItem, view: EntityView | "missing" | undefined) => (isNote(item.ref) ? "note" : onTalk(f, item, view) ? "talk" : view === "missing" ? "missing" : view ? "record" : "opening");
+
 function Body({ view, f, inside, of, item, stacked }: { view: EntityView | "missing" | undefined; f: Floats; inside: string; of: Ref; item: FloatItem; stacked: boolean }) {
   // Row S28: a note's float shows the note.
   if (isNote(of) && f.notes) return <>{f.notes.body(of)}</>;
@@ -361,16 +369,28 @@ function Body({ view, f, inside, of, item, stacked }: { view: EntityView | "miss
   return <EntityBody view={view} onOpen={(r, from) => f.open(r, from, inside)} />;
 }
 
+/**
+ * Step 1.103, row S17: until a person sizes it, a float is as wide as its words need. A hook of its own, so what is drawn is
+ * never the item itself, and both compilers leave FloatWindow as written, row P6.
+ */
+function useDrawn(box: RefObject<HTMLDivElement | null>, f: Floats, item: FloatItem, view: EntityView | "missing" | undefined): { x: number; w: number } {
+  const fit = useFitWidth(box, showingOf(f, item, view), onTalk(f, item, view) ? "talk" : "words");
+  return item.w === undefined ? drawAt(item, fit ?? FLOAT_MIN.w, f.box) : { x: item.x, w: item.w };
+}
+
 function FloatWindow({ item, view, f }: { item: FloatItem; view: EntityView | "missing" | undefined; f: Floats }) {
   // Its line says whether it holds words not sent, so it draws again when any box's words change.
   const words = useUnsentVersion();
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
   const snapped = item.snap ? snapRect(item.snap, f.box) : null;
+  // Its box when an edge is first pressed is read from the page, since a float nobody sized sizes itself.
+  const box = useRef<HTMLDivElement>(null);
+  const drawn = useDrawn(box, f, item, view);
   const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     if ((e.target as HTMLElement).closest("button")) return;
     // No text selection. Selected text, pressed and moved, starts the browser's own drag, which cancels this one.
     e.preventDefault();
-    drag.current = { px: e.clientX, py: e.clientY, x: snapped ? snapped.x : item.x, y: snapped ? snapped.y : item.y };
+    drag.current = { px: e.clientX, py: e.clientY, x: snapped ? snapped.x : drawn.x, y: snapped ? snapped.y : item.y };
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -392,13 +412,11 @@ function FloatWindow({ item, view, f }: { item: FloatItem; view: EntityView | "m
   };
   const place = snapped
     ? { left: snapped.x, top: snapped.y, width: snapped.w, height: snapped.h, zIndex: item.z }
-    : { left: item.x, top: item.y, width: item.w, height: item.h, maxHeight: f.box.height ? tallest(item.y, f.box) : undefined, zIndex: item.z };
-  // Its box when an edge is first pressed. Read from the page, since an unresized float sizes itself.
-  const box = useRef<HTMLDivElement>(null);
-  const start = useRef({ x: item.x, y: item.y, w: 0, h: 0 });
+    : { left: drawn.x, top: item.y, width: drawn.w, height: item.h, maxHeight: f.box.height ? tallest(item.y, f.box) : undefined, zIndex: item.z };
+  const start = useRef({ x: drawn.x, y: item.y, w: 0, h: 0 });
   const measure = (edge: FloatEdge) => {
     const el = box.current;
-    start.current = { x: item.x, y: item.y, w: el ? el.offsetWidth : FLOAT_MIN.w, h: el ? el.offsetHeight : FLOAT_MIN.h };
+    start.current = { x: drawn.x, y: item.y, w: el ? el.offsetWidth : FLOAT_MIN.w, h: el ? el.offsetHeight : FLOAT_MIN.h };
     return edge === "bottom" ? start.current.h : start.current.w;
   };
   const edge = (side: FloatEdge) => (
@@ -424,7 +442,7 @@ function FloatWindow({ item, view, f }: { item: FloatItem; view: EntityView | "m
       onPointerDownCapture={() => f.front(item.key)}
       ref={box}
       style={place}
-      className={cx("pointer-events-auto absolute flex", !snapped && item.w === undefined && "w-[min(calc(var(--wx-space-7)*7),calc(100%-var(--wx-space-4)))]")}
+      className="wx-fits pointer-events-auto absolute flex"
     >
       <FloatFrame
         crumb={crumbOf(f, item, view)}
@@ -439,10 +457,10 @@ function FloatWindow({ item, view, f }: { item: FloatItem; view: EntityView | "m
             {/* Row S7a, Nate on Dec 5: "Pin to the rail, and Keep open." A float is kept open. A record is pinned to the rail.
                 His ruling of Dec 7: "The pressed button names what a press will do, as Unpin from the rail and Take out
                 of the tray do. Kept open names a state." So its words change, as theirs do, and it is not a toggle. */}
-            <Button tone="quiet" data-keep-open={item.pinned ? "on" : "off"} onClick={() => f.pin(item.key)}>
+            <Button tone="quiet" data-keep-open={item.pinned ? "on" : "off"} data-or={item.pinned ? KEEP_OPEN.off : KEEP_OPEN.on} onClick={() => f.pin(item.key)}>
               {item.pinned ? KEEP_OPEN.on : KEEP_OPEN.off}
             </Button>
-            <Button tone="quiet" aria-label={item.snap ? "Float it" : "Snap it to the right side"} onClick={() => f.snap(item.key, item.snap ? null : "right")}>
+            <Button tone="quiet" aria-label={item.snap ? "Float it" : "Snap it to the right side"} data-or={item.snap ? "Snap" : "Float it"} onClick={() => f.snap(item.key, item.snap ? null : "right")}>
               {item.snap ? "Float it" : "Snap"}
             </Button>
           </>
@@ -495,12 +513,12 @@ function Foot({ f, item }: { f: Floats; item: FloatItem }) {
     // Step 1.95, row S16: a narrow float gives these two or three lines, and each line starts where the float's words start.
     <div className="wx-hang flex min-w-0 flex-1 flex-wrap gap-2">
       {f.rail ? (
-        <Button tone="quiet" data-pin-toggle="" onClick={() => f.rail?.toggle(item.ref)}>
+        <Button tone="quiet" data-pin-toggle="" data-or={f.rail.has(item.ref) ? "Pin to the rail" : "Unpin from the rail"} onClick={() => f.rail?.toggle(item.ref)}>
           {f.rail.has(item.ref) ? "Unpin from the rail" : "Pin to the rail"}
         </Button>
       ) : null}
       {f.tray ? (
-        <Button tone="quiet" data-float-tray="" onClick={() => f.tray?.toggle(item.ref)}>
+        <Button tone="quiet" data-float-tray="" data-or={f.tray.has(item.ref) ? "Add to the tray" : "Take out of the tray"} onClick={() => f.tray?.toggle(item.ref)}>
           {f.tray.has(item.ref) ? "Take out of the tray" : "Add to the tray"}
         </Button>
       ) : null}
@@ -512,7 +530,7 @@ function Foot({ f, item }: { f: Floats; item: FloatItem }) {
       ) : null}
       {/* Row S7e, Nate's answer on Dec 5: its channel, at a float's foot beside Add a note, and in right click. */}
       {talks ? (
-        <Button tone="quiet" data-talk-toggle="" onClick={() => f.showTalk(item.key, !item.talk)}>
+        <Button tone="quiet" data-talk-toggle="" data-or={item.talk ? "Open its channel" : "Back to the record"} onClick={() => f.showTalk(item.key, !item.talk)}>
           {item.talk ? "Back to the record" : "Open its channel"}
         </Button>
       ) : null}

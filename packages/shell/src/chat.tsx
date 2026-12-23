@@ -1,6 +1,6 @@
 import type { Person, Proposal, Ref } from "@wxbase/contracts";
 import { Button, cx } from "@wxbase/ui";
-import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { KeyStore } from "./settings";
 import type { Talk } from "./talk";
 
@@ -176,7 +176,7 @@ export const CHAT_WORDS = {
   field: "Write to the chat, or hold the mic",
   you: "You",
   /** Row S24: the keys page's row for Esc in the chat. */
-  esc: "Make the chat one size smaller: Full, then Split, then the side pane, then closed, where it waits. In the chat, and in the ask box while the chat is open.",
+  esc: "Make the chat one size smaller: Full, Split, side pane, then closed. A closed chat waits. In the chat, and in the ask box while the chat is open.",
   // Step 1.42, Save. Nate's answers of Dec 8, kept in docs/build/rulings/2026-12-08-save-answers.md.
   save: "Save",
   newChat: "New chat",
@@ -291,6 +291,9 @@ export function chatSizesOffered(size: ChatSize, phone = false): ChatSize[] {
   return phone || size === "side" ? [] : chatSizes.filter((s) => s !== size);
 }
 
+/** Step 1.101: how near its end a list counts as at its end. */
+const AT_END_PX = 24;
+
 /** The chat itself: who it is with, its sizes, and its lines, which scroll. Row S12. Esc steps down, row A1. */
 export function ChatPanel({ state, agent, words, onEvent, proposal, phone, onSave, onNew, over, capped }: ChatPanelProps) {
   const esc = (e: KeyboardEvent) => {
@@ -300,6 +303,19 @@ export function ChatPanel({ state, agent, words, onEvent, proposal, phone, onSav
   };
   const sizes = chatSizesOffered(state.size, phone);
   const title = chatTitle(agent, words);
+  // Step 1.101, row S12: the chat follows its newest line, as a channel does. A person who scrolled back to read stays
+  // there, until they say something. A line taller than its room shows from its top.
+  const list = useRef<HTMLOListElement>(null);
+  const tall = useRef(0);
+  const newest = state.lines.at(-1);
+  const covered = !!over;
+  useEffect(() => {
+    const ol = list.current;
+    const was = tall.current;
+    tall.current = ol?.scrollHeight ?? 0;
+    if (!ol || !newest) return;
+    if (newest.who === "you" || ol.scrollTop + ol.clientHeight >= was - AT_END_PX) ol.lastElementChild?.scrollIntoView({ block: "nearest" });
+  }, [newest, covered]);
   return (
     <section aria-label={title} data-chat="" data-chat-size={state.size} onKeyDown={esc} className={cx("grid gap-2", capped ? "" : "min-h-0 grid-rows-[auto_minmax(0,1fr)]")}>
       <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -335,7 +351,7 @@ export function ChatPanel({ state, agent, words, onEvent, proposal, phone, onSav
           {over}
         </div>
       ) : (
-      <ol data-chat-lines="" data-scrolls="" tabIndex={0} aria-label={title} className={cx("m-0 grid list-none content-start gap-2 overflow-y-auto overscroll-contain p-0 text-sm", capped ? "max-h-[var(--wx-pane-cap)]" : "min-h-0")}>
+      <ol ref={list} data-chat-lines="" data-scrolls="" tabIndex={0} aria-label={title} className={cx("m-0 grid list-none content-start gap-2 overflow-y-auto overscroll-contain p-0 text-sm", capped ? "max-h-[var(--wx-pane-cap)]" : "min-h-0")}>
         {state.lines.length ? (
           state.lines.map((l) => (
             <li key={l.id} data-chat-line={l.who} className={cx("grid gap-1 rounded-sm px-3 py-2 wrap-anywhere", l.who === "you" ? "bg-bg-2" : "")}>

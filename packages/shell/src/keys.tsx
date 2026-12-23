@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { CHAT_WORDS } from "./chat";
 import { MIC_KEY_DOES, MIC_KEYS, takenWords } from "./mic-keys";
+import { Sentences } from "./sentences";
 import type { MicKeyId } from "./settings";
 
 // The page that lists the keys, row S24. Built at step 1.13 from Nate's base-love answer, Dec 4: "What I name, plus
@@ -205,7 +206,7 @@ export function KeysPage({ noChat = false, mic = "none" }: { noChat?: boolean | 
       onClose={closed}
       onCancel={hideKeys}
       onKeyDown={key}
-      className="m-auto w-[min(calc(100%-var(--wx-space-4)*2),calc(var(--wx-space-7)*11))] grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-lg border border-border-2 bg-surface p-0 text-text shadow-lifted open:grid backdrop:bg-[color-mix(in_srgb,var(--wx-text)_24%,transparent)]"
+      className="m-auto w-[min(calc(100%-var(--wx-space-4)*2),var(--wx-reading))] grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-lg border border-border-2 bg-surface p-0 text-text shadow-lifted open:grid backdrop:bg-[color-mix(in_srgb,var(--wx-text)_24%,transparent)]"
     >
       <header className="flex items-start gap-2 border-b border-border px-3 py-2">
         <h2 id={titleId} className="m-0 min-w-0 flex-1 font-display text-md font-label">
@@ -230,7 +231,9 @@ export function KeysPage({ noChat = false, mic = "none" }: { noChat?: boolean | 
                       </span>
                     ))}
                   </dt>
-                  <dd className="m-0">{r.mic && micTaken ? `${r.does} ${micTaken}` : r.does}</dd>
+                  <dd className="m-0">
+                    <Sentences words={r.mic && micTaken ? `${r.does} ${micTaken}` : r.does} />
+                  </dd>
                 </div>
               ))}
             </dl>
