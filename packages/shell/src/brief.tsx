@@ -2,11 +2,13 @@ import { around, type Call, type Card, type Feed, type Line, type Ref, type Sent
 import { Button, Card as Box, cx, Fold, FoldKeep, Notice, StartHere, Tag } from "@wxbase/ui";
 import { type FocusEvent, type MouseEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type BriefFilter, briefFilterNames, briefFilterOn, briefMatches, briefSort, type BriefThing, briefTypes, NAMED_TYPE, noBriefFilter } from "./brief-filter";
+import { type Calm, calmly, inPlace, keepSpot } from "./calm";
 import { BriefFrame, type BriefOnly } from "./layouts";
 import { Mention, Said } from "./mention";
 import { NoteSpot } from "./notes";
 import { opensRef } from "./opens";
 import { Sentences, Whole } from "./sentences";
+import { NoteLine, type PlaceNote } from "./settings-pages";
 import { useStripWay } from "./strip";
 import { LineWords, saidBy } from "./talk";
 
@@ -97,6 +99,8 @@ export type BriefProps = {
   lastChecked: string;
   /** Row A5: when a source is stale, what to say about it, in the open. */
   stale: string | null;
+  /** Step 2.14: the app's own line over the feed, with one button if it has one. */
+  note?: PlaceNote | undefined;
   /** Do a call. It goes through the seam, and comes back as the words of a receipt. */
   onCall: (card: Card, call: Call) => Promise<Sentence>;
   /**
@@ -130,6 +134,8 @@ export type BriefProps = {
    * icon's menu changes it. The page says what it hides, with Clear.
    */
   filter?: { value: BriefFilter; set: (f: BriefFilter) => void } | undefined;
+  /** Step 2.13: the cards that stay where they are while a new feed comes in, and a way to let them take the app's order. */
+  calm?: { now: Calm | null; drop: () => void } | undefined;
 };
 
 function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (r: Ref, from?: DOMRect) => void }) {
@@ -137,12 +143,12 @@ function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (
     <Fold label="Show the work" openLabel="Hide the work" keep={`${card.id}.work`}>
       <div className="grid gap-2 border-t border-border pt-2 text-sm">
         {card.rows.length ? (
-          <ul className="m-0 grid list-none gap-1 p-0">
+          <ul className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] gap-y-1 p-0">
             {card.rows.map((r) => (
-              <li key={r.label}>
-                <button type="button" data-row="" ref={opensRef(r.opens)} onClick={(e) => onOpen(r.opens, e.currentTarget.getBoundingClientRect())} className="wx-btn grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-3 text-left hover:text-text">
-                  <span className="text-text-2">{r.label}</span>
-                  <span className="wrap-anywhere">{r.value}</span>
+              <li key={r.label} className="col-span-full grid grid-cols-subgrid">
+                <button type="button" data-row="" ref={opensRef(r.opens)} onClick={(e) => onOpen(r.opens, e.currentTarget.getBoundingClientRect())} className="wx-btn col-span-full grid grid-cols-subgrid text-left hover:text-text">
+                  <span className="pr-4 text-text-2 wrap-anywhere">{r.label}</span>
+                  <span className="wrap-anywhere"><Sentences words={r.value} /></span>
                 </button>
               </li>
             ))}
@@ -226,7 +232,7 @@ function Footer({ card, acts, onAsk, tray, children }: { card: Card; acts: Acts;
  * A card or a line once it is done. Nate's answer on later-done-back, Dec 6: "Done gets Undo, as a filed card has". Only
  * Done's receipt has it. A call that ran went through the app, and its own words say how to take it back.
  */
-function Receipt({ id, says, undo }: { id: string; says: Sentence; undo?: (() => void) | undefined }) {
+function Receipt({ id, says, undo, gone = false }: { id: string; says: Sentence; undo?: (() => void) | undefined; gone?: boolean }) {
   return (
     <p id={`card-${id}`} data-card={id} data-receipt="" data-glide={id} className="m-0 flex scroll-mt-3 items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm text-text-2">
       <span aria-hidden="true">✓</span>
@@ -234,7 +240,7 @@ function Receipt({ id, says, undo }: { id: string; says: Sentence; undo?: (() =>
         <Said s={says} />
       </span>
       {undo ? (
-        <Button tone="quiet" edge="end" data-undo="" onClick={undo}>
+        <Button tone="quiet" edge="end" data-undo="" disabled={gone} className={cx(gone && "invisible")} onClick={undo}>
           Undo
         </Button>
       ) : null}
@@ -267,6 +273,25 @@ const bodyClick = (e: MouseEvent<HTMLElement>): boolean => !(e.target as Element
 /** Row F11, Nate's answer on here-keys: "It follows the keyboard". Focus a mouse gives does not move it. */
 const keyFocus = (e: FocusEvent<HTMLElement>): boolean => (e.target as Element).matches(":focus-visible");
 
+/**
+ * Step 2.13: the app took a card off the list while a person had it in view. Its buttons keep their room, so nothing under it moves, and
+ * no press meant for one of them lands on another card. These words stand in their place.
+ */
+const OFF_LIST = "This is off your list now.";
+function Buttons({ gone, children }: { gone: boolean; children: ReactNode }) {
+  if (!gone) return children;
+  return (
+    <div data-off-list="" className="grid grid-cols-[minmax(0,1fr)] *:col-start-1 *:row-start-1">
+      <div inert className="invisible grid gap-1">
+        {children}
+      </div>
+      <p role="status" className="m-0 self-center text-sm text-text-2">
+        {OFF_LIST}
+      </p>
+    </div>
+  );
+}
+
 /** What the Brief hands each card and line it draws: where it stands, and what each of its buttons does. */
 type CardState = {
   /** Row F5: the outlined card, the first open decision. */
@@ -280,6 +305,8 @@ type CardState = {
   later: boolean;
   first: boolean;
   canFirst: boolean;
+  /** Step 2.13: the app no longer sends it. It stays while it is in view. */
+  gone: boolean;
   acts: { first: () => void; later: () => void; done: () => void; back: () => void; undo: () => void; decided: (says: Sentence) => void; here: () => void };
 };
 
@@ -287,7 +314,8 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
   const { card, s, onCall, onAsk, onOpen, tray, pin, me } = props;
   const [busy, setBusy] = useState(false);
   const { current, moved } = s;
-  if (s.done) return <Receipt id={card.id} says={s.done} undo={s.done === MARKED_DONE ? s.acts.undo : undefined} />;
+  if (s.done) return <Receipt id={card.id} says={s.done} undo={s.done === MARKED_DONE ? s.acts.undo : undefined} gone={s.gone} />;
+  const off = busy || s.gone;
   const act = async (call: Call) => {
     setBusy(true);
     s.acts.decided(await onCall(card, call));
@@ -302,7 +330,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
     if (to) onOpen(to, e.currentTarget.getBoundingClientRect());
   };
   const openButton = (
-    <Button key="open-it" data-open-it="" disabled={busy} onClick={openIt}>
+    <Button key="open-it" data-open-it="" disabled={off} onClick={openIt}>
       Open it
     </Button>
   );
@@ -317,6 +345,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
       data-card={card.id}
       data-band={card.band}
       data-glide={card.id}
+      data-current={current ? "" : undefined}
       data-later={s.later ? "" : undefined}
       data-put-first={s.first ? "" : undefined}
       data-here={s.ringed ? "" : undefined}
@@ -349,7 +378,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
         <div className="grid gap-2 pt-1 @wide:flex @wide:flex-wrap" data-short-list="">
           {lead ? null : openButton}
           {[...(lead ? [lead] : []), ...card.alternates].map((c) => (
-            <Button key={c.action.id + c.says} disabled={busy} onClick={() => void act(c)}>
+            <Button key={c.action.id + c.says} disabled={off} onClick={() => void act(c)}>
               {c.says}
             </Button>
           ))}
@@ -362,7 +391,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
         <Fold label="Not this?" openLabel="Keep this call" keep={`${card.id}.alternates`}>
           <div className="grid gap-2 pt-1 @wide:flex @wide:flex-wrap">
             {card.alternates.map((c) => (
-              <Button key={c.action.id + c.says} disabled={busy} onClick={() => void act(c)}>
+              <Button key={c.action.id + c.says} disabled={off} onClick={() => void act(c)}>
                 {c.says}
               </Button>
             ))}
@@ -374,6 +403,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
       ) : null}
       <Work card={card} call={lead} onOpen={onOpen} />
       {/* Row S16, Nate on Dec 5: "On a desktop, the narrow form keeps the verb at its own width. Full width is for touch." */}
+      <Buttons gone={s.gone}>
       <Footer card={card} acts={{ first: s.canFirst ? s.acts.first : undefined, later: s.later ? undefined : s.acts.later, done: s.acts.done }} onAsk={onAsk} tray={tray}>
         {sure && lead ? (
           <Button tone="primary" verb disabled={busy} className={cx(STEPS_IN, "@max-wide:pointer-coarse:w-full")} onClick={() => void act(lead)}>
@@ -389,12 +419,13 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
       {s.first ? <Aside says="First by you." back={s.acts.back} /> : null}
       {/* Row F9, from his notes on f9-words: "the card says it was set aside". */}
       {s.later ? <Aside says="Set aside for later. It still counts until you decide it or mark it done." back={s.acts.back} /> : null}
+      </Buttons>
     </Box>
   );
 }
 
-function Nothing(props: { card: NothingCard; ringed: boolean; onHere: () => void } & Pick<BriefProps, "marks" | "setMarks" | "onAsk" | "onOpen" | "tray" | "pin">) {
-  const { card, ringed, onHere, marks, setMarks, onAsk, onOpen, tray, pin } = props;
+function Nothing(props: { card: NothingCard; ringed: boolean; gone: boolean; onHere: () => void } & Pick<BriefProps, "marks" | "setMarks" | "onAsk" | "onOpen" | "tray" | "pin">) {
+  const { card, ringed, gone, onHere, marks, setMarks, onAsk, onOpen, tray, pin } = props;
   const done = marks.done[card.id];
   if (done) return <Receipt id={card.id} says={done} />;
   return (
@@ -418,9 +449,11 @@ function Nothing(props: { card: NothingCard; ringed: boolean; onHere: () => void
         Nothing to do. <Said s={card.title} then="." />
       </h3>
       <Work card={card} call={null} onOpen={onOpen} />
+      <Buttons gone={gone}>
       <Footer card={card} acts={{}} onAsk={onAsk} tray={tray}>
         <Button className={STEPS_IN} onClick={() => setMarks((m) => ({ ...m, done: { ...m.done, [card.id]: around("Seen by you. ", card.title, ".") } }))}>Got it</Button>
       </Footer>
+      </Buttons>
     </Box>
   );
 }
@@ -429,9 +462,10 @@ function Nothing(props: { card: NothingCard; ringed: boolean; onHere: () => void
 const UNFILED = "Unfiled by you.";
 const NOT_UNDONE = "It could not be undone. Try again.";
 
-function FiledRow({ card, undone, asks, onUndo }: { card: FiledCard; undone: boolean; asks: boolean; onUndo: BriefProps["onUnfile"] }) {
+function FiledRow({ card, undone, asks, gone, onUndo }: { card: FiledCard; undone: boolean; asks: boolean; gone: boolean; onUndo: BriefProps["onUnfile"] }) {
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<Sentence | null>(null);
+  const off = gone && !undone;
   const undo = async () => {
     setBusy(true);
     setWhy(await onUndo(card).catch(() => NOT_UNDONE));
@@ -443,7 +477,11 @@ function FiledRow({ card, undone, asks, onUndo }: { card: FiledCard; undone: boo
         <b className="font-label">
           <Said s={card.title} />
         </b>
-        <span role="status" className="text-text-2">{undone ? `${UNFILED}${asks ? " It is back as a decision." : ""}` : `Filed: ${card.call.says}`}</span>
+        {/* Step 2.13: off the list, its words keep their room as a card's buttons do. */}
+        <span role="status" className="grid text-text-2 *:col-start-1 *:row-start-1">
+          <span className={cx(off && "invisible")}>{undone ? `${UNFILED}${asks ? " It is back as a decision." : ""}` : `Filed: ${card.call.says}`}</span>
+          {off ? <span data-off-list="">{OFF_LIST}</span> : null}
+        </span>
         {why && !undone ? (
           <span role="alert" data-unfile-why="" className="text-attn">
             <Said s={why} />
@@ -451,7 +489,7 @@ function FiledRow({ card, undone, asks, onUndo }: { card: FiledCard; undone: boo
         ) : null}
       </span>
       {undone ? null : (
-        <Button tone="quiet" edge="end" disabled={busy} onClick={() => void undo()}>
+        <Button tone="quiet" edge="end" disabled={busy || off} className={cx(off && "invisible")} onClick={() => void undo()}>
           Undo
         </Button>
       )}
@@ -561,7 +599,12 @@ const lineTitle = (l: Line, thread: string | null): string => `${saidBy(l.by)} n
 
 /** The Brief: the feed and its index. Rows F1 to F10. */
 export function Brief(props: BriefProps) {
-  const { feed, marks, setMarks, checked, greeting, lastChecked, stale, onCall, onUnfile, onAsk, onOpen, tray, pin, named, here, use, me, filter } = props;
+  const { feed, setMarks, checked, greeting, lastChecked, stale, note, onCall, onUnfile, onAsk, onOpen, tray, pin, named, here, use, me, filter } = props;
+  // Step 2.13: what stays where it is, while a person has it in view. With nothing to hold, this is the feed as it came.
+  const calm = props.calm?.now ?? null;
+  const drop = props.calm?.drop;
+  const { cards, gone, marks } = calmly(feed, props.marks, calm);
+  const still = (c: Card) => !gone.has(c.id);
   // Step 1.24: the filed fold can be opened from its pill in the strip, so the Brief holds it, and the place keeps it.
   // Step 1.25: so can Later's own fold.
   const memory = useContext(FoldKeep);
@@ -574,32 +617,32 @@ export function Brief(props: BriefProps) {
   const way = useStripWay();
   // Row F9: the app's order. No sort, no filter. One card a person put first goes first, and Later sends a card after
   // the rest of its kind. The card put first stays first through a new feed while it is still in it.
-  const cards = [...feed.cards].sort((a, b) => a.rank - b.rank);
   const decisions = cards.filter((c): c is DecideCard => c.section === "decide");
   // Step 1.101, row J3: a card a person undid here stays in its list for the visit, and says so. The feed holds it no more.
   const [taken, setTaken] = useState<readonly FiledCard[]>([]);
   const filedNow = cards.filter((c): c is FiledCard => c.section === "filed");
-  const filed = [...filedNow, ...taken.filter((t) => !filedNow.some((c) => c.id === t.id))].sort((a, b) => a.rank - b.rank);
+  const filed = inPlace([...filedNow, ...taken.filter((t) => !filedNow.some((c) => c.id === t.id))].sort((a, b) => a.rank - b.rank), (c) => c.id, calm);
   const isTaken = (c: FiledCard) => taken.some((t) => t.id === c.id && t.line === c.line);
   const unfile = async (card: FiledCard) => {
     const why = await onUnfile(card);
     if (why === null) setTaken((now) => [...now.filter((t) => t.id !== card.id), card]);
     return why;
   };
-  const nothing = cards.filter((c): c is NothingCard => c.section === "nothing");
-  const pending = decisions.filter((c) => !marks.done[c.id]);
+  const nothing = inPlace(cards.filter((c): c is NothingCard => c.section === "nothing"), (c) => c.id, calm);
+  const pending = decisions.filter((c) => still(c) && !marks.done[c.id]);
   const firstId = marks.first && pending.some((c) => c.id === marks.first && !marks.later[c.id]) ? marks.first : null;
   const shown = [...decisions.filter((c) => c.id === firstId), ...decisions.filter((c) => c.id !== firstId && !marks.later[c.id]), ...decisions.filter((c) => c.id !== firstId && marks.later[c.id])];
-  const waiting = shown.filter((c) => !marks.done[c.id] && !marks.later[c.id]);
+  const waiting = shown.filter((c) => still(c) && !marks.done[c.id] && !marks.later[c.id]);
   // Row S7e: lines that name you, waiting ones first. Later keeps one in the count and moves it after the rest.
   const lines = linesOf(named);
   const namedOpen = namedCount(lines, marks);
   const namedOrder = [...lines.filter((l) => !marks.later[lineMark(l)]), ...lines.filter((l) => marks.later[lineMark(l)])];
   const laterCount = pending.filter((c) => marks.later[c.id]).length + lines.filter((l) => marks.later[lineMark(l)] && !marks.done[lineMark(l)]).length;
-  const nothingLeft = nothing.filter((c) => !marks.done[c.id]).length;
+  const nothingLeft = nothing.filter((c) => still(c) && !marks.done[c.id]).length;
   // Row F5: exactly one card is outlined, the first open decision, which can be the one put first. Once anything
   // moves, it reads Next.
-  const current = waiting[0]?.id ?? null;
+  // Step 2.13: while it is in view it stays the one, though a new card goes before it.
+  const current = (waiting.find((c) => c.id === calm?.start) ?? waiting[0])?.id ?? null;
   const moved = decisions.some((c) => marks.done[c.id] || marks.later[c.id]);
 
   // Step 1.25, row F9: the person's filter and sort. Nate's pick, Dec 7: "Filter and sort, as sketched". The app's order
@@ -613,17 +656,17 @@ export function Brief(props: BriefProps) {
   const lineThing = (l: Line): BriefThing => ({ type: NAMED_TYPE, since: l.at, status: statusOf(lineMark(l)) });
   const cardShows = (c: DecideCard) => briefMatches(f, cardThing(c), feed.asOf);
   const lineShows = (l: Line) => briefMatches(f, lineThing(l), feed.asOf);
-  const mainCards = briefSort(shown.filter((c) => !marks.later[c.id] && cardShows(c)), f.sort, cardThing, types);
+  const mainCards = inPlace(briefSort(shown.filter((c) => !marks.later[c.id] && cardShows(c)), f.sort, cardThing, types), (c) => c.id, calm);
   const mainLines = briefSort(namedOrder.filter((l) => !marks.later[lineMark(l)] && lineShows(l)), f.sort, lineThing, types);
-  const laterCards = briefSort(shown.filter((c) => marks.later[c.id] && cardShows(c)), f.sort, cardThing, types);
+  const laterCards = inPlace(briefSort(shown.filter((c) => marks.later[c.id] && cardShows(c)), f.sort, cardThing, types), (c) => c.id, calm);
   const laterLines = briefSort(namedOrder.filter((l) => marks.later[lineMark(l)] && lineShows(l)), f.sort, lineThing, types);
   const laterShown = laterCards.length + laterLines.length;
   const mainShown = mainCards.length + mainLines.length;
   const filtering = briefFilterOn(f);
   // A filter that leaves only what was set aside opens its fold.
   const laterIsOpen = laterOpen || (filtering && !mainShown && laterShown > 0);
-  const total = decisions.length + lines.length;
-  const showing = mainShown + laterShown;
+  const total = decisions.filter(still).length + lines.length;
+  const showing = [...mainCards, ...laterCards].filter(still).length + mainLines.length + laterLines.length;
   // Step 1.27, Nate's note on filter-hides-pick: "A filter cannot hide Start here without saying so."
   const pickHidden = filtering && current !== null && !mainCards.some((c) => c.id === current);
 
@@ -655,6 +698,8 @@ export function Brief(props: BriefProps) {
 
   // Row F9, Nate's answer on first-motion: when a card goes first, the feed scrolls to the top and the cards glide for
   // 180 ms. On Later they glide the same, and the feed stays where it is. Under reduced motion nothing glides, row L6.
+  useLayoutEffect(() => keepSpot(calm?.spot), [calm]);
+  useEffect(() => () => drop?.(), [drop]);
   const glide = useRef<{ tops: Map<string, number>; top: boolean } | null>(null);
   useLayoutEffect(() => {
     const g = glide.current;
@@ -666,6 +711,8 @@ export function Brief(props: BriefProps) {
   }, [marks]);
   const press = (did: BriefUse, what: { card: Card } | { line: Line }, change: (m: BriefMarks) => BriefMarks, top = false) => {
     glide.current = { tops: topsNow(), top };
+    // Step 2.13: a press that says where a card goes puts every card in its place. Done and Later only take one out.
+    if (did === "first" || did === "back") drop?.();
     setMarks(change);
     use?.(did, what);
   };
@@ -680,6 +727,7 @@ export function Brief(props: BriefProps) {
     first: id === firstId,
     // Row F10: not on the outlined card, not on a card set aside, and never on a line, which a decision goes before.
     canFirst: "card" in what && id !== current && !marks.later[id],
+    gone: gone.has(id),
     acts: {
       first: () => press("first", what, (m) => ({ ...m, first: id }), true),
       later: () => press("later", what, (m) => ({ ...m, later: { ...m.later, [id]: true }, first: notFirst(m, id) })),
@@ -696,7 +744,9 @@ export function Brief(props: BriefProps) {
   const talkLine = namedOpen ? ` ${countWords(namedOpen)} ${namedOpen === 1 ? "line names" : "lines name"} you.` : "";
   // Step 1.54, row J5: the fold said "No things need nothing from you" once each was seen, and "Show them" for one.
   // Step 1.82: it counted only what is left, and then said "Show them" of all of them. It opens to every one, so it says each part.
-  const nothingSays = nothingWords(nothingLeft, nothing.length - nothingLeft);
+  // Step 2.13: a card that stays though it is gone is still inside, so the fold counts it.
+  const nothingIn = nothing.filter((c) => !marks.done[c.id]).length;
+  const nothingSays = nothingWords(nothingIn, nothing.length - nothingIn);
   const rest = nothingLeft ? ` ${countWords(nothingLeft)} ${nothingLeft === 1 ? "needs" : "need"} nothing from you.` : "";
 
   const jump = (id: string) => document.getElementById(`card-${id}`)?.scrollIntoView({ block: "start" });
@@ -729,6 +779,7 @@ export function Brief(props: BriefProps) {
   const pills = way === "strip";
   const entry = (id: string, n: number, title: string, nothingCard = false) => {
     const done = Boolean(marks.done[id]);
+    const off = gone.has(id);
     const start = id === current;
     const seen = inView.has(id);
     return (
@@ -742,7 +793,7 @@ export function Brief(props: BriefProps) {
             jump(id);
           }}
           aria-current={id === hereAt ? "location" : undefined}
-          aria-label={`${n}. ${title}${start ? `. ${moved ? "Next" : "Start here"}` : ""}${done ? ". Done" : ""}`}
+          aria-label={`${n}. ${title}${start ? `. ${moved ? "Next" : "Start here"}` : ""}${done ? ". Done" : off ? ". Off your list" : ""}`}
           data-entry={id}
           data-start={start ? "" : undefined}
           data-in-view={seen ? "" : undefined}
@@ -758,7 +809,7 @@ export function Brief(props: BriefProps) {
             start && !pills && "@max-wide:bg-accent @max-wide:text-on-accent",
             id === hereAt && "wx-show-focus",
             nothingCard && "@max-wide:border-dashed",
-            done && "line-through",
+            (done || off) && "line-through",
           )}
         >
           {/* A pill leads with Start here, or Next, in ink, in the number's place. */}
@@ -823,6 +874,7 @@ export function Brief(props: BriefProps) {
           <Sentences words={stale} />
         </Notice>
       ) : null}
+      {note ? <NoteLine note={note} /> : null}
       {/* Step 1.25, row S5: the page says what a filter hides, by name, with Clear. A sort alone says All. */}
       {filtering && total ? (
         <p data-filter-shown="" className="m-0 flex flex-wrap items-baseline gap-x-2 text-sm text-text-2">
@@ -879,7 +931,7 @@ export function Brief(props: BriefProps) {
           <Fold keep="filed" open={filedOpen} onOpenChange={setFiledOpen} label={`${countWords(filed.length)} filed for you since yesterday. ${filed.length === 1 ? "Show it" : "Show them"}`} openLabel={`${countWords(filed.length)} filed for you since yesterday. ${filed.length === 1 ? "Hide it" : "Hide them"}`}>
             <ul className="m-0 grid list-none p-0">
               {filed.map((c) => (
-                <FiledRow key={c.id} card={c} undone={isTaken(c)} asks={decisions.some((d) => d.id === c.id)} onUndo={unfile} />
+                <FiledRow key={c.id} card={c} undone={isTaken(c)} asks={decisions.some((d) => d.id === c.id)} gone={gone.has(c.id)} onUndo={unfile} />
               ))}
             </ul>
           </Fold>
@@ -896,7 +948,7 @@ export function Brief(props: BriefProps) {
           >
             <div className="grid gap-3 pt-1">
               {nothing.map((c) => (
-                <Nothing key={c.id} card={c} ringed={c.id === ringAt} onHere={() => here?.set(c.id)} marks={marks} setMarks={setMarks} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} />
+                <Nothing key={c.id} card={c} ringed={c.id === ringAt} gone={gone.has(c.id)} onHere={() => here?.set(c.id)} marks={marks} setMarks={setMarks} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} />
               ))}
             </div>
           </Fold>

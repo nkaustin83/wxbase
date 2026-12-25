@@ -2,6 +2,7 @@ import { type Annotation, noteRef, type Pointer, type Ref } from "@wxbase/contra
 import { Button, cx, Tip } from "@wxbase/ui";
 import { createContext, type KeyboardEvent, use, useId, useState } from "react";
 import { usePhone } from "./phone";
+import { Sentences } from "./sentences";
 import { floatKeyOf, keepUnsent, unsentKey, unsentOf } from "./unsent";
 
 // Annotations, row S28. Built at step 1.17 from Nate's words and answers of Dec 5. "If I could just use mental post
@@ -144,7 +145,7 @@ export function NoteBody({
       <div className="grid gap-px text-sm">
         {gone ? (
           <p data-note-gone="" className="m-0">
-            Its thing is gone. It was {note.anchor.label}.
+            <Sentences words={`Its thing is gone. It was ${note.anchor.label}.`} />
           </p>
         ) : (
           <p className="m-0">
@@ -210,7 +211,7 @@ export function NoteBody({
           ) : null}
           {sharedNow ? null : asking ? (
             <div data-note-share-ask="" className="grid gap-1">
-              <p className="m-0 text-xs text-text-2">Whoever can open {note.anchor.label} will see the note's words, as a line from you. The note stays yours, and only you can open it.</p>
+              <p className="m-0 text-xs text-text-2"><Sentences words={`Whoever can open ${note.anchor.label} will see the note's words, as a line from you. The note stays yours, and only you can open it.`} /></p>
               <div className="flex flex-wrap gap-2">
                 <Button tone="primary" disabled={busy} onClick={() => void shareIt()}>
                   Share it
@@ -248,7 +249,7 @@ export function KeptList({ notes, gone, onOpen }: { notes: readonly Annotation[]
   if (!notes.length) {
     return (
       <p data-kept-empty="" className="m-0 text-sm text-text-2">
-        {phone ? "Nothing kept yet. Open a row, and use Add a note at its foot." : "Nothing kept yet. Right-click a row, a card, or a chip, and pick Add a note. Or open it and use Add a note at its foot."}
+        <Sentences words={phone ? "Nothing kept yet. Open a row, and use Add a note at its foot." : "Nothing kept yet. Right-click a row, a card, or a chip, and pick Add a note. Or open it and use Add a note at its foot."} />
       </p>
     );
   }

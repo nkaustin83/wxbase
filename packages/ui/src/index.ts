@@ -9,6 +9,7 @@ export { cx } from "./cx";
 export { Icon, type IconName, iconNames, type IconProps } from "./icon";
 export { type DragHandlers, FloatFrame, type FloatFrameProps } from "./float-frame";
 export { Fold, FoldKeep, type FoldMemory, foldMemory, type FoldProps } from "./fold";
+export { PickMenu, type PickMenuProps, type PickOption } from "./pick-menu";
 export { type MenuItem, PointMenu, type PointMenuProps } from "./point-menu";
 export { Tip } from "./tip";
 export { Notice, type NoticeProps } from "./notice";

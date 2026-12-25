@@ -1,7 +1,7 @@
 // The demo app's channels and threads, row S7e, step 1.18. It keeps every line, every thread, and each person's last
 // read, so unread is the app's to say, not the browser's. With a store, the lab keeps them across a reload. Without one,
 // they live in memory. No sign-in and no server, row S25: the lab's other people are the example's.
-import { type Actor, Channel, Heard, inThread, Landed, Line, namesPerson, type Person, type Pointer, Post, Posted, type Ref, sameActor, Thread, textOf } from "@wxbase/contracts";
+import { type Actor, type Asking, Channel, Gone, Heard, inThread, Landed, Line, namesPerson, type Person, type Pointer, Post, Posted, type Ref, sameActor, Thread, textOf } from "@wxbase/contracts";
 import type { ExampleData, SeedLine } from "./example";
 
 /**
@@ -45,13 +45,13 @@ export type Sayable = { id: string; words: string; by: Actor; at: string; on: Re
 
 export type DemoTalk = {
   post(post: Post): Promise<Posted>;
-  talk(on: Pointer, who: Actor): Promise<Channel>;
-  seen(on: Pointer, who: Actor, at: string): Promise<void>;
-  heard(who: Actor): Promise<Heard>;
+  talk(asking: Asking, on: Pointer): Promise<Channel>;
+  seen(asking: Asking, on: Pointer, at: string): Promise<void>;
+  heard(asking: Asking): Promise<Heard>;
   /** Every line this person may see, by its words as they are now. A removed line has none to find. */
   sayable(who: Actor): Sayable[];
   /** Tells this person when a line lands where they may see it. Returns the way to stop. */
-  landed(who: Actor, tell: (l: Landed) => void): () => void;
+  landed(asking: Asking, tell: (l: Landed) => void): () => void;
 };
 
 /**
@@ -69,7 +69,7 @@ export function demoTalk(o: { app: string; data: ExampleData; now: () => string;
       id: s.id,
       to: s.thread !== undefined ? { thread: s.thread } : { record: recordOf(seedRecord(s.on ?? ""), s.label) },
       // The agent's seeded line acted for the person who asked it, by their name, row S7b.
-      by: s.agentFor !== undefined ? { kind: "agent", name: "WX", actingFor: person(s.agentFor).name } : person(s.by),
+      by: s.agentFor !== undefined ? { kind: "agent", name: "WX", actingFor: person(s.agentFor).name, actingForId: s.agentFor } : person(s.by),
       ...(s.asks ? { asks: true } : {}),
       ...(s.answers === undefined ? {} : { answers: s.answers }),
       at: s.at,
@@ -281,31 +281,31 @@ export function demoTalk(o: { app: string; data: ExampleData; now: () => string;
       return Posted.parse({ posted: true, line: asSeenBy(next, who) });
     },
 
-    async talk(on, who) {
+    async talk({ who }, on) {
       if (on.app === o.app && on.type === "thread") {
         const t = threadOf(on.id);
-        if (!t) throw new Error("That thread is not in the demo app.");
-        if (!inThread(t, who)) throw new Error("Only its people see a thread.");
+        if (!t) throw new Gone("That thread is not in the demo app.");
+        if (!inThread(t, who)) throw new Gone("Only its people see a thread.");
         const lines = kept.lines.filter((l) => "thread" in l.to && l.to.thread === t.id);
         return Channel.parse({ on: threadRef(t), thread: t, gone: false, lines: lines.map((l) => asSeenBy(l, who)), seen: seenAt(who, keyOf(on)) });
       }
-      if (!hasChannel(on)) throw new Error("That has no channel in the demo app.");
+      if (!hasChannel(on)) throw new Gone("That has no channel in the demo app.");
       const lines = kept.lines.filter((l) => {
         const r = onOf(l);
         return !!r && keyOf(r) === keyOf(on);
       });
       const gone = !exists(on);
-      if (gone && !lines.length) throw new Error("That is not an item in the demo app.");
+      if (gone && !lines.length) throw new Gone("That is not an item in the demo app.");
       const first = lines[0] && onOf(lines[0]);
       return Channel.parse({ on: recordOf(on, first?.label), gone, lines: lines.map((l) => asSeenBy(l, who)), seen: seenAt(who, keyOf(on)) });
     },
 
-    async seen(on, who, at) {
+    async seen({ who }, on, at) {
       markSeen(who, keyOf(on), at);
       save();
     },
 
-    async heard(who) {
+    async heard({ who }) {
       const talks = new Map<string, { on: Ref; lines: Line[]; gone: boolean; from: string }>();
       for (const l of kept.lines) {
         const r = onOf(l);
@@ -325,7 +325,7 @@ export function demoTalk(o: { app: string; data: ExampleData; now: () => string;
       return Heard.parse({ talk, named, threads });
     },
 
-    landed(who, tell) {
+    landed({ who }, tell) {
       const ear = { who, tell };
       ears.add(ear);
       return () => {

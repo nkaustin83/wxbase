@@ -1,6 +1,7 @@
 import type { Person, Proposal, Ref } from "@wxbase/contracts";
 import { Button, cx } from "@wxbase/ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Sentences } from "./sentences";
 import type { KeyStore } from "./settings";
 import type { Talk } from "./talk";
 
@@ -356,12 +357,12 @@ export function ChatPanel({ state, agent, words, onEvent, proposal, phone, onSav
           state.lines.map((l) => (
             <li key={l.id} data-chat-line={l.who} className={cx("grid gap-1 rounded-sm px-3 py-2 wrap-anywhere", l.who === "you" ? "bg-bg-2" : "")}>
               <span className="text-xs text-text-2">{l.who === "you" ? CHAT_WORDS.you : agent}</span>
-              <span>{l.words}</span>
+              <span><Sentences words={l.words} /></span>
               {l.proposal && proposal ? proposal(l.proposal) : null}
             </li>
           ))
         ) : (
-          <li className="text-text-2">{chatPrompt(agent, words, phone)}</li>
+          <li className="text-text-2"><Sentences words={chatPrompt(agent, words, phone)} /></li>
         )}
       </ol>
       )}
@@ -413,7 +414,7 @@ export function ChatSaveChoose({ kept, onChat, onRecord, onBack }: { kept: boole
   return (
     <div data-chat-save-choose="" className="grid gap-3">
       <p className={cx(words, "font-label")}>{CHAT_WORDS.saveWhat}</p>
-      <p className={meta}>{kept ? CHAT_WORDS.saveHowKept : CHAT_WORDS.saveHow}</p>
+      <p className={meta}><Sentences words={kept ? CHAT_WORDS.saveHowKept : CHAT_WORDS.saveHow} /></p>
       <div className="flex flex-wrap gap-2">
         {kept ? null : (
           <Button tone="primary" data-chat-save-as="chat" onClick={onChat}>
@@ -547,7 +548,7 @@ export function ChatSaveAsRecord({
           </fieldset>
         ) : (
           <p data-chat-save-none="" className={cx(words, "text-attn")}>
-            {CHAT_WORDS.noRecords}
+            <Sentences words={CHAT_WORDS.noRecords} />
           </p>
         )}
       </section>
@@ -567,7 +568,7 @@ export function ChatSaveAsRecord({
           {lines.map((l) => (
             <li key={l.id} data-chat-save-line={l.who} className="grid gap-px rounded-sm bg-bg-2 px-2 py-1 wrap-anywhere">
               <span className="text-xs text-text-2">{l.who === "you" ? CHAT_WORDS.you : agent}</span>
-              <span>{l.words}</span>
+              <span><Sentences words={l.words} /></span>
             </li>
           ))}
         </ol>
@@ -594,7 +595,7 @@ export function ChatSaveAsRecord({
 export function ChatSaveFirst({ onChat, onRecord, onClear, onBack }: { onChat: () => void; onRecord: () => void; onClear: () => void; onBack: () => void }) {
   return (
     <div data-chat-save-first="" className="grid gap-3">
-      <p className={cx(words, "font-label")}>{CHAT_WORDS.first}</p>
+      <p className={cx(words, "font-label")}><Sentences words={CHAT_WORDS.first} /></p>
       <div className="wx-hang flex flex-wrap gap-2">
         <Button tone="quiet" data-chat-first="chat" onClick={onChat}>
           {CHAT_WORDS.keep}

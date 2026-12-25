@@ -4,13 +4,14 @@
 // may run it over what it holds in memory, as the demo engine does. Case and accents fold. Every word must hit, in any
 // order. The name ranks first. Typos are a fallback in every kind but numbers.
 import { z } from "zod";
-import { Actor, Id, Ref, Slug, When, Words } from "./base";
+import { Id, Ref, Slug, When, Words } from "./base";
 
-/** What the search call takes. The words are text: no wildcard and no pattern in them means anything. */
+/**
+ * What the search call takes, after who is asking. The words are text: no wildcard and no pattern in them means anything. Step
+ * 2.11: who is asking goes first in the call, as in every other, so it is not in here.
+ */
 export const Search = z.strictObject({
   words: z.string().trim().min(1, "needs words").max(200, "200 letters at most"),
-  /** Who is asking, so the app shows only what this person may see. Never optional, as act's caller is not. Row A2. */
-  who: Actor,
   /** Only these kinds, when the person narrowed it. */
   kinds: z.array(Slug).optional(),
   /** How many of each kind to send. */

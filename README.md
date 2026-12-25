@@ -16,7 +16,9 @@ An app takes the base as a read-only copy. It keeps one script and one lock in g
    ```
 
    It writes `wxbase/` in your app: the packages, the check, a README, the license, and `wxbase.lock.json`. The lock holds this repo's commit and a hash of every file.
-3. On the first pull, list `wxbase/packages/*` in your app's `pnpm-workspace.yaml` and run `pnpm install`.
+3. On the first pull, link the packages. The pull reads which package manager your app uses, and writes the copy for it. Add `--manager npm` or `--manager pnpm` if it reads it wrong.
+   - pnpm: list `wxbase/packages/*` in your app's `pnpm-workspace.yaml`, and run `pnpm install`.
+   - npm: in your app's `package.json`, name each package you import by its folder, like `"@wxbase/shell": "file:wxbase/packages/shell"`, and run `npm install`.
 4. Check the copy, and add the check to your app's checks:
 
    ```
@@ -44,7 +46,7 @@ Then add one line to your CSS, after Tailwind 4:
 @import "./components/ui/wx/wx.css";
 ```
 
-The parts: button, card, count, float-frame, fold, icon, notice, point-menu, tag, tip.
+The parts: button, card, count, float-frame, fold, icon, notice, pick-menu, point-menu, tag, tip.
 
 What you take is your own copy. It isn't pinned after it lands, nothing updates it, and no check fails when you edit it. Three things to know:
 - WX's theme replaces Tailwind's own, so a class like `bg-red-500` stops working, and another set's colors do too.
@@ -55,6 +57,7 @@ What you take is your own copy. It isn't pinned after it lands, nothing updates 
 
 Each release has a 0.x number and an upgrade note for a build agent, in `releases/`. The second number moves for a change an app has to act on. The third moves for one it need not. Newest first:
 
+- [0.9.0](releases/0.9.0.md), Dec 24, 2026
 - [0.8.2](releases/0.8.2.md), Dec 23, 2026
 - [0.8.1](releases/0.8.1.md), Dec 23, 2026
 - [0.8.0](releases/0.8.0.md), Dec 23, 2026

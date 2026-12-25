@@ -1,4 +1,4 @@
-import { type Actor, Found, findIn, type Hit, type Matched, prepare, type Ref, type Search, wordsOf } from "@wxbase/contracts";
+import { Found, findIn, type Hit, type Matched, prepare, type Ref, type Search, wordsOf } from "@wxbase/contracts";
 import { Button, cx } from "@wxbase/ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
@@ -17,11 +17,9 @@ export type FindPlace = { id: string; label: string; go: () => void; also?: read
 export type FindProps = {
   /** The app's name, for the line that says where Find is looking. */
   app: string;
-  /** Who is asking. The app shows only what this person may see. */
-  who: Actor;
   kept: readonly Kept[];
   places: readonly FindPlace[];
-  /** The app's half, through the seam. */
+  /** The app's half, through the seam, for the person asking. The app shows only what they may see. */
   search: (ask: Search, signal: AbortSignal) => Promise<Found>;
   /** How much this person uses a thing, kept on the device, row S10. A tie goes to what is used more. */
   use?: (r: Ref) => number;
@@ -151,9 +149,9 @@ export function FindAnything(props: FindProps) {
   const [more, setMore] = useState<{ words: string; by: Record<string, { hits: Hit[]; cursor?: string | undefined }> }>({ words: "", by: {} });
 
   // The latest of what the app passed in, for the ask that runs after the last key.
-  const latest = useRef({ search: props.search, who: props.who, per: props.per ?? 5 });
+  const latest = useRef({ search: props.search, per: props.per ?? 5 });
   useEffect(() => {
-    latest.current = { search: props.search, who: props.who, per: props.per ?? 5 };
+    latest.current = { search: props.search, per: props.per ?? 5 };
   });
 
   useEffect(() => {
@@ -193,10 +191,10 @@ export function FindAnything(props: FindProps) {
   useEffect(() => {
     if (!open || !wordsOf(typed).length) return;
     const stop = new AbortController();
-    const { search, who, per } = latest.current;
+    const { search, per } = latest.current;
     const begin = window.setTimeout(() => {
       setApp((a) => ({ ...a, state: "looking" }));
-      search({ words: typed, who, per }, stop.signal)
+      search({ words: typed, per }, stop.signal)
         .then((answer) => {
           // Row S27: the answer is checked by its contract. One that is not in it is refused, and the line says so.
           if (!stop.signal.aborted) setApp({ words: typed, found: Found.parse(answer), state: "idle" });
@@ -308,8 +306,8 @@ export function FindAnything(props: FindProps) {
     const m = g.more;
     if (!m) return;
     const asked = app.words;
-    const { search, who } = latest.current;
-    void search({ words: asked, who, per: 200, after: { kind: m.kind, cursor: m.cursor } }, new AbortController().signal).then((answer) => {
+    const { search } = latest.current;
+    void search({ words: asked, per: 200, after: { kind: m.kind, cursor: m.cursor } }, new AbortController().signal).then((answer) => {
       const f = Found.parse(answer);
       const k = f.kinds.find((x) => x.kind === m.kind);
       setMore((was) => {

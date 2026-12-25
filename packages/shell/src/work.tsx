@@ -2,6 +2,7 @@ import { around, type EffectState, isAddress, type Evidence, type HistoryEntry, 
 import { Button, cx, FloatFrame, Notice, Tag } from "@wxbase/ui";
 import type { ReactNode } from "react";
 import { Said } from "./mention";
+import { Sentences } from "./sentences";
 import { opensRef } from "./opens";
 
 // The work pane. Step 1.9. Row W2: three lists, Progress, Outputs, and Used. Then the proposal, the effect, and the trail.
@@ -92,7 +93,7 @@ export function ProposalCard({ proposal, busy, onDecide, onOpen }: { proposal: P
         <Said s={proposal.says} />
       </h3>
       <p className="m-0 text-xs text-text-2" data-review="">
-        Drafted by {drafted}. {r.state === "waiting" ? "It waits for a yes." : r.state === "approved" ? `${r.decidedBy.name} said yes.` : `${r.decidedBy.name} said no.`}
+        <Sentences words={`Drafted by ${drafted}. ${r.state === "waiting" ? "It waits for a yes." : `${r.decidedBy.name} said ${r.state === "approved" ? "yes" : "no"}.`}`} />
       </p>
       <div className="grid gap-1" data-changes="">
         <b className="font-label">What changes</b>
@@ -129,7 +130,7 @@ export function ProposalCard({ proposal, busy, onDecide, onOpen }: { proposal: P
       ) : null}
       <p className="m-0" data-undo="">
         <b className="font-label">Undo. </b>
-        {takeBack.way === "undo" ? takeBack.how : takeBack.way === "compensate" ? `It cannot be undone. ${takeBack.how}` : "It cannot be taken back."}
+        <Sentences words={takeBack.way === "undo" ? takeBack.how : takeBack.way === "compensate" ? `It cannot be undone. ${takeBack.how}` : "It cannot be taken back."} />
       </p>
       {r.state === "waiting" ? (
         <div className="flex flex-wrap gap-2">
@@ -212,10 +213,10 @@ export function WorkPane(p: WorkPaneProps) {
                 </li>
               ))}
             </ol>
-            {p.run.trouble.trouble === "stale" ? <Notice kind="warning">It worked from a list last synced {when(p.run.trouble.asOf)}. Check it before you act on it.</Notice> : null}
+            {p.run.trouble.trouble === "stale" ? <Notice kind="warning"><Sentences words={`It worked from a list last synced ${when(p.run.trouble.asOf)}. Check it before you act on it.`} /></Notice> : null}
             {p.run.trouble.trouble === "partly-failed" ? (
               <Notice kind="warning">
-                {p.run.trouble.failed} failed. {p.run.trouble.why} {p.run.trouble.kept}
+                <Sentences words={`${p.run.trouble.failed} failed. ${p.run.trouble.why} ${p.run.trouble.kept}`} />
               </Notice>
             ) : null}
             {p.run.trouble.trouble === "interrupted" && p.run.trouble.canResume ? (
@@ -232,7 +233,7 @@ export function WorkPane(p: WorkPaneProps) {
             ) : null}
           </>
         ) : (
-          <p className="m-0 text-sm text-text-2">Nothing is running. Ask for something, or act on a card.</p>
+          <p className="m-0 text-sm text-text-2"><Sentences words="Nothing is running. Ask for something, or act on a card." /></p>
         )}
       </Section>
 

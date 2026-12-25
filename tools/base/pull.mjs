@@ -10,12 +10,15 @@
 //   node pull.mjs --into <app> --from <address>                      from the base's public snapshot, at the commit
 //                                                                    the app's lock names, or its newest if none
 //   node pull.mjs --into <app> --from <address> --at <commit|HEAD>   from the snapshot, at one commit
+//   add --manager npm or --manager pnpm when the pull reads the app's package manager wrong. Step 2.16
 //   add --discard-edits to throw away hand edits in the app's copy, which the pull refuses by default
 //
 // What it writes, in <app>/wxbase/:
 //   packages/<name>/       each package as committed at that commit. Test files stay in the base, where they run.
 //                          In package.json, catalog: becomes the version the base's catalog names, as a publish
-//                          would. workspace:* stays, so the app's workspace links the packages to each other.
+//                          would. workspace:* stays for pnpm, so the app's workspace links the packages to each
+//                          other. npm refuses workspace:*, so for npm each one is a file: path beside it, and what
+//                          only the base's own work needs is left out.
 //   tsconfig.base.json     the base's, which each package's tsconfig extends
 //   check.mjs              the check: node wxbase/check.mjs fails on a changed, added, or missing file
 //   README.md, .gitattributes   what the copy is, and no line-ending change in the app's git
@@ -146,9 +149,52 @@ export function catalogOf(yaml) {
   return catalog;
 }
 
-/** A package.json as a publish would write it: catalog: becomes its version. */
-export function resolvePackageJson(text, catalog, file) {
+/** The package managers a copy can be written for. Yarn from 2 on and Bun read what pnpm does. */
+export const MANAGERS = ["pnpm", "npm"];
+
+/**
+ * Step 2.16: which package manager the app uses. The nearest folder that says so, from the app up to the top of its repo:
+ * by its packageManager field first, then by its lock file. Null when nothing says. With no repo, only the app's own folder
+ * is read: a lock file left in a home folder says nothing about the app.
+ */
+export function managerOf(app) {
+  const up = [path.resolve(app)];
+  while (path.dirname(up.at(-1)) !== up.at(-1)) up.push(path.dirname(up.at(-1)));
+  const top = up.findIndex((dir) => fs.existsSync(path.join(dir, ".git")));
+  for (const dir of up.slice(0, Math.max(top, 0) + 1)) {
+    const has = (f) => fs.existsSync(path.join(dir, f));
+    let named = "";
+    try {
+      named = String(JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).packageManager ?? "");
+    } catch {}
+    if (named) return named.startsWith("npm@") ? "npm" : "pnpm";
+    if (["pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", "bun.lock", "bun.lockb"].some(has)) return "pnpm";
+    if (["package-lock.json", "npm-shrinkwrap.json"].some(has)) return "npm";
+  }
+  return null;
+}
+
+/**
+ * A package.json as a publish would write it: catalog: becomes its version. For npm, given each package's folder by its
+ * name, workspace:* becomes the folder beside it. Never a version: npm would look for that in the public registry when the
+ * app has not linked the package, and take whatever is there under that name.
+ *
+ * Step 2.16: what the app brings, like React, is not in the copy's own devDependencies too. pnpm installs those for each package,
+ * so an app on React 19.2.4 got a second React for the base, and two in one page can break it.
+ */
+export function resolvePackageJson(text, catalog, file, folders) {
   const pkg = JSON.parse(text);
+  if (folders) {
+    delete pkg.devDependencies;
+    for (const field of DEP_FIELDS) {
+      for (const [name, range] of Object.entries(pkg[field] ?? {})) {
+        if (!String(range).startsWith("workspace:")) continue;
+        if (!folders[name]) throw new Error(`${file} asks for ${name}, and the base has no such package.`);
+        pkg[field][name] = `file:../${folders[name]}`;
+      }
+    }
+  }
+  for (const name of Object.keys(pkg.peerDependencies ?? {})) delete pkg.devDependencies?.[name];
   for (const field of DEP_FIELDS) {
     for (const [name, range] of Object.entries(pkg[field] ?? {})) {
       if (range !== "catalog:" && range !== "catalog:default") continue;
@@ -183,13 +229,14 @@ const toKnow = (catalog) => {
 `;
 };
 
-const README = (commit, licensed, from, catalog = {}) => `# The WX base, read only
+const README = (commit, licensed, from, catalog = {}, manager = "pnpm") => `# The WX base, read only
 
 This folder is a copy of the WX base's packages, at the base's commit ${commit.slice(0, 7)}.
 The pull script wrote it. Never edit a file here.
 
 - Check it: \`node ${COPY}/check.mjs\`. It fails on a changed, added, or missing file.
 - Update it: ${from ? `run the pull script again, \`node <the pull script> --into <this app> --from ${from} --at HEAD\`` : "run the base's pull script again, `node <WX>/tools/base/pull.mjs --into <this app>`"}.
+- It is written for ${manager}. ${manager === "npm" ? `The app's package.json names each package it imports by its folder, like \`"@wxbase/shell": "file:${COPY}/packages/shell"\`.` : `The app's \`pnpm-workspace.yaml\` lists \`${COPY}/packages/*\`.`} For another package manager, pull again with \`--manager npm\` or \`--manager pnpm\`.
 - Need something the base does not offer? Everything an app adds comes through a door: a theme file, content, the engine's adapter, its places and layouts, its own surfaces, and its dock plugs. If a door is missing, put it on the door missing list for the base. Do not cut a hole in this copy.
 - The page: import \`@wxbase/shell/page.css\` after \`shell.css\`, and put the shell in \`ShellPage\`.
 - An app's own look: \`lookSet([yourTheme])\` from \`@wxbase/tokens\`. Pass it to \`tokensCss\`, give its ids to \`parseSettings\` and \`settingsStore\`, and pass it to \`SettingsPanel\` as \`looks\`. Check the file in your own checks with \`lookProblems\`.
@@ -273,10 +320,12 @@ export function fetchSnapshot(from, at) {
  * Pulls the base at a commit into an app: from WX itself, or with `from`, from the base's public snapshot.
  * `at` is a commit, or HEAD for the newest. From WX it defaults to HEAD. From the snapshot it defaults to the commit the
  * app's lock names, so a fresh clone of the app gets exactly what its lock says, or to HEAD when there is no lock.
- * @param {{ into: string, at?: string, from?: string, discardEdits?: boolean }} opts
- * @returns {{ commit: string, from: string | null, files: number, packages: Record<string,string>, release: string | null, before: string | null, diff: { changed: string[], added: string[], removed: string[] } | null, notes: string[], upgrade: { version: string, date: string, note: string }[], unpulled: boolean }}
+ * The copy is written for the app's package manager: `manager`, or what the app's own files say, or what its lock says.
+ * @param {{ into: string, at?: string, from?: string, discardEdits?: boolean, manager?: string }} opts
+ * @returns {{ commit: string, manager: string, told: boolean, from: string | null, files: number, packages: Record<string,string>, release: string | null, before: string | null, diff: { changed: string[], added: string[], removed: string[] } | null, notes: string[], upgrade: { version: string, date: string, note: string }[], unpulled: boolean }}
  */
-export function pull({ into, at, from, discardEdits = false }) {
+export function pull({ into, at, from, discardEdits = false, manager: asked }) {
+  if (asked !== undefined && !MANAGERS.includes(asked)) throw new Error(`Say --manager npm or --manager pnpm. ${asked} is not one. Yarn from 2 on and Bun read what pnpm does.`);
   const app = path.resolve(into);
   if (!fs.existsSync(app) || !fs.statSync(app).isDirectory()) throw new Error(`There is no folder at ${app}. Name the app's folder with --into.`);
   if (!from) {
@@ -296,6 +345,9 @@ export function pull({ into, at, from, discardEdits = false }) {
     unpulled = r.unpulled === true;
   }
 
+  const said = asked ?? managerOf(app) ?? (before ? (before.manager ?? "pnpm") : null);
+  const manager = said ?? "pnpm";
+
   let base = HERE;
   let fetched = null;
   let commit;
@@ -311,14 +363,14 @@ export function pull({ into, at, from, discardEdits = false }) {
     }
   }
   try {
-    return write(gitIn(base), { dest, commit, from: from ?? null, before, unpulled });
+    return { ...write(gitIn(base), { dest, commit, from: from ?? null, before, unpulled, manager }), manager, told: said !== null };
   } finally {
     if (fetched) fs.rmSync(fetched.dir, { recursive: true, force: true });
   }
 }
 
 /** Reads the base at the commit and writes the copy and its lock. */
-function write(git, { dest, commit, from, before, unpulled }) {
+function write(git, { dest, commit, from, before, unpulled, manager }) {
   const listed = git(["ls-tree", "-r", "--name-only", commit, "--", "packages", "tsconfig.base.json", "LICENSE", "pnpm-workspace.yaml", "tools/base/check-copy.mjs", "releases"], { encoding: "utf8" })
     .split("\n")
     .filter(Boolean);
@@ -328,13 +380,16 @@ function write(git, { dest, commit, from, before, unpulled }) {
   const bytes = readAt(git, commit, [...shipped, "pnpm-workspace.yaml", "tools/base/check-copy.mjs", ...notesListed]);
   const catalog = catalogOf(bytes.get("pnpm-workspace.yaml").toString("utf8"));
 
+  const isPackageJson = (f) => /^packages\/[^/]+\/package\.json$/.test(f);
+  const folders = manager === "npm" ? Object.fromEntries(shipped.filter(isPackageJson).map((f) => [JSON.parse(bytes.get(f).toString("utf8")).name, f.split("/")[1]])) : undefined;
+
   /** @type {Map<string, Buffer>} the copy's files, by their path inside wxbase/ */
   const files = new Map();
   const packages = {};
   for (const f of shipped) {
     let b = bytes.get(f);
-    if (/^packages\/[^/]+\/package\.json$/.test(f)) {
-      const text = resolvePackageJson(b.toString("utf8"), catalog, f);
+    if (isPackageJson(f)) {
+      const text = resolvePackageJson(b.toString("utf8"), catalog, f, folders);
       const pkg = JSON.parse(text);
       packages[pkg.name] = pkg.version;
       b = Buffer.from(text);
@@ -342,12 +397,14 @@ function write(git, { dest, commit, from, before, unpulled }) {
     files.set(f, b);
   }
   files.set("check.mjs", bytes.get("tools/base/check-copy.mjs"));
-  files.set("README.md", Buffer.from(README(commit, files.has("LICENSE"), from, catalog)));
+  files.set("README.md", Buffer.from(README(commit, files.has("LICENSE"), from, catalog, manager)));
   files.set(".gitattributes", Buffer.from("# The lock hashes these bytes. Git must never change their line endings.\n* -text\n"));
 
   // Pulled again at the lock's own commit, the base must be what the lock hashed. Checked before anything is removed.
+  // An app that moved to another package manager gets its package.json files written anew, so those are not compared.
   if (before && before.base?.commit === commit) {
-    const off = [...files].filter(([f, b]) => !WRITTEN.has(f) && before.files[f] && before.files[f] !== hashOf(b)).map(([f]) => `  ${f}`);
+    const moved = (before.manager ?? "pnpm") !== manager;
+    const off = [...files].filter(([f, b]) => !WRITTEN.has(f) && !(moved && isPackageJson(f)) && before.files[f] && before.files[f] !== hashOf(b)).map(([f]) => `  ${f}`);
     if (off.length) throw new Error([`The base at ${commit.slice(0, 7)} does not match the lock's hashes, though the lock names that commit:`, ...off, "Nothing was pulled."].join("\n"));
   }
 
@@ -368,6 +425,8 @@ function write(git, { dest, commit, from, before, unpulled }) {
     kind: "wxbase-lock",
     about: "The WX base's packages, pulled read only by the base's pull script. Never edit a file in this folder. node wxbase/check.mjs checks every file against this lock.",
     base: { commit, ...(from ? { from } : {}), ...(releaseOf(packages) ? { release: releaseOf(packages) } : {}), packages },
+    // Named only for npm, so a pnpm app's lock reads as it always has.
+    ...(manager === "npm" ? { manager } : {}),
     files: {},
   };
   for (const [f, b] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -437,17 +496,19 @@ if (isMain) {
   };
   const into = val("--into");
   if (!into) {
-    console.error("Say which app to pull into: node pull.mjs --into <app folder> [--from <the snapshot's address>] [--at <commit>] [--discard-edits]");
+    console.error("Say which app to pull into: node pull.mjs --into <app folder> [--from <the snapshot's address>] [--at <commit>] [--manager npm|pnpm] [--discard-edits]");
     process.exit(1);
   }
   try {
     const from = val("--from");
-    const r = pull({ into, at: val("--at"), from, discardEdits: args.includes("--discard-edits") });
+    const r = pull({ into, at: val("--at"), from, discardEdits: args.includes("--discard-edits"), ...(args.includes("--manager") ? { manager: val("--manager") ?? "" } : {}) });
     const short = r.commit.slice(0, 7);
     const names = Object.entries(r.packages).map(([n, v]) => `${n} ${v}`);
     console.log(`Pulled the WX base at ${short}${r.from ? ` from ${r.from}` : ""} into ${path.join(path.resolve(into), COPY)}: ${names.length} packages, ${r.files} files, read only.`);
     console.log(`  ${names.join(", ")}`);
     if (r.release) console.log(`Release ${r.release}.`);
+    if (!r.told) console.log("Nothing here says which package manager the app uses, so the copy is written for pnpm. For npm, pull again with --manager npm.");
+    else if (r.manager === "npm") console.log("Written for npm.");
     if (r.unpulled) console.log(`The copy held only its lock, at ${String(r.before).slice(0, 7)}. It is pulled now.`);
     if (r.diff) {
       const n = (k) => `${k} ${k === 1 ? "file" : "files"}`;
@@ -459,7 +520,8 @@ if (isMain) {
         console.log("\n---- the end of the notes ----");
       }
     } else {
-      console.log("First pull. In the app: list wxbase/packages/* in pnpm-workspace.yaml, run pnpm install, and add node wxbase/check.mjs to the app's checks.");
+      const link = r.manager === "npm" ? `in package.json, name each package you import by its folder, like "@wxbase/shell": "file:${COPY}/packages/shell", run npm install` : `list ${COPY}/packages/* in pnpm-workspace.yaml, run pnpm install`;
+      console.log(`First pull. In the app: ${link}, and add node ${COPY}/check.mjs to the app's checks.`);
     }
     if (!from) {
       const git = gitIn(HERE);

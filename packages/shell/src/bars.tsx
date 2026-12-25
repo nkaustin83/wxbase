@@ -1,11 +1,14 @@
 import type { Glance, Ref } from "@wxbase/contracts";
 import { Button, Count, cx, Fold, Tip } from "@wxbase/ui";
-import { Fragment, type ReactNode, useLayoutEffect, useState } from "react";
+import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { useHeldRoom } from "./held-room";
 import { Mention } from "./mention";
 import { needsWords } from "./needs";
 import { NoteMark } from "./notes";
 import { opensRef } from "./opens";
 import { UNPIN } from "./rail";
+import { Whole } from "./sentences";
+import type { HeldRooms } from "./settings";
 
 /** The top bar: where you are, then the bar's actions. */
 export function TopBar({ crumb, children }: { crumb: readonly string[]; children?: ReactNode }) {
@@ -22,6 +25,14 @@ export function TopBar({ crumb, children }: { crumb: readonly string[]; children
 const glanceValue = new Intl.NumberFormat("en");
 const valueOf = (f: Glance) => (typeof f.value === "number" ? glanceValue.format(f.value) : f.value);
 const sayOf = (f: Glance) => `${f.label}, ${valueOf(f)}, ${f.reading}. Opens ${f.opens.label}.`;
+
+/** A word that keeps its capital inside a sentence. */
+const KEEPS_ITS_CAPITAL = /^(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|January|February|March|April|May|June|July|August|September|October|November|December|I)\b/;
+/**
+ * A figure's name inside the folded sentence. Only its first letter goes small, and not that of a day, a month, or letters
+ * like PRs. Step 2.15: every letter did, so "Monday's brief" was drawn as "monday's brief".
+ */
+export const nameInSentence = (label: string): string => (KEEPS_ITS_CAPITAL.test(label) || /^\S\S*\p{Lu}/u.test(label) ? label : label.slice(0, 1).toLowerCase() + label.slice(1));
 
 /**
  * A value in words, as its statements: "3 filed, 2 asked" is two. Row F8, Nate on Dec 22: "each statement needs it's own
@@ -84,6 +95,68 @@ function Figure({ figure, onOpen }: { figure: Glance; onOpen: (r: Ref, from?: DO
   );
 }
 
+type GlanceParts = { figures: readonly Glance[]; reading: boolean; again: (() => void) | undefined; rooms: HeldRooms | undefined; onOpen: (r: Ref, from?: DOMRect) => void };
+
+/** Step 2.13: figures that could not be read left an empty line for good. Now it says so, and a press reads them again. */
+const NotCounted = ({ again }: { again: () => void }) => (
+  <span data-glance-not-read="">
+    <Whole>The figures could not be read.</Whole>{" "}
+    <button type="button" onClick={again} className="wx-btn relative underline max-desk:before:absolute max-desk:before:inset-x-0 max-desk:before:top-1/2 max-desk:before:h-[var(--wx-press-area)] max-desk:before:-translate-y-1/2 max-desk:before:content-['']">
+      Try again
+    </button>
+  </span>
+);
+
+/**
+ * The folded glance's sentence.
+ * Step 1.30, Nate's note on fixes-rows: "each number and Open the glance have a press area at least 32 px tall, and no
+ * press area covers another control. Add the few px of height that takes." On a phone each line of the sentence is as
+ * tall as a number's press area, so an area stays inside its own line. The tall line holds the room the padding above it
+ * gave, so the padding goes, and the glance grows only by what the areas need.
+ */
+function FoldedGlance({ figures, reading, again, rooms }: Omit<GlanceParts, "onOpen">) {
+  const box = useRef<HTMLParagraphElement>(null);
+  useHeldRoom(box, "folded", reading, rooms);
+  return (
+    <p ref={box} data-glance-folded="" className="m-0 px-4 pt-2 text-sm wrap-anywhere max-desk:px-3 max-desk:leading-[var(--wx-press-area)] max-desk:pt-0">
+      {reading && again ? <NotCounted again={again} /> : reading ? "\u00a0" : null}
+      {figures.map((f, i) => (
+        <span key={f.label}>
+          <Mention to={f.opens} mark={i < figures.length - 1 ? "," : "."} data-figure="" aria-label={sayOf(f)} className="relative max-desk:before:absolute max-desk:before:inset-x-0 max-desk:before:top-1/2 max-desk:before:h-[var(--wx-press-area)] max-desk:before:-translate-y-1/2 max-desk:before:content-['']">
+            <b className="font-num font-normal tabular-nums">{valueOf(f)}</b> {nameInSentence(f.label)}
+          </Mention>
+          {i < figures.length - 1 ? " " : null}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** The open glance's figures. */
+function OpenGlance({ figures, reading, again, rooms, onOpen }: GlanceParts) {
+  const box = useRef<HTMLDivElement>(null);
+  useHeldRoom(box, "open", reading, rooms);
+  return (
+    <div ref={box} data-glance-open="" className={cx("grid content-start gap-px pb-1", FIGURE_COLUMNS)}>
+      {reading && again ? (
+        <p className="col-span-full m-0 px-3 py-2 text-sm">
+          <NotCounted again={again} />
+        </p>
+      ) : reading ? (
+        // One figure's room, with the sizes a figure has.
+        <div aria-hidden="true" className="grid gap-px px-3 py-2">
+          <span className="text-xs">{"\u00a0"}</span>
+          <b className="font-num text-xl font-normal">{"\u00a0"}</b>
+          <span className="text-xs">{"\u00a0"}</span>
+        </div>
+      ) : null}
+      {figures.map((f) => (
+        <Figure key={f.label} figure={f} onOpen={onOpen} />
+      ))}
+    </div>
+  );
+}
+
 /**
  * The glance strip. Row S4, Nate's pick on Dec 5: "Sentence." Folded, it is one sentence of the figures, and each
  * number, with its name, opens what it counts, row S5. Row F8, his words: "Folded, each number shows with its name, and
@@ -95,6 +168,8 @@ function Figure({ figure, onOpen }: { figure: Glance; onOpen: (r: Ref, from?: DO
 export function GlanceStrip({
   figures,
   reading = false,
+  again,
+  rooms,
   onOpen,
   open,
   onFold,
@@ -102,6 +177,10 @@ export function GlanceStrip({
   figures: readonly Glance[];
   /** Step 1.101, row S14: the figures are still being read. The folded sentence holds its line, and the open glance a row, so the page does not drop when they come. */
   reading?: boolean;
+  /** Step 2.13: given while the figures could not be read. It reads them again. */
+  again?: (() => void) | undefined;
+  /** Step 2.15, row S14: the room each form took last time, by its width, held while the figures are read. Without it, one line and one row. */
+  rooms?: HeldRooms;
   onOpen: (r: Ref, from?: DOMRect) => void;
   /** Whether the glance is open. The app keeps it for each person. */
   open?: boolean;
@@ -115,40 +194,12 @@ export function GlanceStrip({
   };
   return (
     <div className="grid gap-1" data-glance-state={shown ? "open" : "folded"}>
-      {shown ? null : (
-        // Step 1.30, Nate's note on fixes-rows: "each number and Open the glance have a press area at least 32 px tall, and
-        // no press area covers another control. Add the few px of height that takes." On a phone each line of the
-        // sentence is as tall as a number's press area, so an area stays inside its own line. The tall line holds the room
-        // the padding above it gave, so the padding goes, and the glance grows only by what the areas need.
-        <p data-glance-folded="" className="m-0 px-4 pt-2 text-sm wrap-anywhere max-desk:leading-[var(--wx-press-area)] max-desk:pt-0">
-          {reading ? "\u00a0" : null}
-          {figures.map((f, i) => (
-            <span key={f.label}>
-              <Mention to={f.opens} mark={i < figures.length - 1 ? "," : "."} data-figure="" aria-label={sayOf(f)} className="relative max-desk:before:absolute max-desk:before:inset-x-0 max-desk:before:top-1/2 max-desk:before:h-[var(--wx-press-area)] max-desk:before:-translate-y-1/2 max-desk:before:content-['']">
-                <b className="font-num font-normal tabular-nums">{valueOf(f)}</b> {f.label.toLowerCase()}
-              </Mention>
-              {i < figures.length - 1 ? " " : null}
-            </span>
-          ))}
-        </p>
-      )}
+      {shown ? null : <FoldedGlance figures={figures} reading={reading} again={again} rooms={rooms} />}
       {/* And Open the glance is as tall as a press area on a phone, under the sentence, not under its numbers. Its own
           height holds the room its padding gave. */}
-      <div className="px-4 py-1 max-desk:py-0 max-desk:[&_[data-wx-fold]>button]:min-h-[var(--wx-press-area)]">
+      <div className="px-4 py-1 max-desk:px-3 max-desk:py-0 max-desk:[&_[data-wx-fold]>button]:min-h-[var(--wx-press-area)]">
         <Fold label="Open the glance" openLabel="Fold the glance" open={shown} onOpenChange={change}>
-          <div data-glance-open="" className={cx("grid gap-px pb-1", FIGURE_COLUMNS)}>
-            {reading ? (
-              // One figure's room, with the sizes a figure has.
-              <div aria-hidden="true" className="grid gap-px px-3 py-2">
-                <span className="text-xs">{"\u00a0"}</span>
-                <b className="font-num text-xl font-normal">{"\u00a0"}</b>
-                <span className="text-xs">{"\u00a0"}</span>
-              </div>
-            ) : null}
-            {figures.map((f) => (
-              <Figure key={f.label} figure={f} onOpen={onOpen} />
-            ))}
-          </div>
+          <OpenGlance figures={figures} reading={reading} again={again} rooms={rooms} onOpen={onOpen} />
         </Fold>
       </div>
     </div>

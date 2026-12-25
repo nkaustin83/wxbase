@@ -42,6 +42,11 @@ const colorSet = z.strictObject({
   attnDot: Hex,
   /** The color that means "yours to act on". Row L7. */
   yours: Hex,
+  /**
+   * A proposal's border. A look that leaves it out draws it in yours. Step 2.15, Lines' door 19: "An app can change it only
+   * by changing yours, which also marks everything that is yours to act on." It marks the same thing, so row L7 holds it too.
+   */
+  proposalBorder: Hex.optional(),
   good: Hex,
   bad: Hex,
   info: Hex,
@@ -53,12 +58,12 @@ const colorSet = z.strictObject({
 });
 
 /** Row L7, amended Dec 4: the color for yours to act on is never the value of caution, failure, good, or info. The count's color is held to the same rule. */
-const BLUES = ["yours", "attnDot"] as const;
+const BLUES = ["yours", "attnDot", "proposalBorder"] as const;
 const OTHERS = { attn: "caution", bad: "failure", good: "good", info: "info" } as const;
 export const Colors = colorSet.superRefine((c, ctx) => {
   for (const blue of BLUES) {
     for (const [key, word] of Object.entries(OTHERS)) {
-      if (c[blue].toUpperCase() === c[key as keyof typeof OTHERS].toUpperCase()) {
+      if (c[blue]?.toUpperCase() === c[key as keyof typeof OTHERS].toUpperCase()) {
         ctx.addIssue({ code: "custom", path: [blue], message: `${blue} is the same color as ${word}. Yours to act on never shares a color` });
       }
     }

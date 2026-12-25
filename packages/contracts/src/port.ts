@@ -20,7 +20,7 @@
 //   the Stop.
 import { z } from "zod";
 import { Caller, Context, Proposal } from "./action";
-import { type Actor, Id, Sentence, Words } from "./base";
+import { type Asking, Id, Sentence, Words } from "./base";
 import { type EffectState, Outcome, RunStage } from "./work";
 
 /** Send: an ask goes in, in a person's words, with what the agent is looking at. Its caller rides beside it, row A2. */
@@ -48,10 +48,13 @@ export type PortDraft = z.infer<typeof PortDraft>;
 export const PortTurn = z.union([z.object({ turn: Id, outcome: Outcome }), z.object({ turn: Id, says: Words }), z.object({ turn: Id, draft: PortDraft })]);
 export type PortTurn = z.infer<typeof PortTurn>;
 
-/** Open asks: what waits on a person. A yes or no on a proposal, row A3, or a question with its options. */
+/**
+ * Open asks: what waits on a person. A yes or no on a proposal, row A3, or a question with its options. Step 2.11: project is
+ * the one it was asked in, out of the ask's caller, when the app has more than one. The dock shows it there and nowhere else.
+ */
 export const OpenAsk = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("yes-no"), id: Id, turn: Id, proposal: Proposal }),
-  z.object({ kind: z.literal("choose"), id: Id, turn: Id, question: Sentence, options: z.array(Words).min(2, "a question offers at least two answers") }),
+  z.object({ kind: z.literal("yes-no"), id: Id, turn: Id, project: Id.optional(), proposal: Proposal }),
+  z.object({ kind: z.literal("choose"), id: Id, turn: Id, project: Id.optional(), question: Sentence, options: z.array(Words).min(2, "a question offers at least two answers") }),
 ]);
 export type OpenAsk = z.infer<typeof OpenAsk>;
 
@@ -63,8 +66,8 @@ export type PortAnswer = z.infer<typeof PortAnswer>;
 export const PortReply = z.object({ asked: OpenAsk, outcome: Outcome.nullable() });
 export type PortReply = z.infer<typeof PortReply>;
 
-/** Status: where the work is, in the base's one list of words, row A14. Null while nothing is outstanding. */
-export const PortStatus = z.object({ turn: Id, stage: RunStage }).nullable();
+/** Status: where the work is, in the base's one list of words, row A14, and in which project. Null while nothing is outstanding. */
+export const PortStatus = z.object({ turn: Id, stage: RunStage, project: Id.optional() }).nullable();
 export type PortStatus = z.infer<typeof PortStatus>;
 
 /** Row A14: an agent's own status words, in the base's list. An agent that is idle has no status. */
@@ -88,15 +91,15 @@ export interface AgentPort {
   status(): PortStatus;
   /** Open asks: what waits on a person now, oldest first. The same list until something changes, for a page to watch. */
   open(): readonly OpenAsk[];
-  /** Respond: a person answers one open ask. A yes on a proposal acts as that person's own click, row A3. */
-  respond(ask: string, answer: PortAnswer, who: Actor): Promise<PortReply>;
+  /** Respond: a person answers one open ask. A yes on a proposal acts as that person's own click, row A3. Who is asking goes first, as on the seam. */
+  respond(asking: Asking, ask: string, answer: PortAnswer): Promise<PortReply>;
   /**
    * Cancel: the Stop. It stops a turn that is working or still waits its turn, or declines what it left waiting for a yes.
    * It answers whether anything stopped. A run that already acts goes on where the plug cannot stop it.
    */
-  cancel(turn: string, who: Actor): Promise<boolean>;
-  /** Resume: pick up what still waits, after the page comes back. */
-  resume(): Promise<readonly OpenAsk[]>;
+  cancel(asking: Asking, turn: string): Promise<boolean>;
+  /** Resume: pick up what still waits on this person, after the page comes back. */
+  resume(asking: Asking): Promise<readonly OpenAsk[]>;
   /** Tells the page when the status or the open asks change. It returns the way to stop listening. */
   watch(tell: () => void): () => void;
 }

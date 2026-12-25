@@ -1,8 +1,9 @@
 import { type Piece, piecesOf, type Ref, type Sentence } from "@wxbase/contracts";
 import { cx } from "@wxbase/ui";
-import { type ComponentProps, createContext, type CSSProperties, type ReactNode, use } from "react";
+import { type ComponentProps, createContext, type CSSProperties, Fragment, type ReactNode, use } from "react";
 import { NoteMark } from "./notes";
 import { opensRef } from "./opens";
+import { sentencesOf, Whole } from "./sentences";
 import { TalkMark } from "./talk";
 
 // Mentions. Step 1.14, row S21. A record named in a sentence carries the link. A click opens it as a float, and on a phone
@@ -47,6 +48,55 @@ export function saidPieces(s: Sentence, then = ""): SaidPiece[] {
   return out;
 }
 
+/**
+ * The pieces of each sentence, where the words hold more than one. A sentence that ends inside a mention goes on into the
+ * next, so a mention is never cut. The space between two is outside both. Step 2.15, row S17.
+ */
+export function saidSentences(pieces: readonly SaidPiece[]): SaidPiece[][] {
+  const full = pieces.map((p) => p.text + (p.mark ?? "")).join("");
+  const starts: number[] = [];
+  let from = 0;
+  for (const says of sentencesOf(full)) {
+    from = full.indexOf(says, from);
+    starts.push(from);
+    from += says.length;
+  }
+  const out: SaidPiece[][] = [];
+  let at = 0;
+  for (const p of pieces) {
+    const end = at + p.text.length + (p.mark ?? "").length;
+    // Where this piece is cut: plain words at each sentence that starts in them, a mention only before it.
+    const cuts = p.to ? (starts.includes(at) ? [at] : []) : starts.filter((s) => s >= at && s < end);
+    const edges = [...(cuts[0] === at ? [] : [at]), ...cuts, end];
+    for (const [i, a] of edges.slice(0, -1).entries()) {
+      const opens = cuts.includes(a) || !out.length;
+      const here = p.to ? p : { ...p, text: full.slice(a, edges[i + 1]) };
+      if (opens) out.push([here]);
+      else out.at(-1)?.push(here);
+    }
+    at = end;
+  }
+  const ended = out.map((s) => {
+    const last = s.at(-1);
+    return last && !last.to ? [...s.slice(0, -1), { ...last, text: last.text.trimEnd() }].filter((p) => p.to || p.text) : s;
+  });
+  // Space before the first word is no sentence.
+  return ended.filter((s) => s.length);
+}
+
+/** Words that may hold a link, each sentence whole where it fits. One sentence is drawn in the line it stands in. */
+export function InSentences({ pieces, draw }: { pieces: readonly SaidPiece[]; draw: (p: SaidPiece, at: number) => ReactNode }) {
+  const said = saidSentences(pieces);
+  if (said.length < 2) return pieces.map(draw);
+  // A text's sentences never change order, so where each one sits is its key.
+  return said.map((s, i) => (
+    <Fragment key={i}>
+      {i ? " " : null}
+      <Whole>{s.map(draw)}</Whole>
+    </Fragment>
+  ));
+}
+
 /** A record named in a sentence. It wears the mark of everything that opens a record: a dotted line, solid when pointed at. */
 export function Mention({ to, children, mark, className, style, ...rest }: MentionProps) {
   const open = use(OpenContext);
@@ -83,17 +133,18 @@ export function Mention({ to, children, mark, className, style, ...rest }: Menti
 export function Said({ s, then }: { s: Sentence; then?: string }) {
   // A sentence's pieces never change order, so where each one sits is its key.
   return (
-    <>
-      {saidPieces(s, then).map((p, i) =>
+    <InSentences
+      pieces={saidPieces(s, then)}
+      draw={(p, i) =>
         p.to ? (
           <Mention key={i} to={p.to} mark={p.mark}>
             {p.text}
           </Mention>
         ) : (
           <span key={i}>{p.text}</span>
-        ),
-      )}
-    </>
+        )
+      }
+    />
   );
 }
 

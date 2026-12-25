@@ -32,7 +32,7 @@ export const KEYS: readonly KeyGroup[] = [
       // Row S27, Nate's pick on Dec 5: "Planning's three, plus Alt Enter to add to the tray"
       { press: [["Ctrl", "K"]], does: "Find anything: a record, something said, something you kept, or a place.", codes: ["k", "K"], in: ["find.tsx"] },
       { press: [["?"]], does: "Show these keys. Not while you type in a box.", codes: ["?"], in: ["keys.tsx"] },
-      { press: [["Esc"]], does: "Close what is on top: the menu, a preview, Find anything, this page, a phone's rail, the filter icon's menu, a phone's ask sheet, or the top float.", codes: ["Escape"], in: ["dock.tsx", "find.tsx", "floats.tsx", "keys.tsx", "menu.tsx", "preview.tsx", "shell.tsx"] },
+      { press: [["Esc"]], does: "Close what is on top: the menu, the list of projects, a preview, Find anything, this page, a phone's rail, the filter icon's menu, a phone's ask sheet, or the top float.", codes: ["Escape"], in: ["pick-menu.tsx", "dock.tsx", "find.tsx", "floats.tsx", "keys.tsx", "menu.tsx", "preview.tsx", "shell.tsx"] },
       // Step 1.35, row A1: "Esc steps down." Its words live with the dock's chat parts, row S7e.
       // oxlint-disable-next-line wx/no-chat -- a file's name, which the keys check reads, and the page never shows.
       { press: [["Esc"]], does: CHAT_WORDS.esc, codes: ["Escape"], in: ["chat.tsx"], chat: true },

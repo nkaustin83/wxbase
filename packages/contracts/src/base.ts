@@ -29,8 +29,11 @@ export type Person = z.infer<typeof Person>;
 
 export const Actor = z.discriminatedUnion("kind", [
   Person,
-  /** The agent names who it acted for. */
-  z.object({ kind: z.literal("agent"), name: Words, actingFor: Words }),
+  /**
+   * The agent names who it acted for. Step 2.11: and by their id, since two people can share a name. A line an app stored
+   * before 0.9.0 has none, and still reads.
+   */
+  z.object({ kind: z.literal("agent"), name: Words, actingFor: Words, actingForId: Id.optional() }),
   /** A model names itself and its version. */
   z.object({ kind: z.literal("model"), name: Words, version: Words }),
   /** A rule names its owner. */
@@ -41,6 +44,26 @@ export type Actor = z.infer<typeof Actor>;
 
 /** Whether two actors are the same one. A person by their id, row S7b. The others by their name. */
 export const sameActor = (a: Actor, b: Actor): boolean => (a.kind === "person" && b.kind === "person" ? a.id === b.id : a.kind === b.kind && a.name === b.name);
+
+/**
+ * Step 2.11, row A2: who is asking, and in which project, when the app has more than one. It goes first in every call on the
+ * seam, a read as well as a change. The app's server still decides who the person is. What the page says is never proof.
+ */
+export const Asking = z.strictObject({ who: Actor, project: Id.optional() });
+export type Asking = z.infer<typeof Asking>;
+
+/**
+ * Step 2.11: what an app throws from a read when the thing is gone, so the page says so, row S7e. Any other failure is a read
+ * that did not work, and the page says that, with a way to try again.
+ */
+export class Gone extends Error {
+  override readonly name = "Gone";
+  constructor(says = "That is gone.") {
+    super(says);
+  }
+}
+/** Whether a failed read says the thing is gone. By its name, so a second copy of this package in a page is read the same way. */
+export const isGone = (e: unknown): boolean => e instanceof Error && e.name === "Gone";
 
 /** Where a thing lives: an app, a type, and an id. This is what a request names. Row A2. */
 export const Pointer = z.strictObject({ app: Slug, type: Slug, id: Id });
@@ -69,6 +92,14 @@ export type Ref = z.infer<typeof Ref>;
 export const placeRef = (id: string, label: string, open?: string): Ref => (open ? { app: "wx", type: "place", id, label, open } : { app: "wx", type: "place", id, label });
 /** Whether a pointer names one of the app's places, not a record. */
 export const isPlace = (p: { app: string; type: string }) => p.app === "wx" && p.type === "place";
+
+/**
+ * Step 2.14: one of the app's own pages of Settings, named as a pointer, so a card, a figure or a row can open it. Its id is the page's
+ * id, as the app gives it to AppMount.
+ */
+export const pageRef = (id: string, label: string): Ref => ({ app: "wx", type: "settings", id, label });
+/** Whether a pointer names a page of Settings, not a record. */
+export const isPage = (p: { app: string; type: string }) => p.app === "wx" && p.type === "settings";
 
 /** A record named in a sentence: the words as the sentence says them, and the record they name. Row S21. */
 export const Mention = z.strictObject({ words: Words, to: Ref });

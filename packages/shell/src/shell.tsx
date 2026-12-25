@@ -7,7 +7,7 @@ import { type Columns, columnLimits, fitColumns } from "./geometry";
 import { KeysPage } from "./keys";
 import { needsWords } from "./needs";
 import { usePhone } from "./phone";
-import { onShowRail, railView, useRailView } from "./rail-view";
+import { onLeaveRail, onShowRail, railView, useRailView } from "./rail-view";
 import { FilterMenu } from "./filter-menu";
 import type { MicKeyId, StripWay } from "./settings";
 import { askSheet } from "./ask-sheet";
@@ -280,6 +280,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
       else if (onRail && !railOpen) onRail(true);
     }),
   );
+  useEffect(() => onLeaveRail(() => setDrawer(false)), []);
   useEffect(() => {
     if (phone && !drawn) railView.set("rail");
   }, [phone, drawn]);
@@ -378,7 +379,10 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
   };
   const clickCapture = (e: MouseEvent<HTMLDivElement>) => {
     if (hidden && peek && e.target instanceof Element && e.target.closest('[data-region="rail"]')) setRail(true);
-    // On a phone, a row in the rail goes to its place and closes the rail. Its own button still does its work.
+  };
+  // On a phone, a row in the rail goes to its place and closes the rail. Step 2.14: once the row has heard the press. It closed first,
+  // and Settings went with it, so a row in Settings never heard one.
+  const clicked = (e: MouseEvent<HTMLDivElement>) => {
     if (drawn && e.target instanceof Element && e.target.closest('[data-region="rail"] [data-rail-go]')) setDrawer(false);
   };
   // One button, the height of the top bar's words, so the top bar never changes height when it moves in.
@@ -488,6 +492,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
       onFocusCapture={focusIn}
       onBlurCapture={focusOut}
       onClickCapture={clickCapture}
+      onClick={clicked}
       style={phone ? ({ ...style, "--wx-bottom-h": `${bottomH}px` } as CSSProperties) : style}
       className="wx-shell relative grid min-h-0 flex-1 grid-cols-[var(--wx-rail-width)_minmax(0,1fr)_auto] overflow-hidden bg-bg text-text max-desk:grid-cols-[minmax(0,1fr)] max-desk:grid-rows-[auto_auto_minmax(0,1fr)_auto]"
     >

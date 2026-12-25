@@ -1,7 +1,7 @@
 // The work pane's state: the proposal waiting for a yes, the run being followed, and what it made. Everything comes from
 // the seam. Step 1.9. Step 1.45 moved it from the lab into the base, since it is the mount's: every app's pane follows a
 // run the same way, row W2.
-import { type Actor, type AgentPort, type EffectState, type HistoryEntry, type Outcome, type Output, type ProgressEvent, type Proposal, type Result, type Run, textOf } from "@wxbase/contracts";
+import { type AgentPort, type Asking, type EffectState, type HistoryEntry, type Outcome, type Output, type ProgressEvent, type Proposal, type Result, type Run, textOf } from "@wxbase/contracts";
 import type { Seam } from "@wxbase/seam";
 import { useCallback, useEffect, useState } from "react";
 
@@ -12,13 +12,13 @@ const ENDS = new Set<Run["stage"]>(["done", "failed", "stuck", "cancelled"]);
  * port, so its turn ends there. One it never asked for, like the proposal a stage Accept's "asks" outcome holds, goes to
  * the seam's own decide. Before, that yes found no ask on the port and reached nothing.
  */
-export async function answerProposal(port: AgentPort, engine: Pick<Seam, "decide">, proposal: string, yes: boolean, who: Actor): Promise<{ proposal: Proposal | null; outcome: Outcome | null }> {
+export async function answerProposal(port: AgentPort, engine: Pick<Seam, "decide">, asking: Asking, proposal: string, yes: boolean): Promise<{ proposal: Proposal | null; outcome: Outcome | null }> {
   const open = port.open().find((a) => a.kind === "yes-no" && a.proposal.id === proposal);
   if (open) {
-    const r = await port.respond(open.id, { kind: "yes-no", yes }, who);
+    const r = await port.respond(asking, open.id, { kind: "yes-no", yes });
     return { proposal: r.asked.kind === "yes-no" ? r.asked.proposal : null, outcome: r.outcome };
   }
-  return engine.decide(proposal, yes, who);
+  return engine.decide(asking, proposal, yes);
 }
 
 /** What really happened because of each run, and who said so last: an act's own result, or the run itself. */
@@ -30,7 +30,7 @@ type Effects = Record<string, { is: EffectState; by: "result" | "run" } | undefi
 export const effectsAfter = (e: Effects, id: string, said: EffectState | undefined): Effects =>
   said ? { ...e, [id]: { is: said, by: "run" } } : e[id]?.by === "run" ? { ...e, [id]: undefined } : e;
 
-export function useWork(engine: Seam, who: Actor, port: AgentPort) {
+export function useWork(engine: Seam, asking: Asking, port: AgentPort) {
   const [proposal, setProposal] = useState<Proposal | null>(null);
   // Step 1.88: the run a yes on this proposal led to, so an answered one is never shown over some other work.
   const [ledTo, setLedTo] = useState<string | null>(null);
@@ -54,11 +54,11 @@ export function useWork(engine: Seam, who: Actor, port: AgentPort) {
     // Step 1.88: a person clicks faster than they ask. An answer about the last run, come late, never lands over this one.
     let followed = true;
     const settle = async () => {
-      const now = await engine.run(runId);
+      const now = await engine.run(asking, runId);
       if (!followed) return;
       setRun(now);
       setEffects((e) => effectsAfter(e, runId, now.effect));
-      const [made, lines, all] = await Promise.all([engine.outputs(runId), engine.history(), engine.runs()]);
+      const [made, lines, all] = await Promise.all([engine.outputs(asking, runId), engine.history(asking), engine.runs(asking)]);
       if (!followed) return;
       setOutputs(made);
       setTrail(lines.filter((h) => h.run === runId));
@@ -68,7 +68,7 @@ export function useWork(engine: Seam, who: Actor, port: AgentPort) {
     // An app whose seam cannot read back a run it named leaves the pane as it was. What was done is still said where it was clicked.
     const read = () => void settle().catch(() => undefined);
     read();
-    const stop = engine.events(runId, (e) => {
+    const stop = engine.events(asking, runId, (e) => {
       setEvents((prev) => (prev.some((p) => p.seq === e.seq) ? prev : [...prev, e]));
       if (ENDS.has(e.stage)) read();
     });
@@ -76,7 +76,7 @@ export function useWork(engine: Seam, who: Actor, port: AgentPort) {
       followed = false;
       stop();
     };
-  }, [engine, runId]);
+  }, [engine, asking, runId]);
 
   /** Keeps what an act on this run came back with. */
   const keepResult = (id: string, result: Result) => {
@@ -98,14 +98,14 @@ export function useWork(engine: Seam, who: Actor, port: AgentPort) {
 
   const refreshRuns = useCallback(async () => {
     setRunsKnown((k) => (k === "failed" ? null : k));
-    await engine.runs().then(
+    await engine.runs(asking).then(
       (all) => {
         setRuns(all);
         setRunsKnown("read");
       },
       () => setRunsKnown("failed"),
     );
-  }, [engine]);
+  }, [engine, asking]);
 
   return {
     proposal,
@@ -145,7 +145,7 @@ export function useWork(engine: Seam, who: Actor, port: AgentPort) {
     async decide(yes: boolean) {
       if (!proposal) return;
       setBusy(true);
-      const r = await answerProposal(port, engine, proposal.id, yes, who).finally(() => setBusy(false));
+      const r = await answerProposal(port, engine, asking, proposal.id, yes).finally(() => setBusy(false));
       if (r.proposal) setProposal(r.proposal);
       if (r.outcome?.outcome === "done") {
         setLedTo(r.outcome.run);
@@ -155,18 +155,18 @@ export function useWork(engine: Seam, who: Actor, port: AgentPort) {
     async resume() {
       if (!runId) return;
       setBusy(true);
-      const o = await engine.resume(runId, who);
+      const o = await engine.resume(asking, runId);
       if (o.outcome === "done") keepResult(runId, o.result);
-      setTrail((await engine.history()).filter((h) => h.run === runId));
+      setTrail((await engine.history(asking)).filter((h) => h.run === runId));
       setBusy(false);
     },
     async undo(line: HistoryEntry) {
       if (!line.run) return;
       const id = line.run;
       setBusy(true);
-      const o = await engine.undo(line.id, who);
+      const o = await engine.undo(asking, line.id);
       if (o.outcome === "done") keepResult(id, o.result);
-      setTrail((await engine.history()).filter((h) => h.run === id));
+      setTrail((await engine.history(asking)).filter((h) => h.run === id));
       setBusy(false);
     },
     /** A line can be taken back when it was an act with Undo, and nothing since has undone it. */

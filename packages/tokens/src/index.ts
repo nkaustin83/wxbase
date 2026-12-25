@@ -160,7 +160,10 @@ const block = (selector: string, vars: Record<string, string>, extra = "") =>
     .map(([k, v]) => `${k}:${v};`)
     .join("")}${extra}}`;
 
-const colorVars = (c: Colors) => Object.fromEntries(Object.entries(c).map(([k, v]) => [tokenName(k), v]));
+/** A color a look may leave out, and what it draws then. Written for every look and mode, so none takes another look's. */
+const FALLS_BACK = { proposalBorder: "yours" } as const;
+const colorVars = (c: Colors) =>
+  Object.fromEntries([...Object.entries(FALLS_BACK).map(([k, to]) => [tokenName(k), `var(${tokenName(to)})`]), ...Object.entries(c).map(([k, v]) => [tokenName(k), v])]) as Record<string, string>;
 
 const lookVars = (t: Theme) => ({
   "--wx-font-ui": t.type.ui,

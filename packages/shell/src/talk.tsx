@@ -1,7 +1,10 @@
-import { type Actor, type Channel, type Heard, type Landed, type Line, type Person, type Pointer, type Post, type Posted, type Ref, type Sentence, type Surface, textOf } from "@wxbase/contracts";
+import { type Actor, type Asking, type Channel, type Heard, isGone, type Landed, type Line, type Person, type Pointer, type Post, type Posted, type Ref, type Sentence, type Surface, textOf } from "@wxbase/contracts";
 import { Button, cx, Tip } from "@wxbase/ui";
 import { createContext, Fragment, type KeyboardEvent, type ReactNode, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Mention, saidPieces } from "./mention";
+import type { BriefMarks } from "./brief";
+import { InSentences, Mention, saidPieces } from "./mention";
+import { NotRead } from "./not-read";
+import { Sentences } from "./sentences";
 import { keepClear } from "./stuck";
 import { floatKeyOf, keepUnsent, unsentKey, unsentOf } from "./unsent";
 
@@ -73,11 +76,13 @@ export function talkAt(target: Element): Ref | null {
 /** What the channel needs from the app: the seam's five calls for talk. */
 export type TalkSeam = {
   post: (p: Post) => Promise<Posted>;
-  talk: (on: Pointer, who: Actor) => Promise<Channel>;
-  seen: (on: Pointer, who: Actor, at: string) => Promise<void>;
-  heard: (who: Actor) => Promise<Heard>;
-  landed: (who: Actor, tell: (l: Landed) => void) => () => void;
+  talk: (asking: Asking, on: Pointer) => Promise<Channel>;
+  seen: (asking: Asking, on: Pointer, at: string) => Promise<void>;
+  heard: (asking: Asking) => Promise<Heard>;
+  landed: (asking: Asking, tell: (l: Landed) => void) => () => void;
 };
+/** Step 2.11: a person who is asking, and the project they are in, when the app has more than one. The same object for the mount's life. */
+export type PersonAsking = { who: Person; project?: string | undefined };
 
 /** A record without one key. Outside the hook, so both compilers leave it as written. */
 const without = <T,>(s: Readonly<Record<string, T>>, k: string): Record<string, T> => Object.fromEntries(Object.entries(s).filter(([x]) => x !== k));
@@ -97,45 +102,67 @@ const newest = (lines: readonly Line[]) => lines.reduce<Line | null>((n, l) => (
  */
 export type TalkAgent = { actor: Extract<Actor, { kind: "agent" }>; answer: (ask: Line, c: Channel) => Promise<Sentence> };
 
-export function useTalk(seam: TalkSeam, me: Person, o: { newId: () => string; where: Surface; agent?: TalkAgent | undefined }) {
-  const [heard, setHeard] = useState<Heard | null>(null);
-  const [channels, setChannels] = useState<Record<string, Channel | "missing">>({});
+/**
+ * Step 2.11: what the page shows for a channel that did not come. One the app has none of says so. A read that did not work says
+ * that, and lines already here stay. Outside the hook: Babel's compiler refuses a caught error that a change of state reads.
+ */
+const notCome =
+  (k: string, e: unknown) =>
+  (cs: Record<string, Channel | "missing" | "unread">): Record<string, Channel | "missing" | "unread"> =>
+    isGone(e) ? { ...cs, [k]: "missing" } : cs[k] && typeof cs[k] !== "string" ? cs : { ...cs, [k]: "unread" };
+/** What this person has heard stays as it was, when a read of it does not work. */
+const asBefore = () => undefined;
+
+/** Step 2.12: what was heard, with the Brief's marks as they were when it was asked for. brief-marks.ts says why. */
+type Said = { heard: Heard; askedWith: BriefMarks | undefined };
+const hearWith = (seam: TalkSeam, asking: PersonAsking, marks: (() => BriefMarks) | undefined): Promise<Said> => {
+  const askedWith = marks?.();
+  return seam.heard(asking).then((heard) => ({ heard, askedWith }));
+};
+
+export function useTalk(seam: TalkSeam, asking: PersonAsking, o: { newId: () => string; where: Surface; agent?: TalkAgent | undefined; marks?: (() => BriefMarks) | undefined }) {
+  const me = asking.who;
+  const marks = o.marks;
+  const [said, setSaid] = useState<Said | null>(null);
+  const heard = said ? said.heard : null;
+  const [channels, setChannels] = useState<Record<string, Channel | "missing" | "unread">>({});
   const [since, setSince] = useState<Record<string, string | null>>({});
   // How many times talk landed in each channel or thread. An open one reads itself again when it changes.
   const [fresh, setFresh] = useState<Record<string, number>>({});
   useEffect(() => {
-    void seam.heard(me).then(setHeard);
-  }, [seam, me]);
+    void hearWith(seam, asking, marks).then(setSaid, asBefore);
+  }, [seam, asking, marks]);
   // Row S7e: a line lands from anyone, anywhere. Nate's answer: "Nothing pops up." The count, the speech marks, and an
   // open channel read again. Nothing moves on the screen.
   useEffect(
     () =>
-      seam.landed(me, (l) => {
+      seam.landed(asking, (l) => {
         const k = keyOf(l.on);
         setFresh((f) => ({ ...f, [k]: (f[k] ?? 0) + 1 }));
-        void seam.heard(me).then(setHeard);
+        void hearWith(seam, asking, marks).then(setSaid, asBefore);
       }),
-    [seam, me],
+    [seam, asking, marks],
   );
-  const hear = () => seam.heard(me).then(setHeard);
+  const hear = () => hearWith(seam, asking, marks).then(setSaid, asBefore);
   const load = async (on: Pointer) => {
     const k = keyOf(on);
     let c: Channel;
     try {
-      c = await seam.talk(on, me);
-    } catch {
-      setChannels((cs) => ({ ...cs, [k]: "missing" }));
+      c = await seam.talk(asking, on);
+    } catch (e) {
+      setChannels(notCome(k, e));
       return;
     }
     setChannels((cs) => ({ ...cs, [k]: c }));
     setSince((s) => (k in s ? s : { ...s, [k]: c.seen }));
     const last = newest(c.lines);
-    if (last && (c.seen === null || time(last.at) > time(c.seen))) await seam.seen(on, me, last.at);
+    if (last && (c.seen === null || time(last.at) > time(c.seen))) await seam.seen(asking, on, last.at);
     await hear();
   };
   return {
     me,
     heard,
+    said,
     channels,
     since,
     /** How many times talk landed in each channel or thread, by its key. */
@@ -147,14 +174,14 @@ export function useTalk(seam: TalkSeam, me: Person, o: { newId: () => string; wh
     },
     /** Says, changes, or removes a line. Null when it went through, or why not, in words a person reads. */
     async post(on: Pointer, line: Post["line"]): Promise<string | null> {
-      const p = await seam.post({ caller: { who: me, how: "click", where: o.where }, line });
+      const p = await seam.post({ caller: { ...asking, how: "click", where: o.where }, line });
       if (!p.posted) return p.why;
       // Row S7e: a line that asks the agent gets its answer, as a reply, through the same call, with the agent's caller.
       if (line.do === "say" && line.asks && o.agent) {
         await load(on);
         const asked = p.line;
-        const words = await o.agent.answer(asked, await seam.talk(on, me));
-        await seam.post({ caller: { who: o.agent.actor, how: "ask", where: o.where }, line: { do: "say", id: o.newId(), to: asked.to, words, names: [], replyTo: asked.replyTo ?? asked.id, answers: asked.id } });
+        const words = await o.agent.answer(asked, await seam.talk(asking, on));
+        await seam.post({ caller: { ...asking, who: o.agent.actor, how: "ask", where: o.where }, line: { do: "say", id: o.newId(), to: asked.to, words, names: [], replyTo: asked.replyTo ?? asked.id, answers: asked.id } });
       }
       await load(on);
       return null;
@@ -209,17 +236,18 @@ export function LineWords({ words, names, agent }: { words: Sentence; names: rea
     return out;
   };
   return (
-    <>
-      {saidPieces(words).map((p, i) =>
+    <InSentences
+      pieces={saidPieces(words)}
+      draw={(p, i) =>
         p.to ? (
           <Mention key={i} to={p.to} mark={p.mark}>
             {p.text}
           </Mention>
         ) : (
           <Fragment key={i}>{named(p.text, i)}</Fragment>
-        ),
-      )}
-    </>
+        )
+      }
+    />
   );
 }
 
@@ -503,7 +531,9 @@ function TalkBox(props: {
       ) : null}
       {changing ? (
         <p data-changing="" className="m-0 flex flex-wrap items-center gap-2 text-xs text-text-2">
-          Changing your line. Its old words stay one press away.
+          <span>
+            <Sentences words="Changing your line. Its old words stay one press away." />
+          </span>
           <Button tone="quiet" onClick={stop}>
             Keep it as it was
           </Button>
@@ -612,7 +642,7 @@ export function ChannelView(props: {
   const [shown, setShown] = useState<Shown>({ old: {}, removedWords: {} });
   const end = useRef<HTMLDivElement>(null);
   const whole = useRef<HTMLDivElement>(null);
-  const count = c && c !== "missing" ? c.lines.length : 0;
+  const count = c && typeof c !== "string" ? c.lines.length : 0;
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
   }, [count]);
@@ -628,6 +658,7 @@ export function ChannelView(props: {
     if (line && !at && loaded) whole.current?.querySelector(`[data-line="${CSS.escape(line)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [line, at, loaded]);
   if (c === "missing") return <p className="m-0 text-text-2">This app keeps no channel for it.</p>;
+  if (c === "unread") return <NotRead says="Its channel could not be read." again={() => void t.load(on)} />;
   if (!c) return <p className="m-0 text-text-2">Opening its channel.</p>;
   const tops = c.lines.filter((l) => l.replyTo === undefined);
   const repliesTo = (id: string) => c.lines.filter((l) => l.replyTo === id);
@@ -707,7 +738,7 @@ export function ChannelView(props: {
         </div>
       ) : c.gone ? (
         <p data-channel-gone="" className="m-0 rounded-sm bg-bg-2 px-2 py-1 text-text-2">
-          Its record is gone. It was {c.on.label}. The talk stays, read only.
+          <Sentences words={`Its record is gone. It was ${c.on.label}. The talk stays, read only.`} />
         </p>
       ) : (
         <p className="m-0 text-xs text-text-2">Whoever can open {c.on.label} sees what is said here.</p>
@@ -748,7 +779,7 @@ export function ChannelView(props: {
           })}
         </ol>
       ) : (
-        <p className="m-0 text-text-2">No talk here yet. Say the first line.</p>
+        <p className="m-0 text-text-2"><Sentences words="No talk here yet. Say the first line." /></p>
       )}
       {c.gone ? null : (
         <TalkBox

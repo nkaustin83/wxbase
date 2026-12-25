@@ -45,9 +45,10 @@ export type How = z.infer<typeof How>;
 
 /**
  * Who is asking, how, and where. Row A2, as amended Dec 4: it rides beside the request, never inside it.
- * The person and their role are here, and so is the surface. Row A15: one place, not two.
+ * The person and their role are here, and so is the surface. Row A15: one place, not two. Step 2.11: it is who is asking, as
+ * on every other call, with how and where beside it. So it names the project too, when the app has more than one.
  */
-export const Caller = z.object({ who: Actor, how: How, where: Surface }).superRefine((c, ctx) => {
+export const Caller = z.object({ who: Actor, project: Id.optional(), how: How, where: Surface }).superRefine((c, ctx) => {
   if (c.who.kind === "model") ctx.addIssue({ code: "custom", path: ["who"], message: "a model never writes, so it never calls an action" });
 });
 export type Caller = z.infer<typeof Caller>;

@@ -18,6 +18,7 @@ import {
   Found,
   findIn,
   Glance,
+  Gone,
   HistoryEntry,
   Outcome,
   Output,
@@ -370,11 +371,12 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     seen: talk.seen,
     heard: talk.heard,
     landed: talk.landed,
+    changed: () => () => undefined,
 
-    async resolve(p) {
+    async resolve(_asking, p) {
       // Row S7e: the top record, the season the whole app is about. Its rows are the lists in it.
       if (p.type === "top") {
-        if (p.id !== o.data.top.id) throw new Error("That is not the demo app's top record.");
+        if (p.id !== o.data.top.id) throw new Gone("That is not the demo app's top record.");
         return {
           ref: { app: APP, type: "top", id: o.data.top.id, label: o.data.top.title },
           title: o.data.top.title,
@@ -389,7 +391,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       if (p.type === "list" || p.type === "person") {
         const all = [...items.values()];
         const list: List | undefined = p.type === "list" ? LISTS[p.id] : { title: p.id === "nobody" ? "Nobody named" : p.id, keep: (i: Item) => i.open && (i.owner || "nobody") === p.id };
-        if (!list) throw new Error(`The demo app has no list called ${p.id}.`);
+        if (!list) throw new Gone(`The demo app has no list called ${p.id}.`);
         const shown = all.filter(list.keep);
         return {
           ref: { ...p, label: list.title },
@@ -405,7 +407,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
         } satisfies EntityView;
       }
       const i = items.get(p.id);
-      if (!i || p.type !== "item") throw new Error("That is not an item in the demo app.");
+      if (!i || p.type !== "item") throw new Gone("That is not an item in the demo app.");
       return {
         ref: ref(i),
         title: i.title,
@@ -460,7 +462,8 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       return Outcome.parse({ outcome: "done", run: h.run.id, result: h.result });
     },
 
-    async decide(id, yes, who) {
+    async decide(asking, id, yes) {
+      const { who } = asking;
       const p = proposals.get(id);
       if (!p) throw new Error(`No proposal called ${id}.`);
       if (p.review.state !== "waiting") return { proposal: p, outcome: null };
@@ -474,11 +477,11 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       // Row S7c: one drafts, another decides. The yes is that person's own click, so it is a yes for row J4.
       const ok = Proposal.parse({ ...p, review: { state: "approved", draftedBy: p.review.draftedBy, decidedBy: who, at } });
       proposals.set(id, ok);
-      const outcome = await engine.act({ request: request(p.action.id, p.changes.map((c) => c.record), {}), caller: { who, how: "click", where: "web" } });
+      const outcome = await engine.act({ request: request(p.action.id, p.changes.map((c) => c.record), {}), caller: { ...asking, how: "click", where: "web" } });
       return { proposal: ok, outcome };
     },
 
-    events(id, listen) {
+    events(_asking, id, listen) {
       const h = heldBy(id);
       const timers = h.events.map((e, i) => setTimeout(() => listen(e), o.tick * i));
       h.listeners.add(listen);
@@ -488,7 +491,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       };
     },
 
-    async run(id) {
+    async run(_asking, id) {
       return told(heldBy(id));
     },
 
@@ -496,11 +499,11 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       return [...held.values()].filter((h) => !h.filed).map(told);
     },
 
-    async outputs(id) {
+    async outputs(_asking, id) {
       return heldBy(id).outputs;
     },
 
-    async resume(id, who) {
+    async resume({ who }, id) {
       const h = heldBy(id);
       if (h.run.trouble.trouble !== "interrupted" || !h.remaining.length) return Outcome.parse({ outcome: "refused", why: "That run is not waiting to pick up." });
       const at = o.now();
@@ -523,7 +526,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       return Outcome.parse({ outcome: "done", run: id, result: h.result });
     },
 
-    async undo(lineId, who) {
+    async undo({ who }, lineId) {
       const entry = trail.find((t) => t.id === lineId);
       const h = entry?.run ? held.get(entry.run) : undefined;
       if (!entry || !h) return Outcome.parse({ outcome: "refused", why: "There is nothing to take back on that line." });
@@ -609,13 +612,13 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       return Feed.parse({ app: APP, asOf: o.now(), cards });
     },
 
-    async history(about) {
+    async history(_asking, about) {
       return about ? trail.filter((h) => lineAbout.get(h.id)?.has(about.id)) : [...trail];
     },
 
     // Row S27: the demo app's half of Find anything. It holds its records in memory, so it runs the same matcher the
     // shell runs over what a person kept. Each kind sends its first few and counts the rest, and Show all picks up there.
-    async search(input, signal) {
+    async search({ who }, input, signal) {
       const ask = Search.parse(input);
       const replaced = () => new DOMException("A newer search replaced this one.", "AbortError");
       const wait = o.searchDelay?.(ask.words) ?? 0;
@@ -629,7 +632,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       const people = [...new Map(all.map((i) => [i.owner || "nobody", ownerRef(i)])).values()];
       // Row S27 from step 1.18: a line is found by its words alone, so its words are what the matcher reads first. Its
       // hit names its channel's record, and shows who said it before its words. A tie goes to the newer line.
-      const lines = talk.sayable(ask.who).map((l) => ({ label: l.words, ref: l.on, said: l, at: Date.parse(l.at) }));
+      const lines = talk.sayable(who).map((l) => ({ label: l.words, ref: l.on, said: l, at: Date.parse(l.at) }));
       const groups: { kind: string; words: string; things: { label: string; line?: string; ref: Ref; said?: Sayable; at?: number }[] }[] = [
         { kind: "item", words: "Items", things: all.map((i) => ({ label: i.title, line: `Waiting on ${i.owner || "nobody named"}`, ref: ref(i) })) },
         { kind: "person", words: "People", things: people.map((r) => ({ label: r.label, ref: r })) },

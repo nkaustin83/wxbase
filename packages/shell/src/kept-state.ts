@@ -3,9 +3,12 @@ import type { AppStore } from "./kept-keys";
 
 // Step 1.71, rows S8, S7a, and S28: one thing kept on the device that more than one tab may change, like the Brief's
 // marks, the pins, and the notes. A change starts from what the device holds, not from what this tab last saw, so a tab
-// never writes over another's. And a tab hears another's change at once. Nothing here talks to a network, row S10.
+// never writes over another's. And a tab hears another's change at once. Nothing here talks to a network, row S10. From step
+// 2.12 a list may be followed, by what sends it to the app's own server: kept-here.ts.
 
-export type KeptThing<T> = { key: string; read: () => T; write: (value: T) => void };
+/** How one list tells the server of a change here, and hears of one from there. */
+export type Follow = { changed: (before: unknown, after: unknown) => void; listen: (f: () => void) => () => void };
+export type KeptThing<T> = { key: string; read: () => T; write: (value: T) => void; follow?: Follow | undefined };
 
 /** What is kept, and a way to change it. `kept` is made once for the mount's life. */
 export function useKept<T>(local: AppStore, kept: KeptThing<T>): [T, (change: (now: T) => T) => void] {
@@ -15,6 +18,7 @@ export function useKept<T>(local: AppStore, kept: KeptThing<T>): [T, (change: (n
     const next = make(now);
     if (next === now) return;
     kept.write(next);
+    kept.follow?.changed(now, next);
     setValue(next);
   });
   useEffect(() => {
@@ -23,7 +27,11 @@ export function useKept<T>(local: AppStore, kept: KeptThing<T>): [T, (change: (n
       if (e.key === null || local.own(e.key) === kept.key) setValue(kept.read());
     };
     window.addEventListener("storage", on);
-    return () => window.removeEventListener("storage", on);
+    const stop = kept.follow?.listen(() => setValue(kept.read()));
+    return () => {
+      window.removeEventListener("storage", on);
+      stop?.();
+    };
   }, [local, kept]);
   return [value, change];
 }

@@ -1,12 +1,14 @@
-import { type EntityView, isNote, type Pointer, type Ref } from "@wxbase/contracts";
+import { type EntityView, isGone, isNote, type Pointer, type Ref } from "@wxbase/contracts";
 import { Button, cx, FloatFrame, Tag } from "@wxbase/ui";
 import { type PointerEvent, type RefObject, type ReactNode, useEffect, useRef, useState } from "react";
 import { Edge } from "./edge";
+import { NotRead } from "./not-read";
 import { NoteMark } from "./notes";
 import { usePhone } from "./phone";
 import { TalkMark } from "./talk";
 import { useFitWidth } from "./fit-width";
 import { opensRef } from "./opens";
+import { Sentences } from "./sentences";
 import { FloatGuard } from "./stopped";
 import type { RailItem } from "./rail";
 import { holdsUnsent, nameUnsent, type UnsentPlace, useUnsentVersion } from "./unsent";
@@ -22,13 +24,14 @@ export { usePhone };
 
 /**
  * w and h are set once a person resizes it. Until then it is as wide as its words need, step 1.103, and as tall as what it
- * holds. moved: a person put it where it is.
+ * holds. moved: a person put it where it is. on: the stage's size when they last moved or sized it, so a smaller stage still
+ * shows as much of it, step 2.17.
  * side: it was opened from the side column while the work and the place were traded, row S26, so it is a sheet there.
  * found: Find anything opened it, row S27. On a phone, its sheet's Back goes back to the results.
  * talk: it shows its record's channel, row S7e. line: the line it was opened for, from Needs you. at: the line Find
  * found, shown and marked, row S27.
  */
-export type FloatItem = { key: string; ref: Ref; x: number; y: number; z: number; pinned: boolean; snap: Side | null; w?: number; h?: number; moved?: boolean; side?: boolean; found?: boolean; talk?: boolean; line?: string; at?: string };
+export type FloatItem = { key: string; ref: Ref; x: number; y: number; z: number; pinned: boolean; snap: Side | null; w?: number; h?: number; moved?: boolean; on?: Box; side?: boolean; found?: boolean; talk?: boolean; line?: string; at?: string };
 
 /** A float without the line Find opened it at. */
 const withoutAt = ({ at: _at, ...rest }: FloatItem): FloatItem => rest;
@@ -57,6 +60,14 @@ export const KEEP_OPEN = { off: "Keep open", on: "Stop keeping open" } as const;
  * a box's words change.
  */
 const lastsOf = (item: FloatItem, words: number): string => (item.pinned ? LASTS.stays : words && holdsUnsent(item.key) ? LASTS.words : LASTS.goes);
+
+/**
+ * What a float has read. Step 2.11, row S7e: missing is a thing the app says is gone. unread is a read that did not work, like a
+ * lost connection, which said the same words before. It says so now, and a press reads it again.
+ */
+export type FloatView = EntityView | "missing" | "unread";
+const unopened = (e: unknown): "missing" | "unread" => (isGone(e) ? "missing" : "unread");
+const viewOf = (v: FloatView | undefined): EntityView | null => (v && typeof v !== "string" ? v : null);
 
 /** What a person did with a float, for their usage. Row S10. */
 export type FloatUse = {
@@ -90,7 +101,7 @@ export type FloatUse = {
 /** The floats on the stage: which are open, where, in what order, which are pinned, and which are snapped to a side. */
 export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: FloatUse = {}, initial: readonly FloatItem[] = []) {
   const [floats, setFloats] = useState<FloatItem[]>(() => [...initial]);
-  const [views, setViews] = useState<Record<string, EntityView | "missing">>({});
+  const [views, setViews] = useState<Record<string, FloatView>>({});
   const [box, setBox] = useState<Box>({ width: 0, height: 0 });
   const [ghost, setGhost] = useState<Side | null>(null);
   // Row S23: what Clear all floats closed, until another float opens or the place changes. Bring them back returns it.
@@ -99,17 +110,18 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
   // Row S26: the side column's own layer, there only while the work and the place are traded.
   const sideLayer = useRef<HTMLDivElement | null>(null);
 
-  // A float that came back with its place, or after a reload, reads its record once.
+  // A float reads its record once, however it came: opened, back with its place, or after a reload. A note is the shell's own,
+  // row S28, so no app is asked for one. Step 2.11: until then a float that a person opened read its record twice.
   const asked = useRef(new Set<string>());
   // Row S7e: a thread's float, and a new thread's, hold talk only. No app reads them as a record.
   const talkOnly = use.talk?.always;
   useEffect(() => {
     for (const f of floats) {
-      if (views[f.key] || asked.current.has(f.key) || talkOnly?.(f.ref)) continue;
+      if (views[f.key] || asked.current.has(f.key) || isNote(f.ref) || talkOnly?.(f.ref)) continue;
       asked.current.add(f.key);
       void resolve(f.ref)
         .then((v) => setViews((vs) => ({ ...vs, [f.key]: v })))
-        .catch(() => setViews((vs) => ({ ...vs, [f.key]: "missing" })));
+        .catch((e: unknown) => setViews((vs) => ({ ...vs, [f.key]: unopened(e) })));
     }
   }, [floats, views, resolve, talkOnly]);
 
@@ -160,12 +172,13 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
       const { x, y } = openAt(size, near, parent);
       return [...kept, { key, ref, x, y, z, pinned: false, snap: null, ...(side ? { side } : {}), ...(found ? { found } : {}), ...showing }];
     });
-    // A note is the shell's own, so no app resolves it. Row S28.
-    if (!views[key] && !isNote(ref) && !use.talk?.always?.(ref)) {
-      resolve(ref)
-        .then((v) => setViews((vs) => ({ ...vs, [key]: v })))
-        .catch(() => setViews((vs) => ({ ...vs, [key]: "missing" })));
-    }
+    // One that was gone, or could not be read, is read again when a person opens it again.
+    if (typeof views[key] === "string") readAgain(key);
+  };
+  /** Step 2.11: reads a float's thing again, after a read that did not work. */
+  const readAgain = (key: string) => {
+    asked.current.delete(key);
+    setViews((vs) => Object.fromEntries(Object.entries(vs).filter(([k]) => k !== key)));
   };
   return {
     floats,
@@ -193,6 +206,7 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
       sideLayer.current = el;
     },
     open,
+    readAgain,
     close(key: string) {
       setFloats((fs) => fs.filter((f) => f.key !== key));
     },
@@ -269,12 +283,12 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
     /** Moves a float. A snapped one that is moved comes off its side. */
     move(key: string, x: number, y: number) {
       const to = moveTo(x, y, box);
-      setFloats((fs) => fs.map((f) => (f.key === key ? { ...f, ...to, moved: true, snap: null } : f)));
+      setFloats((fs) => fs.map((f) => (f.key === key ? { ...f, ...to, moved: true, on: box, snap: null } : f)));
     },
     /** Resizes a float by one edge. `from` is its box when the drag began. A snapped one comes off its side. Row S17. */
     resize(key: string, from: { x: number; y: number; w: number; h: number }, edge: FloatEdge, asked: number) {
       const r = resizeFloat(from, edge, asked, box);
-      setFloats((fs) => fs.map((f) => (f.key === key ? { ...f, x: r.x, y: r.y, ...(edge === "bottom" ? { h: r.h } : { w: r.w }), snap: null } : f)));
+      setFloats((fs) => fs.map((f) => (f.key === key ? { ...f, x: r.x, y: r.y, ...(edge === "bottom" ? { h: r.h } : { w: r.w }), on: box, snap: null } : f)));
     },
     /** Snaps a float to a side. With null, it floats again. */
     snap(key: string, side: Side | null) {
@@ -312,12 +326,14 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
           ))}
         </div>
       ) : null}
+      {/* Step 1.103, row S17: a name takes what it needs and its value the rest. They had half each, so a long one broke beside
+          empty room. The last column is a speech mark's. Step 2.15: the sections share the columns, so their values line up. */}
+      {view.sections.length ? (
+      <div className="grid grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)_auto] gap-y-3">
       {view.sections.map((s, i) => (
-        <section key={s.label ?? i} aria-label={s.label ?? view.title} className="grid gap-1">
-          {s.label ? <h3 className="m-0 text-xs font-label text-text-2">{s.label}</h3> : null}
-          {/* Step 1.103, row S17: a name takes what it needs and its value the rest. They had half each, so a long one broke
-              beside empty room. The last column is a speech mark's. */}
-          <ul className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)_auto] p-0">
+        <section key={s.label ?? i} aria-label={s.label ?? view.title} className="col-span-full grid grid-cols-subgrid gap-y-1">
+          {s.label ? <h3 className="col-span-full m-0 text-xs font-label text-text-2">{s.label}</h3> : null}
+          <ul className="col-span-full m-0 grid list-none grid-cols-subgrid p-0">
             {s.rows.map((r) => (
               <li key={`${r.label}${keyOf(r.opens)}`} className="relative col-span-full grid grid-cols-subgrid items-center border-b border-border last:border-b-0">
                 <button
@@ -329,7 +345,7 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
                   className="wx-btn col-span-3 grid grid-cols-subgrid py-1 text-left hover:bg-bg-2"
                 >
                   <span className="pr-4 wrap-anywhere">{r.label}</span>
-                  <span className="text-text-2 wrap-anywhere">{r.value}</span>
+                  <span className="text-text-2 wrap-anywhere"><Sentences words={r.value} /></span>
                 </button>
                 {/* Row S7e: the speech mark sits beside the row's own button, on a row that names its thing by its name. */}
                 {r.label === r.opens.label ? <TalkMark of={r.opens} className="mr-2" /> : null}
@@ -339,6 +355,8 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
           </ul>
         </section>
       ))}
+      </div>
+      ) : null}
       <p className="m-0 text-xs text-text-2">From: {view.evidence.map((e) => e.source).join(", ")}</p>
     </div>
   );
@@ -352,33 +370,35 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
  * Row S7e, Nate's answer on Dec 6: a gone record's float keeps "Nothing that needs the record. Its channel shows, read
  * only, with Keep open, Snap, and Close". A record the app cannot read shows its channel, if it has one, and no foot.
  */
-const onTalk = (f: Floats, item: FloatItem, view: EntityView | "missing" | undefined) => !!f.talk && (!!item.talk || !!f.talk.always?.(item.ref) || (view === "missing" && f.talk.has(item.ref)));
-const footless = (f: Floats, item: FloatItem, view: EntityView | "missing" | undefined) => !!f.talk?.always?.(item.ref) || (view === "missing" && !isNote(item.ref));
-const crumbOf = (f: Floats, item: FloatItem, view: EntityView | "missing" | undefined) => (onTalk(f, item, view) && !f.talk?.always?.(item.ref) ? `${kindOf(item.ref)}, its channel` : kindOf(item.ref));
+const onTalk = (f: Floats, item: FloatItem, view: FloatView | undefined) => !!f.talk && (!!item.talk || !!f.talk.always?.(item.ref) || (view === "missing" && f.talk.has(item.ref)));
+const footless = (f: Floats, item: FloatItem, view: FloatView | undefined) => !!f.talk?.always?.(item.ref) || (view === "missing" && !isNote(item.ref));
+const crumbOf = (f: Floats, item: FloatItem, view: FloatView | undefined) => (onTalk(f, item, view) && !f.talk?.always?.(item.ref) ? `${kindOf(item.ref)}, its channel` : kindOf(item.ref));
 
 /** What a float shows, so it knows when to read its width again. Step 1.103. */
-const showingOf = (f: Floats, item: FloatItem, view: EntityView | "missing" | undefined) => (isNote(item.ref) ? "note" : onTalk(f, item, view) ? "talk" : view === "missing" ? "missing" : view ? "record" : "opening");
+const showingOf = (f: Floats, item: FloatItem, view: FloatView | undefined) => (isNote(item.ref) ? "note" : onTalk(f, item, view) ? "talk" : typeof view === "string" ? view : view ? "record" : "opening");
 
-function Body({ view, f, inside, of, item, stacked }: { view: EntityView | "missing" | undefined; f: Floats; inside: string; of: Ref; item: FloatItem; stacked: boolean }) {
+function Body({ view, f, inside, of, item, stacked }: { view: FloatView | undefined; f: Floats; inside: string; of: Ref; item: FloatItem; stacked: boolean }) {
   // Row S28: a note's float shows the note.
   if (isNote(of) && f.notes) return <>{f.notes.body(of)}</>;
   // Row S7e: a float on its channel shows the channel. So does a gone record's.
   if (onTalk(f, item, view) && f.talk) return <>{f.talk.body(of, item.line, stacked, item.at)}</>;
   if (view === "missing") return <p className="m-0 text-text-2">This app cannot open it.</p>;
+  if (view === "unread") return <NotRead says="It could not be read." again={() => f.readAgain(item.key)} />;
   if (!view) return <p className="m-0 text-text-2">Opening.</p>;
   return <EntityBody view={view} onOpen={(r, from) => f.open(r, from, inside)} />;
 }
 
 /**
- * Step 1.103, row S17: until a person sizes it, a float is as wide as its words need. A hook of its own, so what is drawn is
- * never the item itself, and both compilers leave FloatWindow as written, row P6.
+ * Step 1.103, row S17: until a person sizes it, a float is as wide as its words need. Step 2.17: whoever sized it, it is drawn
+ * where the stage has room for it. A hook of its own, so what is drawn is never the item itself, and both compilers leave
+ * FloatWindow as written, row P6.
  */
-function useDrawn(box: RefObject<HTMLDivElement | null>, f: Floats, item: FloatItem, view: EntityView | "missing" | undefined): { x: number; w: number } {
+function useDrawn(box: RefObject<HTMLDivElement | null>, f: Floats, item: FloatItem, view: FloatView | undefined): { x: number; y: number; w: number } {
   const fit = useFitWidth(box, showingOf(f, item, view), onTalk(f, item, view) ? "talk" : "words");
-  return item.w === undefined ? drawAt(item, fit ?? FLOAT_MIN.w, f.box) : { x: item.x, w: item.w };
+  return drawAt(item, item.w ?? fit ?? FLOAT_MIN.w, f.box);
 }
 
-function FloatWindow({ item, view, f }: { item: FloatItem; view: EntityView | "missing" | undefined; f: Floats }) {
+function FloatWindow({ item, view, f }: { item: FloatItem; view: FloatView | undefined; f: Floats }) {
   // Its line says whether it holds words not sent, so it draws again when any box's words change.
   const words = useUnsentVersion();
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
@@ -390,7 +410,7 @@ function FloatWindow({ item, view, f }: { item: FloatItem; view: EntityView | "m
     if ((e.target as HTMLElement).closest("button")) return;
     // No text selection. Selected text, pressed and moved, starts the browser's own drag, which cancels this one.
     e.preventDefault();
-    drag.current = { px: e.clientX, py: e.clientY, x: snapped ? snapped.x : drawn.x, y: snapped ? snapped.y : item.y };
+    drag.current = { px: e.clientX, py: e.clientY, x: snapped ? snapped.x : drawn.x, y: snapped ? snapped.y : drawn.y };
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -412,11 +432,11 @@ function FloatWindow({ item, view, f }: { item: FloatItem; view: EntityView | "m
   };
   const place = snapped
     ? { left: snapped.x, top: snapped.y, width: snapped.w, height: snapped.h, zIndex: item.z }
-    : { left: drawn.x, top: item.y, width: drawn.w, height: item.h, maxHeight: f.box.height ? tallest(item.y, f.box) : undefined, zIndex: item.z };
-  const start = useRef({ x: drawn.x, y: item.y, w: 0, h: 0 });
+    : { left: drawn.x, top: drawn.y, width: drawn.w, height: item.h, maxHeight: f.box.height ? tallest(drawn.y, f.box) : undefined, zIndex: item.z };
+  const start = useRef({ x: drawn.x, y: drawn.y, w: 0, h: 0 });
   const measure = (edge: FloatEdge) => {
     const el = box.current;
-    start.current = { x: drawn.x, y: item.y, w: el ? el.offsetWidth : FLOAT_MIN.w, h: el ? el.offsetHeight : FLOAT_MIN.h };
+    start.current = { x: drawn.x, y: drawn.y, w: el ? el.offsetWidth : FLOAT_MIN.w, h: el ? el.offsetHeight : FLOAT_MIN.h };
     return edge === "bottom" ? start.current.h : start.current.w;
   };
   const edge = (side: FloatEdge) => (
@@ -446,7 +466,7 @@ function FloatWindow({ item, view, f }: { item: FloatItem; view: EntityView | "m
     >
       <FloatFrame
         crumb={crumbOf(f, item, view)}
-        title={view && view !== "missing" ? view.title : item.ref.label}
+        title={viewOf(view)?.title ?? item.ref.label}
         lasts={lastsOf(item, words)}
         onClose={() => f.close(item.key)}
         drag={{ onPointerDown, onPointerMove, onPointerUp }}
@@ -602,7 +622,7 @@ function Sheet({ f, items }: { f: Floats; items: readonly FloatItem[] }) {
       <NoteMark of={item.ref} />
       <FloatFrame
         crumb={crumbOf(f, item, view)}
-        title={view && view !== "missing" ? view.title : item.ref.label}
+        title={viewOf(view)?.title ?? item.ref.label}
         lasts={lastsOf(item, words)}
         onClose={() => items.forEach((x) => f.close(x.key))}
         className="w-full rounded-b-none"

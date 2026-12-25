@@ -2,6 +2,7 @@ import type { Heard, Ref } from "@wxbase/contracts";
 import { Button, cx } from "@wxbase/ui";
 import { useState } from "react";
 import { CollectionFrame } from "./layouts";
+import { Sentences } from "./sentences";
 import { OnStrip, useStripSlot } from "./strip";
 import { TalkMark } from "./talk";
 
@@ -131,7 +132,7 @@ export function ChannelsPlace({
             ))}
           </ul>
         ) : (
-          <p className="m-0 p-3 text-sm text-text-2">{empty}</p>
+          <p className="m-0 p-3 text-sm text-text-2"><Sentences words={empty} /></p>
         )
       }
     />

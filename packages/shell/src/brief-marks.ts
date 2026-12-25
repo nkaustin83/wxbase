@@ -61,6 +61,13 @@ function settle(m: BriefMarks, has: (id: string) => boolean): BriefMarks {
   return (Object.keys(next) as (keyof BriefMarks)[]).every((k) => next[k] === m[k]) ? m : next;
 }
 const isLine = (id: string) => id.startsWith("line:");
+/** All that one card, or one line, holds. */
+const markOf = (m: BriefMarks, id: string) => JSON.stringify([m.done[id] ?? null, m.asked[id] ?? null, m.later[id] ?? null, m.unfiled[id] ?? null, m.changed[id] ?? null, m.first === id]);
+/**
+ * Step 2.12, row S8: whether a read may let go of a mark. It may only when the page asked for it after this device held the mark.
+ * A read asked for before a press here, or before a mark came from another device, knows nothing of it.
+ */
+const knew = (m: BriefMarks, askedWith: BriefMarks) => (askedWith === m ? () => true : (id: string) => markOf(m, id) === markOf(askedWith, id));
 
 /**
  * Step 1.76, row S8. Nate's pick on kept-done-changed, Dec 21: "It comes back open when what it asks of you changes". The
@@ -98,16 +105,17 @@ export function stamped(m: BriefMarks, feed: Feed | null, now: string): BriefMar
  * Once a feed has arrived, a mark for a card the app no longer sends goes. A line's marks wait for the talk. From step
  * 1.76, a card marked Done that asks again comes back open, and says it changed. A Done kept before step 1.76 has no ask
  * kept, so it takes this feed's, as of now. Step 1.93: a card the app could not read this time is not one it no longer
- * sends, so its marks stay as they are.
+ * sends, so its marks stay as they are. `askedWith` is the marks as they were when the page asked for this feed.
  */
-export const settledByFeed = (m: BriefMarks, feed: Feed, now: string): BriefMarks => {
+export const settledByFeed = (m: BriefMarks, feed: Feed, now: string, askedWith: BriefMarks = m): BriefMarks => {
+  const counts = knew(m, askedWith);
   const cards = new Map(feed.cards.map((c) => [c.id, c]));
   const unread = feed.notRead ?? [];
-  const kept = settle(m, (id) => isLine(id) || cards.has(id) || unread.some((start) => id.startsWith(start)));
+  const kept = settle(m, (id) => isLine(id) || cards.has(id) || !counts(id) || unread.some((start) => id.startsWith(start)));
   const again = Object.keys(kept.done).filter((id) => {
     const card = cards.get(id);
     const a = kept.asked[id];
-    return !!card && !!a && asksAgain(card, a);
+    return !!card && !!a && counts(id) && asksAgain(card, a);
   });
   const open = again.length
     ? {
@@ -130,7 +138,8 @@ export function unfiledAsDecisions(feed: Feed, unfiled: BriefMarks["unfiled"]): 
   return { ...feed, cards: feed.cards.map((c) => (c.section === "filed" && asks(c) ? { ...c, section: "decide", band: "likely", alternates: [] } : c)) };
 }
 /** Once the talk has arrived, a mark for a line that names this person no more goes. */
-export const settledByTalk = (m: BriefMarks, named: readonly Pick<Line, "id">[]): BriefMarks => {
+export const settledByTalk = (m: BriefMarks, named: readonly Pick<Line, "id">[], askedWith: BriefMarks = m): BriefMarks => {
+  const counts = knew(m, askedWith);
   const ids = new Set(named.map(lineMark));
-  return settle(m, (id) => !isLine(id) || ids.has(id));
+  return settle(m, (id) => !isLine(id) || ids.has(id) || !counts(id));
 };

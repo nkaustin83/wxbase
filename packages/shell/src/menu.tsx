@@ -1,6 +1,6 @@
 import { type MenuItem, PointMenu } from "@wxbase/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type EntityView, isNote, isPlace, type Pointer, type Ref } from "@wxbase/contracts";
+import { type EntityView, isNote, isPage, isPlace, type Pointer, type Ref } from "@wxbase/contracts";
 import { clearAllWords, type Floats } from "./floats";
 import { aimedAt, typing } from "./keys";
 import { phoneNow } from "./phone";
@@ -50,9 +50,10 @@ function menuFor(path: readonly EventTarget[], f: Floats, open: (r: Ref, from?: 
     const el = record.el;
     items.push({ label: "Open", onSelect: () => (el.isConnected && el.matches(CLICKS) ? el.click() : open(record.ref, el.isConnected ? el.getBoundingClientRect() : undefined)) });
     // A note is the shell's own, and a place is no record, so neither has anything to look at.
-    if (peek && !isNote(record.ref) && !isPlace(record.ref)) items.push({ label: "Preview", onSelect: () => peek(record.ref, el) });
+    const place = isPlace(record.ref) || isPage(record.ref);
+    if (peek && !isNote(record.ref) && !place) items.push({ label: "Preview", onSelect: () => peek(record.ref, el) });
     const { full, rail, tray } = f;
-    if (full) items.push({ label: "Open the full record", onSelect: () => full(record.ref) });
+    if (full && !place) items.push({ label: "Open the full record", onSelect: () => full(record.ref) });
     // Row R7, Nate's pick of Dec 7: pins on a phone, built now and kept on the device.
     if (rail) items.push({ label: rail.has(record.ref) ? "Unpin from the rail" : "Pin to the rail", onSelect: () => rail.toggle(record.ref) });
     if (tray) items.push({ label: tray.has(record.ref) ? "Take out of the tray" : "Add to the tray", onSelect: () => tray.toggle(record.ref) });

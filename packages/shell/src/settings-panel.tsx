@@ -5,6 +5,7 @@ import type { ModeSetting, Settings, StripWay } from "./settings";
 import { micKeyIds, modeSettings, spacingIds, stripWays } from "./settings";
 import { MIC_KEYS, takenWords } from "./mic-keys";
 import { usePhone } from "./phone";
+import { Sentences } from "./sentences";
 
 // Settings, in the rail. Step 1.23. Nate on Dec 7: "It's a good time to build the settings menu and include the
 // configuration options from the configuration bar with a toggle to show the bar or not." A person's own settings are the
@@ -30,7 +31,11 @@ export function SettingsGroup({ title, hint, children }: { title: string; hint?:
         <h3 id={id} className="m-0 text-sm font-label">
           {title}
         </h3>
-        {hint ? <p className="m-0 text-xs text-rail-text-2">{hint}</p> : null}
+        {hint ? (
+          <p className="m-0 text-xs text-rail-text-2">
+            <Sentences words={hint} />
+          </p>
+        ) : null}
       </div>
       {children}
     </section>
@@ -71,8 +76,7 @@ export function StripWayChoice({ label, value, onChange, where, inRail = false }
     <div className="grid gap-1">
       <SettingsChoice label={label} value={value} options={stripWays.map((w) => ({ id: w, name: wayNames[w] }))} onChange={onChange} />
       <p data-strip-hint="" className={cx("m-0 text-xs", inRail ? "text-rail-text-2" : "text-text-2")}>
-        {where ? `${where} ` : ""}
-        {wayHints[value]}
+        <Sentences words={where ? `${where} ${wayHints[value]}` : wayHints[value]} />
       </p>
     </div>
   );
@@ -87,7 +91,9 @@ export function SettingsSwitch({ label, hint, on, onChange }: { label: string; h
         <span id={id} className="text-sm">
           {label}
         </span>
-        <span className="text-xs text-rail-text-2">{hint}</span>
+        <span data-hint="" className="text-xs text-rail-text-2">
+          <Sentences words={hint} />
+        </span>
       </span>
       <button type="button" role="switch" aria-checked={on} aria-labelledby={id} data-setting-switch={label} onClick={() => onChange(!on)} className="wx-btn flex shrink-0 items-center gap-1 text-xs text-rail-text-2">
         <span aria-hidden="true" className={cx("relative h-4 w-6 rounded-full border", on ? "border-text bg-text" : "border-border-2 bg-bg-2")}>
@@ -120,7 +126,9 @@ export function SettingsPanel({ settings, onChange, more, looks = baseLooks, hea
         {phone || !hears ? null : (
           <div className="grid gap-1">
             <SettingsChoice label="Key to talk" value={settings.mic} options={micKeyIds.map((id) => ({ id, name: MIC_KEYS[id]?.press.join(" ") ?? "None" }))} onChange={(mic) => onChange({ mic })} />
-            <p className="m-0 text-xs text-rail-text-2">{["Hold it to talk into the box you are in.", takenWords(settings.mic, "settings")].filter(Boolean).join(" ")}</p>
+            <p className="m-0 text-xs text-rail-text-2">
+              <Sentences words={["Hold it to talk into the box you are in.", takenWords(settings.mic, "settings")].filter(Boolean).join(" ")} />
+            </p>
           </div>
         )}
       </SettingsGroup>

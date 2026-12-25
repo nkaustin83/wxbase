@@ -39,7 +39,7 @@ export function svgAtSide(svg: string, side: number): string | null {
  * any other address. A build that imports a small svg makes a data address of it, so an app's mark should be imported.
  */
 export function svgOfData(image: string): string | null {
-  const m = /^data:image\/svg\+xml((?:;[^,;]*)*),(.*)$/is.exec(image);
+  const m = /^data:image\/svg\+xml((?:;[^,;]*)*),([\s\S]*)$/i.exec(image);
   if (!m) return null;
   try {
     return /;base64/i.test(m[1] ?? "") ? new TextDecoder().decode(Uint8Array.from(atob(m[2] ?? ""), (ch) => ch.charCodeAt(0))) : decodeURIComponent(m[2] ?? "");

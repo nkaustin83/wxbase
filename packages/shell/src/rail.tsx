@@ -1,7 +1,10 @@
 import type { Ref } from "@wxbase/contracts";
 import { Count, cx } from "@wxbase/ui";
 import type { MouseEvent, ReactNode } from "react";
+import { KEPT_LATE } from "./kept-sync";
 import { needsWords } from "./needs";
+import type { ProjectNow } from "./project";
+import { ProjectSwitch } from "./project-switch";
 import { railView, useRailView } from "./rail-view";
 import { Sentences } from "./sentences";
 import { talkSpot } from "./talk";
@@ -66,6 +69,14 @@ export type RailProps = {
    * settings-place.
    */
   settings?: ReactNode;
+  /** Step 2.11: the project the page is in, and the rest. With two or more, the scope line is the button that switches. */
+  project?: ProjectNow | null | undefined;
+  /** Step 2.14: what waits on Settings' own pages, on its row, and whether one of them is on the stage. */
+  settingsRow?: { count: number; current: boolean } | undefined;
+  /** Step 2.14: the app's own foot, the last thing in the rail. It stays at the bottom while the rest scrolls, in Settings too. */
+  foot?: ReactNode;
+  /** Step 2.12: something this person kept is not on the app's server yet. Left out, the app keeps nothing there. */
+  late?: boolean | undefined;
 };
 
 export const UNPIN = "Unpin from the rail";
@@ -124,7 +135,7 @@ function Item({ item }: { item: RailItem }) {
       ) : (
         go
       )}
-      {item.why ? <p className="m-0 mb-1 pl-7 text-xs text-rail-text-2">{item.why}</p> : null}
+      {item.why ? <p className="m-0 mb-1 pl-7 text-xs text-rail-text-2"><Sentences words={item.why} /></p> : null}
     </>
   );
 }
@@ -158,7 +169,21 @@ function UnsentGroup({ rows }: { rows: (places: readonly UnsentPlace[]) => RailI
 }
 
 /** The rail: what needs you, then Places, Pinned, Suggested, Current work, and Words not sent. Row S1, as amended. */
-export function Rail({ app, needsYou, places, pinned, suggested, current, unsent, settings }: RailProps) {
+export function Rail({ foot, ...p }: RailProps) {
+  return (
+    <>
+      <RailBody {...p} />
+      {foot ? (
+        // It covers the rail's own padding under it, so no row shows between the two as the rail scrolls.
+        <div data-rail-foot="" className="sticky -bottom-3 z-20 -mx-2 mt-auto -mb-3 border-t border-rail-border bg-rail-bg px-2 py-2">
+          {foot}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function RailBody({ app, needsYou, places, pinned, suggested, current, unsent, settings, settingsRow, project, late }: Omit<RailProps, "foot">) {
   const view = useRailView();
   if (settings && view === "settings") {
     return (
@@ -187,7 +212,7 @@ export function Rail({ app, needsYou, places, pinned, suggested, current, unsent
         )}
         <span className="grid min-w-0">
           <b className="truncate text-sm font-label">{app.name}</b>
-          <span className="truncate text-xs text-rail-text-2">{app.scope}</span>
+          {project && project.all.length > 1 ? <ProjectSwitch project={project} /> : <span className="truncate text-xs text-rail-text-2">{app.scope}</span>}
         </span>
       </div>
       <Item item={needsYou} />
@@ -198,13 +223,20 @@ export function Rail({ app, needsYou, places, pinned, suggested, current, unsent
       {unsent ? <UnsentGroup rows={unsent} /> : null}
       {settings ? (
         // Not a place, so a press opens Settings in the rail and never closes a phone's rail.
-        <button type="button" data-rail-settings="" onClick={() => railView.set("settings")} className="wx-btn group mt-3 flex w-full items-center gap-2 rounded-sm border-t border-rail-border px-2 pt-3 pb-1 text-left text-sm text-rail-text hover:bg-rail-border">
+        <button type="button" data-rail-settings="" aria-current={settingsRow?.current ? "page" : undefined} onClick={() => railView.set("settings")} className={cx("wx-btn group mt-3 flex w-full items-center gap-2 rounded-sm border-t border-rail-border px-2 pt-3 pb-1 text-left text-sm text-rail-text hover:bg-rail-border", settingsRow?.current && "bg-rail-border")}>
           <span aria-hidden="true" className="w-4 shrink-0 text-center font-num text-xs text-rail-text-2 group-hover:text-rail-text">
             ⚙
           </span>
-          Settings
+          <span className="min-w-0 flex-1">Settings</span>
+          {settingsRow?.count ? <Count n={settingsRow.count} says={needsWords} /> : null}
         </button>
       ) : null}
+      {/* Last in the rail, so it moves nothing when it comes. The box is there before its words, so a reader hears them. */}
+      {late === undefined ? null : (
+        <p role="status" data-kept-late={late ? "" : undefined} className={cx("m-0 px-2 text-xs text-rail-text-2", late && "pt-2")}>
+          {late ? <Sentences words={KEPT_LATE} /> : null}
+        </p>
+      )}
     </>
   );
 }

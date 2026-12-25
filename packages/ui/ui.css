@@ -18,7 +18,9 @@
 /* Row L3: at an edge the ring is drawn just inside the button, so a float or the pane never cuts it. A quiet button has no
    fill, so the paper around its words is the ring's gap. */
 .wx-quiet[data-edge]:focus-visible,
-.wx-hang > .wx-quiet:focus-visible {
+.wx-hang > .wx-quiet:focus-visible,
+/* Step 2.15: a row as wide as the box it scrolls in. The box cut the ring's two sides off, so it read as two lines. */
+.wx-ring-in:focus-visible {
   outline-offset: calc((var(--wx-focus-width) + var(--wx-line)) * -1);
   box-shadow: none;
 }
@@ -40,13 +42,31 @@
   border-color: var(--wx-yours);
 }
 .wx-proposal {
-  border-color: var(--wx-yours);
+  border-color: var(--wx-proposal-border);
 }
 
 /* The count never moves. Row L6: no animation and no transition, whatever is around it. */
 .wx-count {
   animation: none;
   transition: none;
+}
+
+/* Step 2.11: a list that scrolls has a shade at the end that holds more, and none at an end that is reached. The first two
+   layers move with the rows and cover the shade. The last two stay where they are. */
+.wx-more {
+  --more: color-mix(in srgb, var(--wx-text) 16%, transparent);
+  background-image:
+    linear-gradient(var(--wx-surface) 40%, transparent), linear-gradient(transparent, var(--wx-surface) 60%), linear-gradient(var(--more), transparent),
+    linear-gradient(transparent, var(--more));
+  background-position:
+    top, bottom, top, bottom;
+  background-size:
+    100% calc(var(--wx-space-5) * 2),
+    100% calc(var(--wx-space-5) * 2),
+    100% var(--wx-space-4),
+    100% var(--wx-space-4);
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
 }
 
 /* A press answers with a small give. Row L6: it answers an action, it is short, and it eases out. */

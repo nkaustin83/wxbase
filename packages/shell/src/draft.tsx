@@ -2,6 +2,7 @@ import { Button } from "@wxbase/ui";
 import type { ReactNode } from "react";
 import { article, bare, type DraftSurface, draftWords, type OpenDraft } from "./draft-fit";
 import { CanvasSurface } from "./layouts";
+import { Sentences } from "./sentences";
 import { Stopped, type WayBack } from "./stopped";
 
 export * from "./draft-fit";
@@ -37,7 +38,7 @@ export function DraftFrame(props: {
         </div>
         {problem ? (
           <p data-draft-problem="" role="alert" className="m-0 basis-full text-sm text-text-2">
-            {problem}
+            <Sentences words={problem} />
           </p>
         ) : null}
       </div>

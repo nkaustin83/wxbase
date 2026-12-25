@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import { createPortal } from "react-dom";
 import { FilterMenu } from "./filter-menu";
 import { Said } from "./mention";
+import { Sentences } from "./sentences";
 import { opensRef } from "./opens";
 import { Stopped, type WayBack } from "./stopped";
 import { OnStrip, useFilterDoor, useStripSlot, useStripWay } from "./strip";
@@ -290,6 +291,30 @@ export function RunFrame({ runs }: { runs: ReactNode }) {
  * of the header's buttons, apart from the record's actions, since talk is not doing. It opens the record's float on its
  * channel, beside the page.
  */
+/** Row S22: the way back, worded, first in a record's header. */
+export const AwayButton = ({ away }: { away: { label: string; go: () => void } }) => (
+  <Button tone="quiet" edge="start" data-record-away="" onClick={away.go} className="w-fit max-w-full justify-start">
+    <span aria-hidden="true">←</span>
+    <span className="truncate">{away.label}</span>
+  </Button>
+);
+
+/** Step 2.11: a record that could not be read, in the gone record's form. It is not called gone, since the app did not say so. */
+export function UnreadRecord({ away, again }: { away: { label: string; go: () => void }; again: () => void }) {
+  const titleId = useId();
+  return (
+    <article data-frame-layout="record" data-not-read="" aria-labelledby={titleId} className="grid content-start justify-items-start gap-3">
+      <header className="grid min-w-0 gap-1">
+        <AwayButton away={away} />
+        <h1 id={titleId} className="m-0 font-display text-xl font-label wrap-anywhere">
+          This record could not be read
+        </h1>
+      </header>
+      <Button onClick={again}>Try again</Button>
+    </article>
+  );
+}
+
 /**
  * Row S7e: what is gone stays, and says so. A Record place whose record is gone says it is gone, with the name it had
  * when the app still knows it, and never shows another record. Its channel, if it has talk, opens read only.
@@ -299,17 +324,13 @@ export function GoneRecord({ name, away, talk }: { name?: string | undefined; aw
   return (
     <article data-frame-layout="record" data-record-gone="" aria-labelledby={titleId} className="grid content-start gap-3">
       <header className="grid min-w-0 gap-1">
-        {away ? (
-          <Button tone="quiet" edge="start" data-record-away="" onClick={away.go} className="w-fit max-w-full justify-start">
-            <span aria-hidden="true">←</span>
-            <span className="truncate">{away.label}</span>
-          </Button>
-        ) : null}
+        {away ? <AwayButton away={away} /> : null}
         {/* Step 1.62, row S14: the record's name is the page's own heading, so the shell draws none. */}
         <h1 id={titleId} className="m-0 font-display text-xl font-label wrap-anywhere">
-          {name ?? "A record that is gone"}
+          {name ?? "This record is gone"}
         </h1>
-        <p className="m-0 text-text-2">{talk ? "This record is gone. Its talk stays, read only." : "This record is gone."}</p>
+        {/* With no name to give, the heading has said it, and it is not said twice. */}
+        {name || talk ? <p className="m-0 text-text-2"><Sentences words={[name && "This record is gone.", talk && "Its talk stays, read only."].filter(Boolean).join(" ")} /></p> : null}
         {talk ? (
           <div className="flex flex-wrap gap-2 pt-1">
             <Button tone="quiet" edge="start" data-record-talk="" onClick={(e) => talk.open(e.currentTarget.getBoundingClientRect())}>
@@ -357,12 +378,7 @@ export function RecordFrame({
         </nav>
       </OnStrip>
       <header className="grid min-w-0 gap-1">
-        {away ? (
-          <Button tone="quiet" edge="start" data-record-away="" onClick={away.go} className="w-fit max-w-full justify-start">
-            <span aria-hidden="true">←</span>
-            <span className="truncate">{away.label}</span>
-          </Button>
-        ) : null}
+        {away ? <AwayButton away={away} /> : null}
         <nav aria-label="Where this is" className="flex min-w-0 flex-wrap gap-1 font-num text-xs text-text-2">
           {view.crumb.map((c) => (
             <button key={`${c.app}/${c.type}/${c.id}`} type="button" ref={opensRef(c)} onClick={(e) => onOpen(c, e.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens max-w-full truncate hover:text-text">
@@ -394,23 +410,25 @@ export function RecordFrame({
       {/* Step 1.61: on a phone the body scrolls, and its two parts keep their own height. With min-h-0 there, the rows shrank
           to the screen and the history was drawn over the sections. Only on a desktop, where each part scrolls, is it 0. */}
       <div className="grid min-h-0 content-start gap-3 overflow-auto @wide:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] @wide:content-stretch @wide:overflow-hidden">
-      <div data-scroll-region="" data-record-panel="sections" className="grid content-start gap-3 @wide:min-h-0 @wide:overflow-auto">
+      {/* Step 2.15, row S17, as a float's rows since step 1.103: a name takes what it needs and its value the rest. They had a share
+          each, so a value broke beside empty room. The sections share the columns, so their values start in one line. */}
+      <div data-scroll-region="" data-record-panel="sections" className="grid grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] content-start gap-y-3 @wide:min-h-0 @wide:overflow-auto">
         {view.sections.map((s, i) => (
-          <section key={s.label ?? i} id={`${sectionsId}-${i}`} aria-label={s.label ?? view.title} className="scroll-mt-1 rounded-lg border border-border bg-surface">
-            {s.label ? <h3 className="m-0 border-b border-border px-3 py-2 text-sm font-label text-text-2">{s.label}</h3> : null}
-            <ul className="m-0 grid list-none p-0">
+          <section key={s.label ?? i} id={`${sectionsId}-${i}`} aria-label={s.label ?? view.title} className="col-span-full grid scroll-mt-1 grid-cols-subgrid rounded-lg border border-border bg-surface">
+            {s.label ? <h3 className="col-span-full m-0 border-b border-border px-3 py-2 text-sm font-label text-text-2">{s.label}</h3> : null}
+            <ul className="col-span-full m-0 grid list-none grid-cols-subgrid p-0">
               {s.rows.map((r) => (
-                <li key={r.label} className="border-b border-border last:border-b-0">
+                <li key={r.label} className="col-span-full grid grid-cols-subgrid border-b border-border last:border-b-0">
                   <button
                     type="button"
                     data-row=""
                     ref={opensRef(r.opens)}
                     onClick={(e) => onOpen(r.opens, e.currentTarget.getBoundingClientRect())}
                     aria-label={`${r.label}: ${r.value}. Opens ${r.opens.label}.`}
-                    className="wx-btn grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-3 px-3 py-2 text-left text-sm hover:bg-bg-2"
+                    className="wx-btn wx-ring-in col-span-full grid grid-cols-subgrid px-3 py-2 text-left text-sm hover:bg-bg-2"
                   >
-                    <span className="text-text-2">{r.label}</span>
-                    <span className="wrap-anywhere">{r.value}</span>
+                    <span className="pr-4 text-text-2 wrap-anywhere">{r.label}</span>
+                    <span className="wrap-anywhere"><Sentences words={r.value} /></span>
                   </button>
                 </li>
               ))}

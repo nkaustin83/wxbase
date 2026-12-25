@@ -10,7 +10,7 @@
 //
 // Nate's answer on port-while-working, Dec 7: "It waits until the last one ends, and there is a Stop". Row A1. So asks
 // go one at a time, in the order they were sent, and cancel is the Stop.
-import { type Actor, type AgentPort, type OpenAsk, type Pointer, PortAsk, type PortAnswer, type PortDraft, type PortReply, type PortStatus, type PortTurn, type RunStage } from "@wxbase/contracts";
+import { type AgentPort, type Asking, type Caller, type OpenAsk, type Pointer, PortAsk, type PortAnswer, type PortDraft, type PortReply, type PortStatus, type PortTurn, type RunStage } from "@wxbase/contracts";
 import type { DemoEngine } from "./demo";
 import { byAsk, type Reader, request, type Seam } from "./seam";
 
@@ -25,6 +25,11 @@ export type Thought = { act: { action: string; targets: Pointer[] } } | { says: 
 
 /** Reads one ask. The signal ends when the person presses Stop: a thinker stops what it started. */
 export type Think = (ask: PortAsk, signal: AbortSignal) => Promise<Thought>;
+
+/** Who is asking, out of a caller. */
+const askingOf = ({ who, project }: Caller): Asking => (project === undefined ? { who } : { who, project });
+/** The project a thing was asked in, for the dock to show it there. */
+const inOf = ({ project }: { project?: string | undefined }) => (project === undefined ? {} : { project });
 
 /** The port's own words for a turn the person stopped. */
 export const STOPPED = "Stopped. Nothing was done.";
@@ -56,14 +61,14 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
   };
   // Follows a run through the seam's numbered events until it ends. The seam replays from the start, so a stage that
   // came before the listener is not missed.
-  const follow = (turn: string, run: string) => {
-    setStatus({ turn, stage: "working" });
+  const follow = (asking: Asking, turn: string, run: string) => {
+    setStatus({ turn, stage: "working", ...inOf(asking) });
     let ended = false;
     let stop: (() => void) | null = null;
-    stop = seam.events(run, (e) => {
+    stop = seam.events(asking, run, (e) => {
       if (ended) return;
       if (ENDS.has(e.stage)) ended = true;
-      if (status?.turn === turn) setStatus(ended ? null : { turn, stage: e.stage });
+      if (status?.turn === turn) setStatus(ended ? null : { turn, stage: e.stage, ...inOf(asking) });
       if (ended) stop?.();
     });
     if (ended) stop();
@@ -77,7 +82,7 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
     if (stopped.has(turn)) return { turn, says: STOPPED };
     const stop = new AbortController();
     thinking.set(turn, stop);
-    setStatus({ turn, stage: "working" });
+    setStatus({ turn, stage: "working", ...inOf(a.caller) });
     let thought: Thought;
     try {
       thought = await think(a, stop.signal);
@@ -115,9 +120,9 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
     }
     const outcome = await seam.act({ request: made, caller: a.caller, ...(how.generated ? { generated: true as const } : {}) });
     if (outcome.outcome === "asks") {
-      asks = [...asks, { kind: "yes-no", id: `ask-${turn}`, turn, proposal: outcome.proposal }];
-      setStatus({ turn, stage: "needs-you" });
-    } else if (outcome.outcome === "done") follow(turn, outcome.run);
+      asks = [...asks, { kind: "yes-no", id: `ask-${turn}`, turn, ...inOf(a.caller), proposal: outcome.proposal }];
+      setStatus({ turn, stage: "needs-you", ...inOf(a.caller) });
+    } else if (outcome.outcome === "done") follow(askingOf(a.caller), turn, outcome.run);
     else endTurn(turn);
     return { turn, outcome };
   };
@@ -136,21 +141,21 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
     },
     status: () => status,
     open: () => asks,
-    async respond(id: string, answer: PortAnswer, who: Actor): Promise<PortReply> {
+    async respond(asking: Asking, id: string, answer: PortAnswer): Promise<PortReply> {
       const open = asks.find((a) => a.id === id);
       if (!open) throw new Error(`Nothing waits on ${id}.`);
       // The seam asks only yes or no, on a proposal. A plug that asks a question answers its own kind.
       if (open.kind !== "yes-no" || answer.kind !== "yes-no") throw new Error(`${id} waits for a yes or a no.`);
-      const r = await seam.decide(open.proposal.id, answer.yes, who);
+      const r = await seam.decide(asking, open.proposal.id, answer.yes);
       without(id);
-      if (r.outcome?.outcome === "done") follow(open.turn, r.outcome.run);
+      if (r.outcome?.outcome === "done") follow(asking, open.turn, r.outcome.run);
       else if (status?.turn === open.turn) setStatus(null);
       else tell();
       return { asked: { ...open, proposal: r.proposal }, outcome: r.outcome };
     },
     // The Stop. A turn that is working stops, and one that still waits its turn never starts. What waits for a yes is
     // declined, and nothing happens, row A4. A run that already acts goes on: the seam has no way to stop one.
-    async cancel(turn: string, who: Actor): Promise<boolean> {
+    async cancel(asking: Asking, turn: string): Promise<boolean> {
       const working = thinking.get(turn);
       if (working) {
         working.abort();
@@ -162,7 +167,7 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
       }
       const open = asks.find((a) => a.turn === turn && a.kind === "yes-no");
       if (!open || open.kind !== "yes-no") return false;
-      await seam.decide(open.proposal.id, false, who);
+      await seam.decide(asking, open.proposal.id, false);
       without(open.id);
       if (status?.turn === turn) setStatus(null);
       else tell();
@@ -183,7 +188,7 @@ export function seamPort(seam: Seam, read: Reader, how: { plug: string; unread: 
   return thinkingPort(
     seam,
     async (a) => {
-      const act = byAsk(a.caller.who, read, a.words, a.caller.where, a.context);
+      const act = byAsk(askingOf(a.caller), read, a.words, a.caller.where, a.context);
       return act ? { act: { action: act.request.action, targets: [...act.request.targets] } } : null;
     },
     { ...how, generated: false },

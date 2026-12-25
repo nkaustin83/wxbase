@@ -33,6 +33,18 @@ export function onShowRail(f: () => void) {
   };
 }
 
+const hiders = new Set<() => void>();
+/** The shell hears this, and closes a phone's rail, since what was pressed in it has opened something under it. */
+export function onLeaveRail(f: () => void) {
+  hiders.add(f);
+  return () => {
+    hiders.delete(f);
+  };
+}
+export function leaveRail() {
+  for (const f of hiders) f();
+}
+
 /** Opens Settings in the rail, from anywhere, like a Find result. */
 export function showSettings() {
   railView.set("settings");

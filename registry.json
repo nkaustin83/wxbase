@@ -303,6 +303,50 @@
       "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
     },
     {
+      "name": "pick-menu",
+      "type": "registry:ui",
+      "title": "Pick menu",
+      "description": "A button that opens a list to pick one from.",
+      "dependencies": [
+        "@fontsource/ibm-plex-sans@5.3.1",
+        "@fontsource/ibm-plex-mono@5.3.2",
+        "@base-ui/react@1.9.0"
+      ],
+      "files": [
+        {
+          "path": "packages/ui/src/pick-menu.tsx",
+          "type": "registry:ui",
+          "target": "@ui/wx/pick-menu.tsx"
+        },
+        {
+          "path": "packages/ui/src/cx.ts",
+          "type": "registry:ui",
+          "target": "@ui/wx/cx.ts"
+        },
+        {
+          "path": "registry/wx.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx.css"
+        },
+        {
+          "path": "registry/wx-tokens.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-tokens.css"
+        },
+        {
+          "path": "packages/tokens/tailwind.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-theme.css"
+        },
+        {
+          "path": "packages/ui/ui.css",
+          "type": "registry:file",
+          "target": "@ui/wx/wx-ui.css"
+        }
+      ],
+      "docs": "Add one line to your CSS, after tailwindcss: @import \"./components/ui/wx/wx.css\"; It replaces Tailwind's own theme with WX's tokens. This part is your own copy now: nothing updates it, and nothing checks it."
+    },
+    {
       "name": "point-menu",
       "type": "registry:ui",
       "title": "Point menu",

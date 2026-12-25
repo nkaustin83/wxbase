@@ -1,6 +1,6 @@
 {
   "name": "@wxbase/shell",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -23,8 +23,8 @@
     "@wxbase/ui": "workspace:*"
   },
   "peerDependencies": {
-    "react": "catalog:",
-    "react-dom": "catalog:"
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@types/react": "catalog:",

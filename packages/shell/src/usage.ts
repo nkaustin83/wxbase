@@ -114,10 +114,10 @@ export function rankSuggested(events: readonly UsageEvent[], now: string, o: { i
       uses.length >= 3 && top && top.n / uses.length >= 0.6
         ? `You ${did.now} most ${weekdays[top.d]}.`
         : thisWeek >= 2
-          ? `You ${did.was} ${thisWeek} times this week.`
+          ? `You ${did.was} ${thisWeek}\u00a0times this week.`
           : thisWeek === 1
             ? `You ${did.was} this week.`
-            : `You ${did.was} ${uses.length === 1 ? "once" : `${uses.length} times`}. The last was ${ago} days ago.`;
+            : `You ${did.was} ${uses.length === 1 ? "once" : `${uses.length}\u00a0times`}. The last was ${ago} days ago.`;
     out.push({ target, why, score, last });
   }
   return out

@@ -1,4 +1,4 @@
-import type { EntityView, Pointer, Ref } from "@wxbase/contracts";
+import { type EntityView, isGone, type Pointer, type Ref } from "@wxbase/contracts";
 import { FloatFrame } from "@wxbase/ui";
 import { type RefObject, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -27,12 +27,12 @@ const HERE = "[data-wx-preview], [data-wx-menu]";
 const here = (e: Event) => e.composedPath().some((n) => n instanceof Element && n.matches(HERE));
 
 export function Preview({ look, read, onOpen, onClose, box }: { look: Look; read: (p: Pointer) => Promise<EntityView>; onOpen: (r: Ref, from?: DOMRect) => void; onClose: () => void; box: RefObject<HTMLDivElement | null> }) {
-  const [view, setView] = useState<EntityView | "missing" | null>(null);
+  const [view, setView] = useState<EntityView | "missing" | "unread" | null>(null);
   useEffect(() => {
     let on = true;
     read(look.ref).then(
       (v) => on && setView(v),
-      () => on && setView("missing"),
+      (e: unknown) => on && setView(isGone(e) ? "missing" : "unread"),
     );
     return () => {
       on = false;
@@ -68,9 +68,9 @@ export function Preview({ look, read, onOpen, onClose, box }: { look: Look; read
     };
   }, [look, onClose]);
 
-  const known = view && view !== "missing" ? view : null;
+  const known = view && typeof view !== "string" ? view : null;
   // Step 1.103, row S17: as wide as its words need, as a float is.
-  const wide = useFitWidth(box, known ? "record" : view === "missing" ? "missing" : "opening", "words") ?? FLOAT_MIN.w;
+  const wide = useFitWidth(box, known ? "record" : typeof view === "string" ? view : "opening", "words") ?? FLOAT_MIN.w;
   return createPortal(
     <div
       ref={box}
@@ -82,6 +82,8 @@ export function Preview({ look, read, onOpen, onClose, box }: { look: Look; read
       <FloatFrame crumb="A preview" title={known ? known.title : look.ref.label} onClose={shut} className="w-full">
         {view === "missing" ? (
           <p className="m-0 text-text-2">This app cannot open it.</p>
+        ) : view === "unread" ? (
+          <p className="m-0 text-text-2">It could not be read.</p>
         ) : known ? (
           <EntityBody
             view={known}

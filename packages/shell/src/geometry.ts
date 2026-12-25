@@ -13,8 +13,10 @@ export const EDGE = 46;
 export const GAP = 8;
 /** The least room a float opens with, to its right and under its top. A wider one moves left once its words are read. */
 export const ROOM = 340;
-/** The least of a float that stays on the stage when it is moved, so it can always be grabbed again. */
+/** The least of a float that stays on the stage, so it can always be grabbed again. One moved down keeps this much height. */
 export const GRAB = { w: 120, h: 48 };
+/** The height a float keeps when the stage gets shorter: its header, its foot and a few rows between. */
+export const KEEPS = 240;
 
 /** Which side a pointer at x would snap to, or none. x is measured from the layer's left side. */
 export function snapAt(x: number, box: Box): Side | null {
@@ -52,18 +54,36 @@ export function openAt(box: Box, from?: { left: number; bottom: number }, parent
 }
 
 /**
- * Step 1.103, row S17: where a float that is as wide as its words is drawn. It keeps the place it opened at while it fits
- * there. Too wide for that, it moves left, and it is never wider than the stage. One a person moved stays where they put it.
+ * A float's own place. w and h: a person sized it. moved: they moved it. on: the stage they last moved or sized it on. One
+ * that nobody moved has none, nor has one from before step 2.17, and it is drawn whole on the stage that is there.
  */
-export function drawAt(at: { x: number; moved?: boolean | undefined }, w: number, box: Box): { x: number; w: number } {
-  if (!box.width) return { x: at.x, w };
+export type Placed = { x: number; y: number; w?: number | undefined; h?: number | undefined; moved?: boolean | undefined; on?: Box | undefined };
+
+/**
+ * Step 1.103, row S17: where a float is drawn. It keeps the place it opened at while it fits there. Too wide for that, it
+ * moves left, and it is never wider than the stage. One a person moved or sized stays where they put it.
+ *
+ * Step 2.17, Nate's walk of stop S3: "When the window is narrow, the float is way too big and can't be resized or
+ * interacted with." One they had moved or sized kept that place and size on a stage that got smaller, so Keep open, Snap,
+ * Close and its right edge were off the stage. Now as much of it shows as did where they left it. And one as wide as a
+ * narrow stage could not move at all without losing them. Now one moved to the right gets narrower, down to its floor, and
+ * stops there, as one moved down has always got shorter. Its own numbers are not changed, so it has its place and its width
+ * back when there is room.
+ */
+export function drawAt(at: Placed, w: number, box: Box): { x: number; y: number; w: number } {
+  if (!box.width) return { x: at.x, y: at.y, w };
   const wide = Math.min(w, Math.max(GRAB.w, box.width - GAP * 2));
-  return { x: at.moved ? at.x : Math.min(at.x, Math.max(GAP, box.width - wide - GAP)), w: wide };
+  const on = at.on ?? { width: Number.POSITIVE_INFINITY, height: Number.POSITIVE_INFINITY };
+  const theirs = at.moved || at.w !== undefined;
+  const across = theirs ? Math.min(wide, Math.max(FLOAT_MIN.w, on.width - at.x - GAP)) : wide;
+  const down = Math.min(KEEPS, at.h ?? KEEPS, on.height - at.y - GAP);
+  const x = Math.min(at.x, Math.max(GAP, box.width - across - GAP));
+  return { x, y: Math.min(at.y, Math.max(GAP, box.height - down - GAP)), w: Math.min(wide, Math.max(FLOAT_MIN.w, box.width - x - GAP)) };
 }
 
-/** Where a moved float may go: anywhere, so long as enough of it stays on the stage to grab. */
+/** Where a moved float may go: down until only enough of it is left to grab, and to the right until it is at its floor, so its buttons are never off the side. */
 export function moveTo(x: number, y: number, box: Box): { x: number; y: number } {
-  return { x: Math.min(Math.max(x, 0), Math.max(0, box.width - GRAB.w)), y: Math.min(Math.max(y, 0), Math.max(0, box.height - GRAB.h)) };
+  return { x: Math.min(Math.max(x, 0), Math.max(0, box.width - FLOAT_MIN.w - GAP)), y: Math.min(Math.max(y, 0), Math.max(0, box.height - GRAB.h)) };
 }
 
 /** How tall a float at y may be, so its bottom never goes under the stage's edge. */

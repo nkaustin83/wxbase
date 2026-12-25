@@ -36,7 +36,7 @@ export const defaultSettings: Settings = { look: lookIds[0] ?? "vanilla", mode: 
 export const spacingIds = Object.keys(spacings) as Spacing[];
 
 /** One user's key. A user is named by a plain id, like "ana". */
-const keyOf = (user: string) => `wx.settings.${user}`;
+export const settingsKey = (user: string) => `wx.settings.${user}`;
 
 /**
  * Settings as kept, read back. Anything that is not a known look, mode, or spacing falls back to the default for it.
@@ -59,7 +59,7 @@ export function parseSettings(raw: unknown, ids: readonly string[] = lookIds, fa
 export function settingsStore(store: KeyStore, ids: readonly string[] = lookIds, fallback: Settings = defaultSettings) {
   return {
     read(user: string): Settings {
-      const kept = store.getItem(keyOf(user));
+      const kept = store.getItem(settingsKey(user));
       if (!kept) return fallback;
       try {
         return parseSettings(JSON.parse(kept), ids, fallback);
@@ -68,10 +68,10 @@ export function settingsStore(store: KeyStore, ids: readonly string[] = lookIds,
       }
     },
     write(user: string, s: Settings) {
-      store.setItem(keyOf(user), JSON.stringify(parseSettings(s, ids, fallback)));
+      store.setItem(settingsKey(user), JSON.stringify(parseSettings(s, ids, fallback)));
     },
     forget(user: string) {
-      store.removeItem(keyOf(user));
+      store.removeItem(settingsKey(user));
     },
   };
 }
@@ -136,12 +136,35 @@ export function glanceStore(store: KeyStore) {
   };
 }
 
-export const pinsKey = (user: string) => `wx.pins.${user}`;
-/** Row S7a: what a person pinned to the rail, kept for them on this device, in the order they pinned it. */
-export function pinsStore(store: KeyStore) {
+/** The room a part took when it was last drawn, by its name and how wide it was. */
+export type HeldRooms = { read: (at: string) => number | undefined; write: (at: string, height: number) => void };
+const roomsKeyOf = (user: string) => `wx.rooms.${user}`;
+/** The widths kept, newest first: a phone both ways up, and a few windows. */
+const ROOMS_KEPT = 12;
+/** Step 2.15, row S14: the room the glance took, for each person on this device. It is a size on a screen, so it goes nowhere. */
+export function roomsStore(store: KeyStore, user: string): HeldRooms {
+  const all = (): [string, number][] => {
+    try {
+      const v = JSON.parse(store.getItem(roomsKeyOf(user)) ?? "[]") as unknown;
+      return Array.isArray(v) ? v.filter((r): r is [string, number] => Array.isArray(r) && typeof r[0] === "string" && typeof r[1] === "number" && r[1] > 0) : [];
+    } catch {
+      return [];
+    }
+  };
+  const read = (at: string) => all().find(([k]) => k === at)?.[1];
+  return {
+    read,
+    write: (at, height) => {
+      if (height > 0 && read(at) !== height) store.setItem(roomsKeyOf(user), JSON.stringify([[at, height], ...all().filter(([k]) => k !== at)].slice(0, ROOMS_KEPT)));
+    },
+  };
+}
+
+/** A list of what a person picked, in the order they picked it, on this device. */
+const refsStore = (store: KeyStore, keyOf: (user: string) => string) => {
   const read = (user: string): Ref[] => {
     try {
-      const v = JSON.parse(store.getItem(pinsKey(user)) ?? "[]") as unknown;
+      const v = JSON.parse(store.getItem(keyOf(user)) ?? "[]") as unknown;
       return Array.isArray(v) ? v.filter((r): r is Ref => !!r && typeof r === "object" && typeof (r as Ref).id === "string" && typeof (r as Ref).label === "string") : [];
     } catch {
       return [];
@@ -149,9 +172,17 @@ export function pinsStore(store: KeyStore) {
   };
   return {
     read,
-    write: (user: string, pins: readonly Ref[]) => store.setItem(pinsKey(user), JSON.stringify(pins)),
+    write: (user: string, refs: readonly Ref[]) => store.setItem(keyOf(user), JSON.stringify(refs)),
   };
-}
+};
+
+export const pinsKey = (user: string) => `wx.pins.${user}`;
+/** Row S7a: what a person pinned to the rail. */
+export const pinsStore = (store: KeyStore) => refsStore(store, pinsKey);
+
+export const trayKey = (user: string) => `wx.tray.${user}`;
+/** Step 2.12, row S8, Nate's pick of Dec 23: "What I kept, and the tray". What a person put in the tray, for the agent to look at. */
+export const trayStore = (store: KeyStore) => refsStore(store, trayKey);
 
 export const notesKey = (user: string) => `wx.notes.${user}`;
 
