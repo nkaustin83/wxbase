@@ -1,9 +1,12 @@
-import { around, type EffectState, isAddress, type Evidence, type HistoryEntry, type Output, type ProgressEvent, type Proposal, type Ref, type Result, type Run, type Sentence, type Snapshot, textOf, type WorkState } from "@wxbase/contracts";
+import { around, type Change, type EffectState, isAddress, type Evidence, type HistoryEntry, type Output, type ProgressEvent, type Proposal, type Ref, type Result, type Run, type Sentence, type Snapshot, textOf, type WorkState } from "@wxbase/contracts";
 import { Button, cx, FloatFrame, Notice, Tag } from "@wxbase/ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { NotDone } from "./form";
+import { LongWords } from "./long";
 import { Said } from "./mention";
-import { Sentences } from "./sentences";
+import { Sentences, Whole } from "./sentences";
 import { opensRef } from "./opens";
+import { useOutside } from "./outside";
 
 // The work pane. Step 1.9. Row W2: three lists, Progress, Outputs, and Used. Then the proposal, the effect, and the trail.
 // Row A3: a proposal shows what changes, what it causes, and how to take it back. Row A4: where the work is, and what
@@ -18,6 +21,10 @@ export const stageWords: Record<Run["stage"], string> = {
   failed: "Failed",
   cancelled: "Cancelled",
 };
+/** Where a piece of work stands, as every part of the page shows it: a run, and from step 2.20 a row of a list. Row A14. */
+export function StageTag({ stage }: { stage: Run["stage"] }) {
+  return <Tag tone={stage === "failed" ? "failure" : stage === "needs-you" || stage === "stuck" ? "caution" : stage === "done" ? "good" : "plain"}>{stageWords[stage]}</Tag>;
+}
 const effectWords: Record<EffectState, string> = {
   none: "Nothing has happened yet.",
   pending: "It has left. Nobody has confirmed it arrived.",
@@ -44,12 +51,14 @@ const when = (iso: string) => new Date(iso).toLocaleString("en", { month: "short
 
 /**
  * Step 1.60, Lines' door 22: a link out, to a web page, in a new tab. Row A5: an outside address is the fallback. The
- * address is checked again as it is drawn, so words that are not a web page, like a script, stay words.
+ * address is checked again as it is drawn, so words that are not a web page, like a script, stay words. Step 2.20: an app in a
+ * desktop window may open it its own way.
  */
 export function OutsideLink({ address, label }: { address: string; label: string }) {
+  const out = useOutside(address);
   if (!isAddress(address)) return <span className="wrap-anywhere">{label}</span>;
   return (
-    <a href={address} target="_blank" rel="noopener noreferrer" aria-label={`${label}, opens in a new tab`} data-outside="" className="wx-opens wrap-anywhere hover:text-text">
+    <a href={address} target="_blank" rel="noopener noreferrer" onClick={out.onClick} aria-label={`${label}, ${out.says}`} data-outside="" className="wx-opens wrap-anywhere hover:text-text">
       {label}
     </a>
   );
@@ -66,7 +75,9 @@ const linksOf = (o: Output): LinkOut[] => [o.finish, o.start].filter((s): s is L
 export function SnapshotView({ snapshot, large }: { snapshot: Snapshot; large: boolean }) {
   const size = large ? "text-sm" : "text-xs";
   if (snapshot.kind === "empty") return <p className={cx("m-0 text-text-2", size)}>{snapshot.says}</p>;
-  if (snapshot.kind === "text") return <p className={cx("m-0 whitespace-pre-wrap wrap-anywhere", size, !large && "line-clamp-3")}>{snapshot.text}</p>;
+  // Step 2.23: opened, an output's words are drawn as a report is, with its lists, its code and its tables.
+  if (snapshot.kind === "text" && large) return <LongWords text={snapshot.text} />;
+  if (snapshot.kind === "text") return <p className={cx("m-0 text-balance whitespace-pre-wrap wrap-anywhere", size, "line-clamp-3")}>{snapshot.text}</p>;
   if (snapshot.kind === "image") return <img src={snapshot.src} alt={snapshot.alt} className="block max-w-full" />;
   if (snapshot.kind === "link") return <p className={cx("m-0 wrap-anywhere", size)}>{large ? <OutsideLink address={snapshot.address} label={snapshot.label} /> : snapshot.label}</p>;
   return <p className={cx("m-0", size)}>{snapshot.name}</p>;
@@ -78,6 +89,43 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h3 className="m-0 text-sm font-label text-text-2">{title}</h3>
       {children}
     </section>
+  );
+}
+
+/** How many changes show before a press. A yes to many is a yes to all of them, so the count is said and every one can be read. */
+const FIRST_CHANGES = 5;
+const whole = new Intl.NumberFormat("en");
+/** What changes, with how many things it changes once that is more than show at first. Step 2.20, planning's change C5. */
+const changesWords = (all: readonly Change[]): string => {
+  const things = new Set(all.map((c) => `${c.record.app}/${c.record.type}/${c.record.id}`)).size;
+  return all.length > FIRST_CHANGES ? `What changes, for ${whole.format(things)} things` : "What changes";
+};
+/** Each change, the first few of many, and a press that shows the rest. */
+function Changes({ all, onOpen }: { all: readonly Change[]; onOpen: (r: Ref, from?: DOMRect) => void }) {
+  const [every, setEvery] = useState(false);
+  // One more than fits is shown and not counted: a press that shows one line takes as much room as the line.
+  const few = !every && all.length > FIRST_CHANGES + 1;
+  // Step 2.30: with more than one, what changes is on a line of its own under each name, so they read as a list.
+  const own = all.length > 1 ? "block" : undefined;
+  return (
+    <>
+      <ul className={cx("m-0 grid list-none gap-px p-0", every && "max-h-[calc(var(--wx-space-7)*8)] overflow-y-auto")}>
+        {(few ? all.slice(0, FIRST_CHANGES) : all).map((c) => (
+          <li key={`${c.record.app}/${c.record.type}/${c.record.id}/${c.field}`}>
+            {/* Row S5: a change names a number, so it opens the record it changes. */}
+            <button type="button" data-row="" ref={opensRef(c.record)} onClick={(e) => onOpen(c.record, e.currentTarget.getBoundingClientRect())} className="wx-btn text-left text-pretty wrap-anywhere hover:text-text">
+              {/* Step 2.30: what changes goes to a line of its own where it does not fit, whole. It broke as "from 0" and "to 1." */}
+              <span className="wx-opens">{c.record.label}</span>: <Whole className={own}>{`${c.field}, from ${c.from} to ${c.to}.`}</Whole>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {few ? (
+        <Button tone="quiet" edge="start" data-changes-rest="" className="justify-self-start" onClick={() => setEvery(true)}>
+          Show the other {whole.format(all.length - FIRST_CHANGES)}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -96,17 +144,8 @@ export function ProposalCard({ proposal, busy, onDecide, onOpen }: { proposal: P
         <Sentences words={`Drafted by ${drafted}. ${r.state === "waiting" ? "It waits for a yes." : `${r.decidedBy.name} said ${r.state === "approved" ? "yes" : "no"}.`}`} />
       </p>
       <div className="grid gap-1" data-changes="">
-        <b className="font-label">What changes</b>
-        <ul className="m-0 grid list-none gap-px p-0">
-          {proposal.changes.map((c) => (
-            <li key={`${c.record.id}${c.field}`}>
-              {/* Row S5: a change names a number, so it opens the record it changes. */}
-              <button type="button" data-row="" ref={opensRef(c.record)} onClick={(e) => onOpen(c.record, e.currentTarget.getBoundingClientRect())} className="wx-btn text-left wrap-anywhere hover:text-text">
-                <span className="wx-opens">{c.record.label}</span>: {c.field}, from {c.from} to {c.to}.
-              </button>
-            </li>
-          ))}
-        </ul>
+        <b className="font-label">{changesWords(proposal.changes)}</b>
+        <Changes key={proposal.id} all={proposal.changes} onOpen={onOpen} />
       </div>
       {proposal.causes.length ? (
         <div className="grid gap-1" data-causes="">
@@ -148,8 +187,12 @@ export function ProposalCard({ proposal, busy, onDecide, onOpen }: { proposal: P
 
 export type WorkPaneProps = {
   proposal: Proposal | null;
+  /** Step 2.23: an answer is being written, so the pane does not say that nothing goes on. */
+  writing?: boolean | undefined;
   busy: boolean;
   onDecide: (yes: boolean) => void;
+  /** Step 2.22: why the last press here was not done, or null. */
+  notDone?: Sentence | null | undefined;
   run: Run | null;
   events: readonly ProgressEvent[];
   result: Result | null;
@@ -183,6 +226,7 @@ export function WorkPane(p: WorkPaneProps) {
   return (
     <div className="grid gap-4" data-work-pane="">
       {p.proposal ? <ProposalCard proposal={p.proposal} busy={p.busy} onDecide={p.onDecide} onOpen={p.onOpen} /> : null}
+      {p.notDone ? <NotDone says={p.notDone} /> : null}
 
       <p className="m-0 grid gap-px text-sm" data-work={work} data-effect={p.effect ?? undefined}>
         <span>
@@ -233,7 +277,7 @@ export function WorkPane(p: WorkPaneProps) {
             ) : null}
           </>
         ) : (
-          <p className="m-0 text-sm text-text-2"><Sentences words="Nothing is running. Ask for something, or act on a card." /></p>
+          <p className="m-0 text-sm text-text-2"><Sentences words={p.writing ? "An answer is being written. Nothing else is running." : "Nothing is running. Ask for something, or act on a card."} /></p>
         )}
       </Section>
 

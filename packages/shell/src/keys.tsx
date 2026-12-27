@@ -38,6 +38,8 @@ export const KEYS: readonly KeyGroup[] = [
       { press: [["Esc"]], does: CHAT_WORDS.esc, codes: ["Escape"], in: ["chat.tsx"], chat: true },
       // Step 1.72, row A8. Handled by its place on the keyboard, not by a key's name, in mic-key.tsx.
       { press: [], does: MIC_KEY_DOES, codes: [], in: [], mic: true },
+      { press: [["Esc"]], does: "In the form of an action, put it away. Its words are kept.", codes: ["Escape"], in: ["form.tsx"] },
+      { press: [["Ctrl", "Enter"]], does: "In the form of an action, send it.", codes: ["Enter"], in: ["form.tsx"] },
       { press: [["Menu"], ["Shift", "F10"]], does: "Open the menu right click opens, for what has focus. The browser sends these keys as a right click. In a box you type in, its own menu.", codes: [], in: [] },
     ],
   },

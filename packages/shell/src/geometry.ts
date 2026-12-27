@@ -127,6 +127,10 @@ export function fitColumns(w: Columns, l: Limits): Columns {
 // the float's smallest width. The longest, "Stays while it holds words you have not sent", is 218 px under both looks,
 // and the header's sides take 26 px more. Two grab widths, 240 px, held 214.
 export const FLOAT_MIN = { w: 256, h: GRAB.h * 3 };
+/** Step 2.25: under this width a float's buttons leave room for one word of its title beside them, so the title goes under them. */
+export const FLOAT_NARROW = FLOAT_MIN.w + 64;
+/** Step 2.25: how tall a phone's sheet is, as dragged by its top edge. It keeps a float's floor, and stays in its room. */
+export const sheetHeight = (asked: number, room: number): number => Math.min(Math.max(asked, FLOAT_MIN.h), Math.max(FLOAT_MIN.h, room));
 
 export type FloatEdge = "left" | "right" | "bottom";
 

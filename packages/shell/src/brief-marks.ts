@@ -1,4 +1,4 @@
-import { type Card, type Feed, type Line, Sentence } from "@wxbase/contracts";
+import { type Act, type Card, type Feed, type Line, Sentence } from "@wxbase/contracts";
 import { type Asked, type BriefMarks, lineMark, noMarks } from "./brief";
 import type { KeyStore } from "./settings";
 
@@ -136,6 +136,22 @@ export function unfiledAsDecisions(feed: Feed, unfiled: BriefMarks["unfiled"]): 
   const asks = (c: Card) => c.section === "filed" && !!unfiled[c.id] && c.call.action.effect.reach === "nothing";
   if (!feed.cards.some(asks)) return feed;
   return { ...feed, cards: feed.cards.map((c) => (c.section === "filed" && asks(c) ? { ...c, section: "decide", band: "likely", alternates: [] } : c)) };
+}
+/**
+ * Step 2.26, row S7b: an act that was taken back in the Work pane opens its card again. The card said "Done by you" of what was
+ * not done any more. A card is the act's when one of its calls is that action, on the same things. So it holds after a reload,
+ * and for a press made on another device. The same marks when none is.
+ */
+export function reopened(m: BriefMarks, feed: Feed | null, act: Act | undefined): BriefMarks {
+  if (!act) return m;
+  const on = (refs: readonly { app: string; type: string; id: string }[]) => refs.map((r) => `${r.app}/${r.type}/${r.id}`).sort().join(" ");
+  const of = on(act.request.targets);
+  const its = new Set(
+    (feed?.cards ?? []).flatMap((c) =>
+      c.section === "decide" && m.done[c.id] && [c.call, c.waitsOn?.call, ...c.alternates].some((x) => x?.action.id === act.request.action) && on(c.about) === of ? [c.id] : [],
+    ),
+  );
+  return settle(m, (id) => !its.has(id));
 }
 /** Once the talk has arrived, a mark for a line that names this person no more goes. */
 export const settledByTalk = (m: BriefMarks, named: readonly Pick<Line, "id">[], askedWith: BriefMarks = m): BriefMarks => {

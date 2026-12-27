@@ -15,8 +15,8 @@ export const sentencesOf = (words: string): string[] =>
  * first. One wider than its room breaks inside, into lines about as long as each other, so none ends in a word or two.
  * It sits by its first line: a box of its own sits by its last, and a key beside it dropped to the second line.
  */
-export const Whole = ({ children }: { children: ReactNode }) => (
-  <span data-sentence="" className="inline-block max-w-full align-top text-balance">
+export const Whole = ({ children, className = "inline-block" }: { children: ReactNode; className?: string | undefined }) => (
+  <span data-sentence="" className={`${className} max-w-full align-top text-balance`}>
     {children}
   </span>
 );

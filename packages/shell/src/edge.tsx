@@ -10,7 +10,7 @@ export type EdgeProps = {
   label: string;
   /** x drags across, for a column or a float's side. y drags down, for a float's bottom. */
   axis: "x" | "y";
-  /** 1 when dragging right or down makes it bigger. -1 when dragging right makes it smaller, like the pane's left edge. */
+  /** 1 when dragging right or down makes it bigger. -1 when it makes it smaller, like the pane's left edge, or a sheet's top. */
   sign: 1 | -1;
   /** Its size when a drag starts. */
   from: () => number;
@@ -61,8 +61,8 @@ export function Edge({ label, axis, sign, from, onDrag, onDrop, onStep, onEnd, o
     onDrop(asked(e, s));
   };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
-    const bigger = axis === "x" ? (sign === 1 ? "ArrowRight" : "ArrowLeft") : "ArrowDown";
-    const smaller = axis === "x" ? (sign === 1 ? "ArrowLeft" : "ArrowRight") : "ArrowUp";
+    const bigger = axis === "x" ? (sign === 1 ? "ArrowRight" : "ArrowLeft") : sign === 1 ? "ArrowDown" : "ArrowUp";
+    const smaller = axis === "x" ? (sign === 1 ? "ArrowLeft" : "ArrowRight") : sign === 1 ? "ArrowUp" : "ArrowDown";
     if (e.key === bigger) onStep(1);
     else if (e.key === smaller) onStep(-1);
     else if (e.key === "Home" && onEnd) onEnd("min");

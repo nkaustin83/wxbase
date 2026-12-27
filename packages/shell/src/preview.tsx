@@ -1,10 +1,11 @@
-import { type EntityView, isGone, type Pointer, type Ref } from "@wxbase/contracts";
+import { type EntityView, goneSays, isGone, type Pointer, type Ref } from "@wxbase/contracts";
 import { FloatFrame } from "@wxbase/ui";
 import { type RefObject, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFitWidth } from "./fit-width";
-import { EntityBody } from "./floats";
-import { FLOAT_MIN } from "./geometry";
+import { EntityBody, goneLine } from "./floats";
+import { FLOAT_MIN, FLOAT_NARROW } from "./geometry";
+import { Sentences } from "./sentences";
 
 // Preview, in the right click menu. Step 1.69, rows S21 and S23. Nate's pick of Dec 19: "On a desktop, a small look that
 // isn't kept". It shows the record beside what was clicked, and it is no float: it joins no list, and nothing brings it
@@ -28,11 +29,16 @@ const here = (e: Event) => e.composedPath().some((n) => n instanceof Element && 
 
 export function Preview({ look, read, onOpen, onClose, box }: { look: Look; read: (p: Pointer) => Promise<EntityView>; onOpen: (r: Ref, from?: DOMRect) => void; onClose: () => void; box: RefObject<HTMLDivElement | null> }) {
   const [view, setView] = useState<EntityView | "missing" | "unread" | null>(null);
+  const [why, setWhy] = useState<string | undefined>(undefined);
   useEffect(() => {
     let on = true;
     read(look.ref).then(
       (v) => on && setView(v),
-      (e: unknown) => on && setView(isGone(e) ? "missing" : "unread"),
+      (e: unknown) => {
+        if (!on) return;
+        setWhy(goneSays(e));
+        setView(isGone(e) ? "missing" : "unread");
+      },
     );
     return () => {
       on = false;
@@ -79,9 +85,9 @@ export function Preview({ look, read, onOpen, onClose, box }: { look: Look; read
       style={{ width: wide, left: `max(${GAP}px, min(${look.at.left}px, calc(100% - ${wide + GAP}px)))`, ...besideOf(look.at, window.innerHeight) }}
       className="wx-fits fixed z-50 flex outline-none"
     >
-      <FloatFrame crumb="A preview" title={known ? known.title : look.ref.label} onClose={shut} className="w-full">
+      <FloatFrame narrow={wide < FLOAT_NARROW} crumb="A preview" title={known ? known.title : look.ref.label} onClose={shut} className="w-full">
         {view === "missing" ? (
-          <p className="m-0 text-text-2">This app cannot open it.</p>
+          <p className="m-0 text-text-2"><Sentences words={goneLine(why)} /></p>
         ) : view === "unread" ? (
           <p className="m-0 text-text-2">It could not be read.</p>
         ) : known ? (

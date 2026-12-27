@@ -1,0 +1,10 @@
+/* @wxbase/shell/all.css: every sheet the workspace needs, in their order, and where Tailwind finds the parts' classes.
+   In your app's CSS: @import "tailwindcss"; then @import "@wxbase/shell/all.css"; and nothing else. Your own rules come after.
+   Step 2.26. A stranger followed the README's lines and got a page with no look and no error, since four sheets were not named. */
+@import "@wxbase/tokens/tailwind.css";
+@import "@wxbase/tokens/fonts.css";
+@import "@wxbase/ui/ui.css";
+@import "./shell.css";
+@import "./page.css";
+@source "./src";
+@source "../ui/src";

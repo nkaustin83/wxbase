@@ -3,13 +3,19 @@
 // A place is what the stage shows: a layout, and for a Record, which record. Each place has its own address, and the
 // browser's history is the line, so the browser's Back, a phone's back gesture, and WX's Back are one Back. Floats,
 // folds, tucks, and the tray never add to it, since they never change the place.
-import { isPage, type Pointer, Slug } from "@wxbase/contracts";
+import { isPage, type ListSet, type Pointer, Slug } from "@wxbase/contracts";
 import { useEffect, useRef, useState } from "react";
 import type { FloatItem } from "./floats";
+import { type KeptRows, keptRows } from "./list-rows";
+import { putSet, sameSet, setInUrl } from "./list-set";
 import type { KeyStore } from "./settings";
 import { type LayoutId, layouts } from "./shell";
 
-export type Place = { layout: LayoutId; of?: Pointer };
+/**
+ * Step 2.20: `set` is what a Collection's list is set to. It is part of the place and of its address, so Back, a reload and a link
+ * bring it back. It is not a place of its own: changing a filter is no step in Back.
+ */
+export type Place = { layout: LayoutId; of?: Pointer; set?: ListSet | undefined };
 
 /** One string for a place, the same each time it is read. Row S20's guard 1. */
 export const placeKey = (p: Place) => (p.of ? `${p.layout}:${p.of.app}/${p.of.type}/${p.of.id}` : p.layout);
@@ -19,21 +25,25 @@ const PAGE = "settings";
 
 /**
  * The place in an address: ?layout=record&of=demo/item/i2. Anything else in the address is left as it is. Step 2.17: so is the
- * word settings, in an app that gives the base no pages. It may use that word for its own.
+ * word settings, in an app that gives the base no pages. It may use that word for its own. Step 2.20: and so is the word set, in an app
+ * whose lists are read whole.
  */
-export function placeFromUrl(url: URL, fallback: Place, pages = true): Place {
+export function placeFromUrl(url: URL, fallback: Place, pages = true, lists = false): Place {
   // Step 2.14: a page of Settings has an address of its own, ?settings=people, as Lines gave its pages.
   const page = pages ? url.searchParams.get(PAGE) : null;
   if (page && Slug.safeParse(page).success) return { layout: "canvas", of: { app: "wx", type: "settings", id: page } };
   const layout = layoutIds.find((l) => l === url.searchParams.get("layout")) ?? fallback.layout;
+  const set = lists && layout === "collection" ? setInUrl(url) : undefined;
+  const its = set ? { set } : {};
   const of = url.searchParams.get("of");
   const [app, type, ...rest] = (of ?? "").split("/");
   const id = rest.join("/");
-  if (app && type && id) return { layout, of: { app, type, id } };
-  return layout === fallback.layout && fallback.of ? { layout, of: fallback.of } : { layout };
+  if (app && type && id) return { layout, of: { app, type, id }, ...its };
+  return layout === fallback.layout && fallback.of ? { layout, of: fallback.of, ...its } : { layout, ...its };
 }
-export function urlOf(p: Place, from: URL, pages = true): URL {
+export function urlOf(p: Place, from: URL, pages = true, lists = false): URL {
   const url = new URL(from);
+  if (lists) putSet(url, p.layout === "collection" ? p.set : undefined);
   if (p.of && isPage(p.of)) {
     url.searchParams.set(PAGE, p.of.id);
     url.searchParams.delete("layout");
@@ -55,6 +65,8 @@ const markOf = (state: unknown): Mark | null => {
   const wx = state && typeof state === "object" ? (state as { wx?: unknown }).wx : null;
   return wx && typeof wx === "object" && typeof (wx as Mark).at === "number" ? (wx as Mark) : null;
 };
+/** Step 2.24: whether this tab is at the first page of its line, as a new one is. */
+export const atStart = (): boolean => !markOf(window.history.state)?.at;
 const withMark = (state: unknown, at: number) => ({ ...(state && typeof state === "object" ? state : {}), wx: { at } });
 const topOf = (at: number) => Math.max(at, Number.parseInt(window.sessionStorage.getItem(TOP) ?? "", 10) || 0);
 
@@ -112,14 +124,17 @@ export type Leaving = (go: () => void) => void;
  * the page starts again in that project, and away is told first, so the place is kept as it was.
  * Step 2.14: asks gives what stands before every move the base makes, while the place holds something a person would lose.
  * Step 2.17: pages is false for an app that gives none, so the word settings in its address is its own.
+ * Step 2.20: lists is true for an app that answers a page of rows, so its address says what a list is set to. was gives what a place
+ * was last set to, so one gone to by its name comes back as it was left.
  */
-export type PlaceWatch = { pages?: boolean | undefined; asks?: ((from: Place) => Leaving | undefined) | undefined; leave?: (key: string) => void; enter?: (key: string) => void; normal?: (p: Place) => Place; project?: string | undefined; elsewhere?: (url: URL) => boolean; away?: (key: string) => void };
+export type PlaceWatch = { lists?: boolean | undefined; was?: ((key: string) => ListSet | undefined) | undefined; pages?: boolean | undefined; asks?: ((from: Place) => Leaving | undefined) | undefined; leave?: (key: string) => void; enter?: (key: string) => void; normal?: (p: Place) => Place; project?: string | undefined; elsewhere?: (url: URL) => boolean; away?: (key: string) => void };
 
 /**
  * What a place keeps for this tab, row S20: its floats, its open folds, and how far its stage was scrolled. From step
- * 1.19, row F11, the Brief keeps where a person is too: the card they clicked, by its id.
+ * 1.19, row F11, the Brief keeps where a person is too: the card they clicked, by its id. Step 2.20: a Collection keeps what its list
+ * is set to, how far it was read, and what was ticked.
  */
-export type PlaceMemory = { floats: FloatItem[]; folds: string[]; scroll: number; here?: string };
+export type PlaceMemory = { floats: FloatItem[]; folds: string[]; scroll: number; here?: string; list?: KeptRows | undefined };
 const empty = (): PlaceMemory => ({ floats: [], folds: [], scroll: 0 });
 /** Nate on Dec 5: "Kept for this tab only. A new tab opens the place clean." So the store is the tab's own. */
 export function placeMemory(store: KeyStore) {
@@ -134,6 +149,7 @@ export function placeMemory(store: KeyStore) {
           folds: Array.isArray(m.folds) ? m.folds.filter((f) => typeof f === "string") : [],
           scroll: typeof m.scroll === "number" ? m.scroll : 0,
           ...(typeof m.here === "string" ? { here: m.here } : {}),
+          ...(m.list ? { list: keptRows(m.list) } : {}),
         };
       } catch {
         return empty();
@@ -154,7 +170,7 @@ export const atOnce: Leaving = (go) => go();
  */
 export function usePlaces(fallback: Place, watch: PlaceWatch = {}) {
   const read = () => {
-    const p = placeFromUrl(new URL(window.location.href), fallback, watch.pages);
+    const p = placeFromUrl(new URL(window.location.href), fallback, watch.pages, watch.lists);
     return watch.normal ? watch.normal(p) : p;
   };
   const [now, setNow] = useState(() => {
@@ -188,22 +204,36 @@ export function usePlaces(fallback: Place, watch: PlaceWatch = {}) {
   });
 
   const leaving = watch.asks?.(now.place) ?? atOnce;
-  const go = (to: Place) => {
-    const place = watch.normal ? watch.normal(to) : to;
-    if (placeKey(place) === placeKey(now.place)) return;
+  /** `then`: what goes with it, once nothing on this page keeps the person here. */
+  const go = (to: Place, then?: () => void) => {
+    const plain = watch.normal ? watch.normal(to) : to;
+    const key = placeKey(plain);
+    if (key === placeKey(now.place)) return then?.();
+    const set = plain.set ?? (watch.lists ? watch.was?.(key) : undefined);
+    const place = set ? { ...plain, set } : plain;
     leaving(() => {
       const at = now.at + 1;
-      window.history.pushState(withMark(window.history.state, at), "", urlOf(place, new URL(window.location.href), watch.pages));
+      window.history.pushState(withMark(window.history.state, at), "", urlOf(place, new URL(window.location.href), watch.pages, watch.lists));
       window.sessionStorage.setItem(TOP, String(at));
       move(placeKey(place));
       setNow({ place, at, top: at, behind: remember(at, place, true, watch.project) });
+      then?.();
     });
+  };
+
+  /** Step 2.20: sets this place's list. The address says so, and it is the same step in Back. */
+  const setList = (set: ListSet) => {
+    if (sameSet(set, now.place.set)) return;
+    const place = { ...now.place, set };
+    window.history.replaceState(window.history.state, "", urlOf(place, new URL(window.location.href), watch.pages, watch.lists));
+    setNow({ ...now, place });
   };
 
   return {
     place: now.place,
     key: placeKey(now.place),
     go,
+    setList,
     /** The place Back goes to, when this tab knows it. Null when there is none, or when the line began before this. */
     behind: now.at > 0 ? now.behind : null,
     canBack: now.at > 0,

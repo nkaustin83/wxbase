@@ -5,9 +5,9 @@
 export { type Asked, Brief, briefCount, type BriefMarks, type BriefProps, countWords, type FiledCard, lineMark, namedCount, noMarks } from "./brief";
 export { needsWords } from "./needs";
 export { AskBox, type AskBoxProps, chipsOf, Tray, type TrayProps, withoutChip } from "./dock";
-export { CHAT_WORDS, ChatDropped, chatPrompt, chatTitle, type ChatWords, type ChatEvent, ChatFull, type ChatLine, ChatPanel, type ChatPanelProps, chatRecords, chatReloadMark, ChatSaveAsChat, ChatSaveAsRecord, ChatSaveChoose, ChatSaveFirst, type ChatSize, chatSizes, chatSizesOffered, chatSizeStore, ChatSplit, type ChatState, chatStep, ChatToggle, chatUnsaved, chatWaits, ChatWaits, firstAsk, freshChat, type KeptChat, KeptChats, keptChatStore } from "./chat";
+export { CHAT_WORDS, chatPrompt, chatTitle, type ChatWords, type ChatEvent, ChatFull, type ChatLine, ChatPanel, type ChatPanelProps, chatRecords, ChatSaveAsChat, ChatSaveAsRecord, ChatSaveChoose, ChatSaveFirst, type ChatSize, chatSizes, chatSizesOffered, chatSizeStore, ChatSplit, type ChatState, chatStep, ChatToggle, chatUnsaved, chatWaits, ChatWaits, firstAsk, freshChat, type KeptChat, KeptChats, keptChatStore } from "./chat";
 export { askSheet, toAsk, useAskSheet } from "./ask-sheet";
-export { browserRecognizer, type Recognizer, type Speech, SpeechProvider, standInRecognizer, useSpeech } from "./speech";
+export { type BrowserRecognition, browserRecognizer, type Listen, type Recognizer, type Speech, SpeechProvider, standInRecognizer, useSpeech } from "./speech";
 export { EntityBody, type FloatItem, FloatLayer, type Floats, floatsInRail, type FloatUse, KEEP_OPEN, LASTS, unsentInRail, useFloats, usePhone } from "./floats";
 export { ASK_WORDS, floatKeyOf, forgetUnsent, holdsUnsent, keepUnsent, keepUnsentAt, keptElsewhere, unsentKey, unsentOf, type UnsentPlace } from "./unsent";
 export { Mention, Mentions, Said } from "./mention";
@@ -58,9 +58,10 @@ export { type LayoutId, layouts, Shell, ShellPage, type ShellProps } from "./she
 export { OutputFloat, OutsideLink, ProposalCard, SnapshotView, stageWords, WorkPane, type WorkPaneProps } from "./work";
 export { useWork } from "./work-session";
 // Step 1.45: the app's mount, rows P8 and S14. Its keys name the app, row L1, and it owns the error boundaries.
-export { AppMount, type AppMountProps, type BenchAt, type FootAt, type MountApp, type MountParts, type MountPlace, type MountSeam, type MountSurface, NO_AGENT_WORDS, noAgentWords } from "./app-mount";
+export { AppMount, type AppMountProps, type BenchAt, type FootAt, type MountApp, type MountParts, type MountPlace, type MountSeam, type MountSurface, NO_AGENT_WORDS, noAgentNote, noAgentWords } from "./app-mount";
 export { type DraftAccept, type DraftFit, DraftFrame, type DraftSurface, type DraftSurfaces, draftsMissing, draftWords, fitDraft, type OpenDraft, type PlacedDraft } from "./draft";
 export { appKey, type AppStore, appStore } from "./kept-keys";
 export { plantFromUrl } from "./plant";
 export { keepClear } from "./stuck";
 export { FloatGuard, type Guards, GuardsContext, type Region, regions, Stopped, STOPPED_WORDS, type WayBack } from "./stopped";
+export { LongWords } from "./long";

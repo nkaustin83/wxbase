@@ -37,6 +37,12 @@ export const StripWays = createContext<{ way: StripWay; onWay?: ((way: StripWay)
 export const useStripWay = (): StripWay => use(StripWays).way;
 
 /**
+ * Step 2.31, row S14: whether the stage scrolls as one page. His pick on phone-report, Dec 27, for a record on a phone. The shell
+ * says it, so a record is never drawn for one way inside the other.
+ */
+export const StageScrolls = createContext(false);
+
+/**
  * Step 1.25: a desktop's door to the filter icon's menu, on a place with filters. A phone's door is the icon in its top
  * row. Planning's lean, asked as desktop-filter-place: the Brief puts it at the head of its list.
  */

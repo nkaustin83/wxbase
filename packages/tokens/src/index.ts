@@ -6,6 +6,7 @@ import seshmClassic from "../themes/seshm-classic.json";
 import vanilla from "../themes/vanilla.json";
 import { type Colors, Theme } from "./theme";
 
+export { firstLook, firstLookHash } from "./first-look";
 export { Colors, FontStack, Hex, Px, Shadow, Theme } from "./theme";
 
 /**
@@ -141,6 +142,13 @@ const sizes = {
   // Step 1.30, his note on fixes-rows: "a pill is never wider than the strip less 32 px, so the next pill's number always
   // shows." The room a pill leaves.
   "next-pill": "32px",
+  // Step 2.27: the solid part of a fade's mask. A mask reads only how solid it is, so no one ever sees this color.
+  "fade-ink": "#000",
+  // The paper under a drawing with nothing behind its lines, light in a dark look too. Step 2.21.
+  "picture-paper": "#fff",
+  // One line of the words around it, and one letter's room in a drawing made of letters. Each follows the font where it is used.
+  "one-line": "1lh",
+  "one-letter": "1ch",
   "text-xs": "calc(var(--wx-base) * .79)",
   "text-sm": "calc(var(--wx-base) * .86)",
   "text-md": "var(--wx-base)",

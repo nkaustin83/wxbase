@@ -9,7 +9,7 @@ Lines is the first app built on it: [www.p-lines.co](https://www.p-lines.co).
 An app takes the base as a read-only copy. It keeps one script and one lock in git.
 
 1. Copy `tools/base/pull.mjs` from this repo into your app, as `tools/pull.mjs`. It runs alone, with only Node and git.
-2. Pull the base:
+2. Make your app's `package.json` and its lock file first, if it is new. With neither, the pull writes for pnpm, so an npm app adds `--manager npm`. Then pull the base:
 
    ```
    node tools/pull.mjs --into . --from https://github.com/nkaustin83/wxbase.git --at HEAD
@@ -18,7 +18,7 @@ An app takes the base as a read-only copy. It keeps one script and one lock in g
    It writes `wxbase/` in your app: the packages, the check, a README, the license, and `wxbase.lock.json`. The lock holds this repo's commit and a hash of every file.
 3. On the first pull, link the packages. The pull reads which package manager your app uses, and writes the copy for it. Add `--manager npm` or `--manager pnpm` if it reads it wrong.
    - pnpm: list `wxbase/packages/*` in your app's `pnpm-workspace.yaml`, and run `pnpm install`.
-   - npm: in your app's `package.json`, name each package you import by its folder, like `"@wxbase/shell": "file:wxbase/packages/shell"`, and run `npm install`.
+   - npm: in your app's `package.json`, name `contracts`, `shell`, `tokens` and `ui` by their folders, like `"@wxbase/shell": "file:wxbase/packages/shell"`, and run `npm install`. They bring the others.
 4. Check the copy, and add the check to your app's checks:
 
    ```
@@ -26,10 +26,11 @@ An app takes the base as a read-only copy. It keeps one script and one lock in g
    ```
 
    It fails on a changed, added, or missing file. It needs only Node, so it can run before an install.
+5. **Draw the page.** Follow [packages/shell/start](packages/shell/start/README.md), which is in your copy too. It is the smallest app that draws the whole workspace: two files to copy, two lines of CSS, and how the page reads what you give it.
 
-Never edit the copy. What an app adds comes through a door: a theme file, content, the engine's adapter, its places and layouts, its own surfaces, and its dock plugs. A missing door is added to the base, as a release. Read `wxbase/README.md` after each pull. It says what an app has to know that is not a door.
+Never edit the copy. What an app adds comes through a door, and each is a prop of `AppMount`: the engine's adapter (`seam`), its places and layouts (`places`), its own surfaces (`surfaces`), its dock plug (`plug`), its looks (`looks`), and what a person keeps (`kept`). A missing door is added to the base, as a release. Read `wxbase/README.md` after each pull. It says what an app has to know that is not a door.
 
-To update, run the pull again with `--at HEAD`. It prints the upgrade note of every release between the one your lock holds and the new one, oldest first. Without `--at`, the pull fetches the commit your lock names. An app may keep only `wxbase/wxbase.lock.json` in git and pull the rest on each clone.
+To update, run the pull again with `--at HEAD`. It prints the upgrade note of every release between the one your lock holds and the new one, oldest first. Without `--at`, the pull fetches the commit your lock names. In git, keep the whole copy, or keep only `wxbase/wxbase.lock.json` and pull before each install, since your app names folders that are not there until then.
 
 ## Taking one part
 
@@ -57,6 +58,7 @@ What you take is your own copy. It isn't pinned after it lands, nothing updates 
 
 Each release has a 0.x number and an upgrade note for a build agent, in `releases/`. The second number moves for a change an app has to act on. The third moves for one it need not. Newest first:
 
+- [0.10.0](releases/0.10.0.md), Dec 27, 2026
 - [0.9.0](releases/0.9.0.md), Dec 24, 2026
 - [0.8.2](releases/0.8.2.md), Dec 23, 2026
 - [0.8.1](releases/0.8.1.md), Dec 23, 2026

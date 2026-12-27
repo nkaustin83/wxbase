@@ -221,8 +221,10 @@ const toKnow = (catalog) => {
   return `
 ## What an app has to know, that is not a door
 
-- Tailwind: tell it where the parts' classes live. In the app's CSS, beside \`@import "tailwindcss"\`, add \`@source\` for \`${COPY}/packages/shell/src\` and \`${COPY}/packages/ui/src\`. It reads them even when git ignores this folder.
-- The React compiler: build the way the base's lab builds, with \`@vitejs/plugin-react\` ${v("@vitejs/plugin-react")} and its compiler on, and \`oxc-transform-react\` held at ${v("oxc-transform-react")}.
+- The CSS: Tailwind 4, and two lines. \`@import "tailwindcss"\`, then \`@import "@wxbase/shell/all.css"\`. That sheet is from release 0.10.0. It brings the fonts and every sheet in its order, and tells Tailwind where the parts' classes are, even when git ignores this folder. An app that imports them one by one may stay so. Their order is \`@wxbase/tokens/tailwind.css\`, \`@wxbase/tokens/fonts.css\`, \`@wxbase/ui/ui.css\`, \`@wxbase/shell/shell.css\`, \`@wxbase/shell/page.css\`, with an \`@source\` for \`${COPY}/packages/shell/src\` and one for \`${COPY}/packages/ui/src\`.
+- TypeScript: add \`${COPY}\` to \`exclude\` in the app's tsconfig.json. What the app imports is still checked. The test kit asks for \`@playwright/test\`, which an app may not have.
+- \`AppMount\` draws in a browser only. In Next.js, load it with \`dynamic\` and \`ssr: false\`, from a file that starts with "use client".
+- The React compiler is not required. The base is written for it, so turn it on if you can. In Next.js, set \`reactCompiler: true\` and install \`babel-plugin-react-compiler\`. In Vite, build the way the base's lab builds, with \`@vitejs/plugin-react\` ${v("@vitejs/plugin-react")} and its compiler on, and \`oxc-transform-react\` held at ${v("oxc-transform-react")}.
 - Icons come only through \`Icon\` from \`@wxbase/ui\`, which holds HugeIcons' free set. Do not import HugeIcons yourself.
 - The page's viewport tag: \`<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">\`. Without viewport-fit=cover, the shell's room for a phone's home bar reads 0. The last part keeps the chat's foot above the keyboard on Android.
 - The rail's mark as an image: its box is a square of 32 px under both spacings, and starts on a whole device pixel. An svg mark the app imports, so its build makes a data address of it, is drawn at exactly the screen's device size. A mark drawn on an 8 by 8 grid can be sharp at pixel ratios 1, 1.25, 1.5, and 2, where 32 px times the ratio is a multiple of 8. The base's checks find it so in Chrome on Windows. Check it on the systems your app runs on. The image comes from the page's own origin, or a data address the app's build made. Any other draws nothing.
@@ -234,14 +236,15 @@ const README = (commit, licensed, from, catalog = {}, manager = "pnpm") => `# Th
 This folder is a copy of the WX base's packages, at the base's commit ${commit.slice(0, 7)}.
 The pull script wrote it. Never edit a file here.
 
+- **A new app starts at [packages/shell/start](packages/shell/start/README.md).** It is the smallest app that draws the workspace, with two files to copy, and it says how the page reads what an app gives it.
 - Check it: \`node ${COPY}/check.mjs\`. It fails on a changed, added, or missing file.
 - Update it: ${from ? `run the pull script again, \`node <the pull script> --into <this app> --from ${from} --at HEAD\`` : "run the base's pull script again, `node <WX>/tools/base/pull.mjs --into <this app>`"}.
 - It is written for ${manager}. ${manager === "npm" ? `The app's package.json names each package it imports by its folder, like \`"@wxbase/shell": "file:${COPY}/packages/shell"\`.` : `The app's \`pnpm-workspace.yaml\` lists \`${COPY}/packages/*\`.`} For another package manager, pull again with \`--manager npm\` or \`--manager pnpm\`.
-- Need something the base does not offer? Everything an app adds comes through a door: a theme file, content, the engine's adapter, its places and layouts, its own surfaces, and its dock plugs. If a door is missing, put it on the door missing list for the base. Do not cut a hole in this copy.
-- The page: import \`@wxbase/shell/page.css\` after \`shell.css\`, and put the shell in \`ShellPage\`.
+- Need something the base does not offer? Everything an app adds comes through a door, and each is a prop of \`AppMount\`: the engine's adapter (\`seam\`), its places and layouts (\`places\`), its own surfaces (\`surfaces\`), its dock plug (\`plug\`), its looks (\`looks\`), and what a person keeps (\`kept\`). If a door is missing, put it on the door missing list for the base. Do not cut a hole in this copy.
+- The page: put \`AppMount\` in \`ShellPage\`, and \`tokensCss()\` from \`@wxbase/tokens\` in a \`<style>\` on the page. Without that style the page draws with no look, and nothing fails.
 - An app's own look: \`lookSet([yourTheme])\` from \`@wxbase/tokens\`. Pass it to \`tokensCss\`, give its ids to \`parseSettings\` and \`settingsStore\`, and pass it to \`SettingsPanel\` as \`looks\`. Check the file in your own checks with \`lookProblems\`.
 - The lane's word for a job: \`createLane({ ..., noun: "rule" })\`.
-- In git, an app may keep only \`${COPY}/${LOCK}\`. A copy that holds only its lock is pulled again with no --discard-edits.
+- In git, keep the whole copy, or only \`${COPY}/${LOCK}\`. With only the lock, pull before each install, since the app names folders that are not there until then. A copy that holds only its lock is pulled again with no --discard-edits.
 ${licensed ? "- The base is MIT licensed. Its LICENSE is in this folder.\n" : ""}${toKnow(catalog)}`;
 
 /** The copy's README, as the pull writes it. Exported for its check. */

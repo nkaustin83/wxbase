@@ -1,12 +1,15 @@
 import { around, type Call, type Card, type Feed, type Line, type Ref, type Sentence, textOf } from "@wxbase/contracts";
 import { Button, Card as Box, cx, Fold, FoldKeep, Notice, StartHere, Tag } from "@wxbase/ui";
-import { type FocusEvent, type MouseEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FocusEvent, type MouseEvent, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type BriefFilter, briefFilterNames, briefFilterOn, briefMatches, briefSort, type BriefThing, briefTypes, NAMED_TYPE, noBriefFilter } from "./brief-filter";
 import { type Calm, calmly, inPlace, keepSpot } from "./calm";
+import { EndsTogether } from "./ends-together";
 import { BriefFrame, type BriefOnly } from "./layouts";
+import { ActionForm, ASKED_FIRST, type Inputs, NotDone, type Pressed, usePress } from "./form";
 import { Mention, Said } from "./mention";
+import { moreRef } from "./more-right";
 import { NoteSpot } from "./notes";
-import { opensRef } from "./opens";
+import { RowLeads, RowName, RowOpens, rowKey } from "./outside";
 import { Sentences, Whole } from "./sentences";
 import { NoteLine, type PlaceNote } from "./settings-pages";
 import { useStripWay } from "./strip";
@@ -101,8 +104,16 @@ export type BriefProps = {
   stale: string | null;
   /** Step 2.14: the app's own line over the feed, with one button if it has one. */
   note?: PlaceNote | undefined;
-  /** Do a call. It goes through the seam, and comes back as the words of a receipt. */
-  onCall: (card: Card, call: Call) => Promise<Sentence>;
+  /** Step 2.24: a line over it all, like the offer of the last place. */
+  above?: ReactNode;
+  /**
+   * Do a call. It goes through the seam, and comes back as the words of a receipt. Step 2.22: or as the words of a refusal, and
+   * then the card stays, with no tick, and says them. Or as null, when what was pressed waits elsewhere and says so by itself.
+   * `inputs` is what a person filled in first, when the call's action has a form.
+   */
+  onCall: (card: Card, call: Call, inputs?: Inputs) => Promise<Sentence | { refused: Sentence } | null>;
+  /** Step 2.22: the card whose call asked first and waits for a yes in the work. Its receipt has no tick, since nothing is done. */
+  waits?: string | null | undefined;
   /**
    * Step 1.101, row J3: Undo on a filed card. It takes back what was done, and comes back null once it has. When it could
    * not, it comes back as the words that say why, and the card stays filed.
@@ -145,11 +156,11 @@ function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (
         {card.rows.length ? (
           <ul className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] gap-y-1 p-0">
             {card.rows.map((r) => (
-              <li key={r.label} className="col-span-full grid grid-cols-subgrid">
-                <button type="button" data-row="" ref={opensRef(r.opens)} onClick={(e) => onOpen(r.opens, e.currentTarget.getBoundingClientRect())} className="wx-btn col-span-full grid grid-cols-subgrid text-left hover:text-text">
-                  <span className="pr-4 text-text-2 wrap-anywhere">{r.label}</span>
-                  <span className="wrap-anywhere"><Sentences words={r.value} /></span>
-                </button>
+              <li key={rowKey(r)} className="col-span-full grid grid-cols-subgrid">
+                <RowOpens opens={r.opens} says={"address" in r.opens ? `${r.label}: ${r.value}` : undefined} onOpen={onOpen} className="col-span-full grid grid-cols-subgrid hover:text-text">
+                  <RowName label={r.label} line={r.line} className="pr-4 text-text-2 wrap-anywhere" />
+                  <span className="wrap-anywhere"><Sentences words={r.value} /><RowLeads opens={r.opens} /></span>
+                </RowOpens>
               </li>
             ))}
           </ul>
@@ -198,32 +209,39 @@ type Acts = { first?: (() => void) | undefined; later?: (() => void) | undefined
 
 function Footer({ card, acts, onAsk, tray, children }: { card: Card; acts: Acts; onAsk: (c: Card) => void; tray: BriefProps["tray"]; children?: ReactNode }) {
   return (
-    <footer className="wx-hang flex flex-wrap items-center gap-2 pt-1 @wide:flex-nowrap">
+    // Step 2.22: a row too narrow for its buttons takes a second line. It never did on a wide stage, so they were squeezed.
+    <footer className="wx-hang flex flex-wrap items-center gap-2 pt-1">
       {children}
-      <Button tone="quiet" onClick={() => onAsk(card)}>
-        Ask
-      </Button>
-      {/* Nate, Dec 5: "A worded button beside Later. The row reads Ask, Do this first, Later, Done." Row F10. */}
-      {acts.first ? (
-        <Button tone="quiet" data-first="" onClick={acts.first}>
-          Do this first
-        </Button>
-      ) : null}
-      {acts.later ? (
-        <Button tone="quiet" onClick={acts.later}>
-          Later
-        </Button>
-      ) : null}
-      {acts.done ? (
-        <Button tone="quiet" onClick={acts.done}>
-          Done
-        </Button>
-      ) : null}
-      {/* Nate, Dec 4: "The plus on a card has no words. It adds the card to the tray. Say so on the screen."
-          Its words are what it does now, so there is no pressed state to guess at. */}
-      <Button tone="quiet" edge="end" data-tray-toggle="" data-menu-item="" className="ml-auto" onClick={() => tray.toggle(card)}>
-        {tray.has(card) ? "Take out of the tray" : "Add to the tray"}
-      </Button>
+      <EndsTogether
+        rest={[
+          <Button key="ask" tone="quiet" onClick={() => onAsk(card)}>
+            Ask
+          </Button>,
+          // Nate, Dec 5: "A worded button beside Later. The row reads Ask, Do this first, Later, Done." Row F10.
+          acts.first ? (
+            <Button key="first" tone="quiet" data-first="" onClick={acts.first}>
+              Do this first
+            </Button>
+          ) : null,
+          acts.later ? (
+            <Button key="later" tone="quiet" onClick={acts.later}>
+              Later
+            </Button>
+          ) : null,
+          acts.done ? (
+            <Button key="done" tone="quiet" onClick={acts.done}>
+              Done
+            </Button>
+          ) : null,
+        ]}
+        end={
+          // Nate, Dec 4: "The plus on a card has no words. It adds the card to the tray. Say so on the screen."
+          // Its words are what it does now, so there is no pressed state to guess at.
+          <Button tone="quiet" edge="end" data-tray-toggle="" data-menu-item="" className="ml-auto" onClick={() => tray.toggle(card)}>
+            {tray.has(card) ? "Take out of the tray" : "Add to the tray"}
+          </Button>
+        }
+      />
     </footer>
   );
 }
@@ -232,10 +250,11 @@ function Footer({ card, acts, onAsk, tray, children }: { card: Card; acts: Acts;
  * A card or a line once it is done. Nate's answer on later-done-back, Dec 6: "Done gets Undo, as a filed card has". Only
  * Done's receipt has it. A call that ran went through the app, and its own words say how to take it back.
  */
-function Receipt({ id, says, undo, gone = false }: { id: string; says: Sentence; undo?: (() => void) | undefined; gone?: boolean }) {
+function Receipt({ id, says, undo, gone = false, waits = false }: { id: string; says: Sentence; undo?: (() => void) | undefined; gone?: boolean; waits?: boolean }) {
   return (
     <p id={`card-${id}`} data-card={id} data-receipt="" data-glide={id} className="m-0 flex scroll-mt-3 items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm text-text-2">
-      <span aria-hidden="true">✓</span>
+      {/* Step 2.22: one that waits for a yes is not done, so it has no tick. */}
+      {waits ? null : <span aria-hidden="true">✓</span>}
       <span className="min-w-0 flex-1 wrap-anywhere">
         <Said s={says} />
       </span>
@@ -307,19 +326,31 @@ type CardState = {
   canFirst: boolean;
   /** Step 2.13: the app no longer sends it. It stays while it is in view. */
   gone: boolean;
+  /** Step 2.22: its call asked first, and waits for a yes in the work. */
+  waits: boolean;
   acts: { first: () => void; later: () => void; done: () => void; back: () => void; undo: () => void; decided: (says: Sentence) => void; here: () => void };
 };
 
+/** Row F1: what a card that waits on the person says when the app gives it no words of its own. */
+const WAITS_ON_YOU = "It waits on you. Open it.";
+const refusal = (r: Sentence | { refused: Sentence } | null): r is { refused: Sentence } => typeof r === "object" && r !== null && "refused" in r;
+
 function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "onCall" | "onAsk" | "onOpen" | "tray" | "pin" | "me">) {
   const { card, s, onCall, onAsk, onOpen, tray, pin, me } = props;
-  const [busy, setBusy] = useState(false);
   const { current, moved } = s;
-  if (s.done) return <Receipt id={card.id} says={s.done} undo={s.done === MARKED_DONE ? s.acts.undo : undefined} gone={s.gone} />;
-  const off = busy || s.gone;
-  const act = async (call: Call) => {
-    setBusy(true);
-    s.acts.decided(await onCall(card, call));
+  // Step 2.22: only what the app says was done takes the card off. A refusal took it off too, with a tick, and it stayed so.
+  const send = async (call: Call, inputs: Inputs): Promise<Pressed> => {
+    const r = await onCall(card, call, inputs);
+    if (refusal(r)) return r.refused;
+    if (!r) return ASKED_FIRST;
+    s.acts.decided(r);
+    return null;
   };
+  const calls = [...(card.waitsOn?.call ? [card.waitsOn.call] : []), card.call, ...card.alternates];
+  const press = usePress(card.about[0], calls, send);
+  if (s.done) return <Receipt id={card.id} says={s.done} undo={s.done === MARKED_DONE ? s.acts.undo : undefined} gone={s.gone} waits={s.waits} />;
+  const off = press.busy || s.gone;
+  const filling = press.filling;
   // Row F1, Nate's answer on waits-on-me: a card that waits on the person looking leads with the app's call for them, or
   // with Open it, the floor. Null is Open it. It opens what the card names, step 1.94, or what the card is about, where its
   // own actions are.
@@ -368,7 +399,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
         <Pin card={card} pin={pin} />
       </header>
       <h3 className="m-0 font-display text-md font-label wrap-anywhere" data-call="">
-        {sure ? (lead ? lead.says : "It waits on you. Open it.") : "Not sure. Pick one."}
+        {sure ? (lead ? lead.says : (card.waitsOn?.says ?? WAITS_ON_YOU)) : "Not sure. Pick one."}
       </h3>
       <p className="m-0 text-sm text-text-2 wrap-anywhere" data-situation="">
         <Said s={card.title} then="." />
@@ -378,7 +409,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
         <div className="grid gap-2 pt-1 @wide:flex @wide:flex-wrap" data-short-list="">
           {lead ? null : openButton}
           {[...(lead ? [lead] : []), ...card.alternates].map((c) => (
-            <Button key={c.action.id + c.says} disabled={off} onClick={() => void act(c)}>
+            <Button key={c.action.id + c.says} disabled={off} onClick={() => press.press(c)}>
               {c.says}
             </Button>
           ))}
@@ -391,7 +422,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
         <Fold label="Not this?" openLabel="Keep this call" keep={`${card.id}.alternates`}>
           <div className="grid gap-2 pt-1 @wide:flex @wide:flex-wrap">
             {card.alternates.map((c) => (
-              <Button key={c.action.id + c.says} disabled={off} onClick={() => void act(c)}>
+              <Button key={c.action.id + c.says} disabled={off} onClick={() => press.press(c)}>
                 {c.says}
               </Button>
             ))}
@@ -403,10 +434,15 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
       ) : null}
       <Work card={card} call={lead} onOpen={onOpen} />
       {/* Row S16, Nate on Dec 5: "On a desktop, the narrow form keeps the verb at its own width. Full width is for touch." */}
+      {press.why ? <NotDone says={press.why} /> : null}
       <Buttons gone={s.gone}>
+      {/* Step 2.22: the fields stand where the buttons were, so a second press lands on a field and never on the verb. */}
+      {filling && card.about[0] ? (
+        <ActionForm key={filling.action.id} action={filling.action} on={card.about[0]} busy={press.busy} opened={press.opened} noticed={sure && filling === lead} onSend={press.fill} onClose={press.close} />
+      ) : (
       <Footer card={card} acts={{ first: s.canFirst ? s.acts.first : undefined, later: s.later ? undefined : s.acts.later, done: s.acts.done }} onAsk={onAsk} tray={tray}>
         {sure && lead ? (
-          <Button tone="primary" verb disabled={busy} className={cx(STEPS_IN, "@max-wide:pointer-coarse:w-full")} onClick={() => void act(lead)}>
+          <Button tone="primary" verb disabled={press.busy} className={cx(STEPS_IN, "@max-wide:pointer-coarse:w-full")} onClick={() => press.press(lead)}>
             {lead.action.verb}
           </Button>
         ) : sure ? (
@@ -415,6 +451,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
           </Button>
         ) : null}
       </Footer>
+      )}
       {/* Nate, Dec 5: the card says "First by you." with Put it back. Row F10. */}
       {s.first ? <Aside says="First by you." back={s.acts.back} /> : null}
       {/* Row F9, from his notes on f9-words: "the card says it was set aside". */}
@@ -599,7 +636,7 @@ const lineTitle = (l: Line, thread: string | null): string => `${saidBy(l.by)} n
 
 /** The Brief: the feed and its index. Rows F1 to F10. */
 export function Brief(props: BriefProps) {
-  const { feed, setMarks, checked, greeting, lastChecked, stale, note, onCall, onUnfile, onAsk, onOpen, tray, pin, named, here, use, me, filter } = props;
+  const { feed, setMarks, checked, greeting, lastChecked, stale, note, above, onCall, onUnfile, onAsk, onOpen, tray, pin, named, here, use, me, filter } = props;
   // Step 2.13: what stays where it is, while a person has it in view. With nothing to hold, this is the feed as it came.
   const calm = props.calm?.now ?? null;
   const drop = props.calm?.drop;
@@ -651,7 +688,7 @@ export function Brief(props: BriefProps) {
   // "later" it needs it's own sub section that is subtly called out and foldable".
   const f = filter?.value ?? noBriefFilter;
   const types = briefTypes(decisions, lines);
-  const statusOf = (id: string): BriefThing["status"] => (marks.done[id] ? "done" : marks.later[id] ? "later" : "open");
+  const statusOf = (id: string): BriefThing["status"] => (marks.done[id] && id !== props.waits ? "done" : marks.later[id] ? "later" : "open");
   const cardThing = (c: DecideCard): BriefThing => ({ type: c.kind, since: c.since, status: statusOf(c.id) });
   const lineThing = (l: Line): BriefThing => ({ type: NAMED_TYPE, since: l.at, status: statusOf(lineMark(l)) });
   const cardShows = (c: DecideCard) => briefMatches(f, cardThing(c), feed.asOf);
@@ -728,6 +765,7 @@ export function Brief(props: BriefProps) {
     // Row F10: not on the outlined card, not on a card set aside, and never on a line, which a decision goes before.
     canFirst: "card" in what && id !== current && !marks.later[id],
     gone: gone.has(id),
+    waits: id === props.waits,
     acts: {
       first: () => press("first", what, (m) => ({ ...m, first: id }), true),
       later: () => press("later", what, (m) => ({ ...m, later: { ...m.later, [id]: true }, first: notFirst(m, id) })),
@@ -769,7 +807,11 @@ export function Brief(props: BriefProps) {
 
   // Step 1.24, row F11: the strip shows which cards are in view, and keeps the first of them in sight as the page
   // scrolls. It moves only when the page does.
-  const list = useRef<HTMLOListElement>(null);
+  const list = useRef<HTMLOListElement | null>(null);
+  const listRef = useCallback((ol: HTMLOListElement | null) => {
+    list.current = ol;
+    return moreRef(ol);
+  }, []);
   useEffect(() => keepInSight(list.current), [inView]);
 
   // Row F11: a line in the list brings its card into view and says where you are. The outlined card's line says Start
@@ -778,7 +820,9 @@ export function Brief(props: BriefProps) {
   // Step 1.24, in the phone's form: Strip shows each card by name, as a pill, and Count shows the numbered circles.
   const pills = way === "strip";
   const entry = (id: string, n: number, title: string, nothingCard = false) => {
-    const done = Boolean(marks.done[id]);
+    // Step 2.22: one that waits for a yes keeps its number, with no tick and no line through it, since nothing is done.
+    const asked = id === props.waits;
+    const done = Boolean(marks.done[id]) && !asked;
     const off = gone.has(id);
     const start = id === current;
     const seen = inView.has(id);
@@ -793,7 +837,7 @@ export function Brief(props: BriefProps) {
             jump(id);
           }}
           aria-current={id === hereAt ? "location" : undefined}
-          aria-label={`${n}. ${title}${start ? `. ${moved ? "Next" : "Start here"}` : ""}${done ? ". Done" : off ? ". Off your list" : ""}`}
+          aria-label={`${n}. ${title}${start ? `. ${moved ? "Next" : "Start here"}` : ""}${done ? ". Done" : asked ? ". Waits for a yes" : off ? ". Off your list" : ""}`}
           data-entry={id}
           data-start={start ? "" : undefined}
           data-in-view={seen ? "" : undefined}
@@ -809,12 +853,12 @@ export function Brief(props: BriefProps) {
             start && !pills && "@max-wide:bg-accent @max-wide:text-on-accent",
             id === hereAt && "wx-show-focus",
             nothingCard && "@max-wide:border-dashed",
-            (done || off) && "line-through",
           )}
         >
           {/* A pill leads with Start here, or Next, in ink, in the number's place. */}
           <span className={cx("font-num text-xs @max-wide:shrink-0", pills && start && "@max-wide:hidden")}>{done ? "✓" : n}</span>
-          <span className={cx("min-w-0 truncate", !pills && "@max-wide:hidden")}>{title}</span>
+          {/* Step 2.26: the line is through its words, and not through the tick beside them. */}
+          <span className={cx("min-w-0 truncate", !pills && "@max-wide:hidden", (done || off) && "line-through")}>{title}</span>
           {start ? <span className={cx("text-xs font-label", pills ? "@max-wide:order-first @max-wide:shrink-0 @max-wide:text-text" : "@max-wide:hidden")}>{moved ? "Next" : "Start here"}</span> : null}
         </button>
       </li>
@@ -830,7 +874,7 @@ export function Brief(props: BriefProps) {
   // Row F11, Nate's answer on named-lines-here: the lines that name you take a line in the list, so the list adds up
   // to the count, row F7. Step 1.25: what was set aside takes one line, Later, and its own lines when its fold is open.
   const index = (
-    <ol ref={list} aria-label="The Brief, in order" data-scrolls-x="" data-way={way} className="m-0 grid list-none gap-px p-0 @max-wide:flex @max-wide:items-center @max-wide:gap-2 @max-wide:overflow-x-auto @max-wide:border-b @max-wide:border-border @max-wide:bg-bg @max-wide:h-[calc(var(--wx-space-6)+var(--wx-space-2)+var(--wx-line))] @max-wide:py-1 @max-wide:[scrollbar-width:none]">
+    <ol ref={listRef} aria-label="The Brief, in order" data-scrolls-x="" data-way={way} className="m-0 grid list-none gap-px p-0 @max-wide:flex @max-wide:items-center @max-wide:gap-2 @max-wide:overflow-x-auto @max-wide:border-b @max-wide:border-border @max-wide:bg-bg @max-wide:h-[calc(var(--wx-space-6)+var(--wx-space-2)+var(--wx-line))] @max-wide:py-1 @max-wide:[scrollbar-width:none]">
       {mainCards.map((c, i) => entry(c.id, i + 1, textOf(c.title)))}
       {mainLines.map((l, i) => entry(lineMark(l), mainCards.length + i + 1, lineTitle(l, threadName(named, l))))}
       {laterShown ? (
@@ -863,6 +907,7 @@ export function Brief(props: BriefProps) {
 
   const feedColumn = (
     <>
+      {above}
       <header data-hello="" className="grid gap-1">
         <h2 className="m-0 font-display text-xl font-label">{greeting}.</h2>
         <p className="m-0 text-text-2">

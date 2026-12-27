@@ -2,10 +2,11 @@
 // settings by app and person. The base's stores name their keys as before, wx.<what>.<person>, and this keeps each under its
 // project, wx.in.<project>.<what>.<person>. An app with no projects has none of this, so nothing it kept moves. Nothing here
 // talks to a network, row S10.
-import type { AgentPort, OpenAsk } from "@wxbase/contracts";
+import { putSet } from "./list-set";
+import type { AgentPort, Asking, OpenAsk } from "@wxbase/contracts";
 import { useEffect, useRef, useState } from "react";
 import { type AppStore, appStore } from "./kept-keys";
-import { pushProject } from "./places";
+import { type Place, pushProject, urlOf } from "./places";
 import type { KeyStore } from "./settings";
 
 /** One of the app's projects. `scope` is what the rail's scope line says for it, when that is more than its name. */
@@ -25,7 +26,8 @@ export type MountProjects = {
 export type ProjectNow = {
   id: string;
   all: readonly MountProject[];
-  go: (id: string) => void;
+  /** Step 2.24: `at`, the place to open there. With none, the project opens on the Brief. */
+  go: (id: string, at?: Place) => void;
   /** The page chose it by itself: no address and no person named one. */
   guessed: boolean;
   /** Opens another in place of this one, so Back does not come to this one. For a guess that was wrong. */
@@ -102,6 +104,7 @@ export function portIn(port: AgentPort, project: string | undefined): AgentPort 
     respond: (asking, ask, answer) => port.respond(asking, ask, answer),
     cancel: (asking, turn) => port.cancel(asking, turn),
     resume: async (asking) => (await port.resume(asking)).filter(here),
+    ...(port.pickUp ? { pickUp: (asking: Asking, turn: string) => port.pickUp?.(asking, turn) ?? Promise.resolve(null) } : {}),
     watch: (tell) => port.watch(tell),
   };
 }
@@ -110,11 +113,15 @@ const PROJECT = "project";
 const known = (p: MountProjects | undefined, id: string | null | undefined): string | undefined => (typeof id === "string" && p?.all.some((x) => x.id === id) ? id : undefined);
 /** The project an address names, when the app has it. */
 export const projectInUrl = (url: URL, p: MountProjects | undefined): string | undefined => known(p, url.searchParams.get(PROJECT));
-/** An address with its project. `fresh` leaves out the place of the one before it, so the project opens on the Brief. */
-export function urlInProject(from: URL, id: string, fresh: boolean): URL {
+/**
+ * An address with its project. `fresh` leaves out the place of the one before it, so the project opens on the Brief. Step 2.20: and what
+ * its list was set to, when the app answers pages of rows. In another app that word is the app's own.
+ */
+export function urlInProject(from: URL, id: string, fresh: boolean, lists = false): URL {
   const url = new URL(from);
   url.searchParams.set(PROJECT, id);
   if (fresh) for (const k of ["layout", "of"]) url.searchParams.delete(k);
+  if (fresh && lists) putSet(url, undefined);
   return url;
 }
 /**
@@ -132,7 +139,7 @@ export const lastProjectKey = (user: string) => `wx.project.${user}`;
  * The project the page is in. The address names it when there are two or more, so a reload or a link opens the same one, and
  * Back returns to the project before. A switch on another device never moves a page that is open here.
  */
-export function useProject(p: MountProjects | undefined, store: KeyStore, app: string, user: string): ProjectNow | null {
+export function useProject(p: MountProjects | undefined, store: KeyStore, app: string, user: string, lists = false, pages = false): ProjectNow | null {
   const [local] = useState(() => appStore(store, app));
   const [picked, setPicked] = useState<string | undefined>(() => projectToOpen(p, new URL(window.location.href), local.getItem(lastProjectKey(user))));
   const [guessed, setGuessed] = useState(() => projectInUrl(new URL(window.location.href), p) === undefined);
@@ -166,15 +173,16 @@ export function useProject(p: MountProjects | undefined, store: KeyStore, app: s
     id,
     all: p.all,
     guessed,
-    go: (to) => {
+    go: (to, at) => {
       if (to === id || known(p, to) === undefined) return;
-      pushProject(urlInProject(new URL(window.location.href), to, true));
+      const url = urlInProject(new URL(window.location.href), to, true, lists);
+      pushProject(at ? urlOf(at, url, pages, lists) : url);
       setGuessed(false);
       setPicked(to);
     },
     instead: (to) => {
       if (to === id || known(p, to) === undefined) return;
-      window.history.replaceState(null, "", urlInProject(new URL(window.location.href), to, true));
+      window.history.replaceState(null, "", urlInProject(new URL(window.location.href), to, true, lists));
       setGuessed(false);
       setPicked(to);
     },

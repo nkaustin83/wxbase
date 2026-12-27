@@ -403,7 +403,10 @@ function useTabInView(current: string | undefined, ids: string) {
       const seen = row.getBoundingClientRect();
       const left = seen.left - row.scrollLeft;
       const box = tab.getBoundingClientRect();
-      const to = tabScroll({ at: row.scrollLeft, room: seen.width, held: home?.getBoundingClientRect().width ?? 0, start: box.left - left, end: box.right - left });
+      // Step 2.20: more names after this one fade the row's right end, step 2.25, so the tab stops short of the fade.
+      // Step 2.30: and the names before it fade beside Needs you. At the row's start there are none, and no fade.
+      const fade = Number.parseFloat(getComputedStyle(row).getPropertyValue("--wx-space-6")) || 0;
+      const to = tabScroll({ at: row.scrollLeft, room: seen.width - (tab === all.at(-1) ? 0 : fade), held: (home?.getBoundingClientRect().width ?? 0) + fade, start: box.left - left, end: box.right - left });
       if (to !== null) row.scrollLeft = to;
     };
     place();
@@ -440,6 +443,11 @@ export function PhoneTabs({ tabs }: { tabs: readonly Tab[] }) {
               {UNPIN}
             </button>
           </span>
+        ) : t.home ? (
+          // Step 2.30: Needs you stays put, on ground of its own, and the names that pass under it fade out beside it.
+          <span key={t.id} data-tab-stays="" className="sticky left-0 z-10 flex shrink-0 bg-bg">
+            <PhoneTab t={t} />
+          </span>
         ) : (
           <PhoneTab key={t.id} t={t} />
         ),
@@ -461,7 +469,6 @@ function PhoneTab({ t }: { t: Tab }) {
         // As tall as the sketch's top row, for a thumb.
         "wx-btn relative flex min-h-[calc(var(--wx-space-6)+var(--wx-space-2))] shrink-0 items-center gap-1 px-3 text-sm whitespace-nowrap",
         t.current ? "font-label text-text after:absolute after:inset-x-2 after:bottom-0 after:h-[calc(var(--wx-line)*3)] after:rounded-t-sm after:bg-text" : "text-text-2",
-        t.home && "sticky left-0 z-10 bg-bg",
       )}
     >
       {t.pin ? (

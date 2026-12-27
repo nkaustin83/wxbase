@@ -16,6 +16,11 @@ export type PickMenuProps = {
   value: string;
   onPick: (id: string) => void;
   className?: string | undefined;
+  /** Step 2.22: in a form, the button's own id, for its label, its field, and what is said about it. */
+  id?: string | undefined;
+  "data-field"?: string | undefined;
+  "aria-describedby"?: string | undefined;
+  "aria-invalid"?: boolean | undefined;
   /** The button itself, for focus. */
   button?: Ref<HTMLButtonElement> | undefined;
 };
@@ -26,7 +31,7 @@ export type PickMenuProps = {
  * never told by color alone. In the list a name is never cut: it takes more lines on a narrow screen. A long list scrolls, with
  * a shade at the end that has more. The button is one line, so give it short words for a long name.
  */
-export function PickMenu({ children, label, title, options, value, onPick, className, button }: PickMenuProps) {
+export function PickMenu({ children, label, title, options, value, onPick, className, button, ...field }: PickMenuProps) {
   const [open, setOpen] = useState(false);
   // While it is open, Esc is the list's. It is marked as heard on the window, before the page's own listeners on the document,
   // so a phone's rail, or a float under the list, stays open. Base UI then shuts the list.
@@ -40,7 +45,7 @@ export function PickMenu({ children, label, title, options, value, onPick, class
   }, [open]);
   return (
     <Menu.Root modal={false} open={open} onOpenChange={setOpen}>
-      <Menu.Trigger ref={button} type="button" data-wx-pick="" aria-label={label} className={cx("wx-btn flex min-w-0 items-center gap-1 text-left", className)}>
+      <Menu.Trigger {...field} ref={button} type="button" data-wx-pick="" aria-label={label} className={cx("wx-btn flex min-w-0 items-center gap-1 text-left", className)}>
         <span className="min-w-0 truncate">{children}</span>
         <span aria-hidden="true" className="shrink-0">
           ▾

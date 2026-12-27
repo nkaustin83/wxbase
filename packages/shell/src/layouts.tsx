@@ -1,13 +1,16 @@
 import type { EntityView, HistoryEntry, Ref } from "@wxbase/contracts";
 import { Button, cx, Tag } from "@wxbase/ui";
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, use, useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FilterMenu } from "./filter-menu";
 import { Said } from "./mention";
 import { Sentences } from "./sentences";
+import { SectionWords } from "./long";
+import { moreRef } from "./more-right";
 import { opensRef } from "./opens";
+import { RowLeads, RowName, RowOpens, rowKey } from "./outside";
 import { Stopped, type WayBack } from "./stopped";
-import { OnStrip, useFilterDoor, useStripSlot, useStripWay } from "./strip";
+import { OnStrip, StageScrolls, useFilterDoor, useStripSlot, useStripWay } from "./strip";
 import { keepClear } from "./stuck";
 import { TalkMark } from "./talk";
 
@@ -27,7 +30,7 @@ const stacked = (index: HTMLElement): boolean => index.getBoundingClientRect().w
  * Step 1.25: a desktop's door to the filter icon's menu, at the head of the Brief's list. Planning's lean, asked as
  * desktop-filter-place. On, it is filled, in ink, as the phone's icon is: not blue, row L7, and not a count, row L4.
  */
-function FilterDoorButton() {
+export function FilterDoorButton() {
   const door = useFilterDoor();
   // Step 1.27, Nate's note on desktop-filter-place: the menu opens under its door, as wide as its pills need, so the
   // cards stay in view and change as he picks. A press anywhere else closes it, as Done and Esc do.
@@ -142,22 +145,22 @@ export function BriefFrame({ feed, index, onCover, split }: { feed: ReactNode; i
 
 /**
  * A Collection: a list of things. Its filters and bulk bar sit still. The list scrolls in its own region. Row S5: a
- * filter or a pick that does nothing is a dead end, so an app with none leaves those places out, and nothing is drawn.
+ * filter or a pick that does nothing is a dead end, so an app with none leaves those places out, and nothing is drawn. Step 2.20:
+ * what is ticked goes in `foot`, under the list, so ticking the first row moves no row.
  */
-export function CollectionFrame({ filters, bulk, list, side }: { filters?: ReactNode; bulk?: ReactNode; list: ReactNode; side?: ReactNode }) {
+export function CollectionFrame({ filters, bulk, list, side, foot }: { filters?: ReactNode; bulk?: ReactNode; list: ReactNode; side?: ReactNode; foot?: ReactNode }) {
   const listBox = (
-    <div data-scroll-region="" className="min-h-0 overflow-auto rounded-lg border border-border bg-surface">
+    <div data-scroll-region="" className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-surface">
       {list}
     </div>
   );
-  const bars = (filters ? 1 : 0) + (bulk ? 1 : 0);
   return (
-    <div data-frame-layout="collection" className={cx("grid h-full min-h-0 gap-3", bars === 2 ? "grid-rows-[auto_auto_minmax(0,1fr)]" : bars === 1 ? "grid-rows-[auto_minmax(0,1fr)]" : "grid-rows-[minmax(0,1fr)]")}>
+    <div data-frame-layout="collection" className="flex h-full min-h-0 flex-col gap-3">
       {filters ? <div className="flex min-w-0 flex-wrap gap-2">{filters}</div> : null}
       {bulk ? <div className="min-w-0">{bulk}</div> : null}
       {side ? (
         // A tree beside the list, as a Collection may have, row S7e. On a narrow stage, the list alone.
-        <div className="grid min-h-0 gap-3 @wide:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+        <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-3 @wide:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
           <div data-scroll-region="" data-collection-side="" className="min-h-0 overflow-auto @max-wide:hidden">
             {side}
           </div>
@@ -166,6 +169,7 @@ export function CollectionFrame({ filters, bulk, list, side }: { filters?: React
       ) : (
         listBox
       )}
+      {foot}
     </div>
   );
 }
@@ -317,9 +321,10 @@ export function UnreadRecord({ away, again }: { away: { label: string; go: () =>
 
 /**
  * Row S7e: what is gone stays, and says so. A Record place whose record is gone says it is gone, with the name it had
- * when the app still knows it, and never shows another record. Its channel, if it has talk, opens read only.
+ * when the app still knows it, and never shows another record. Its channel, if it has talk, opens read only. Step 2.22: `says`
+ * is the app's own reason, from what it threw.
  */
-export function GoneRecord({ name, away, talk }: { name?: string | undefined; away?: { label: string; go: () => void }; talk?: { open: (from: DOMRect) => void } | undefined }) {
+export function GoneRecord({ name, says, away, talk }: { name?: string | undefined; says?: string | undefined; away?: { label: string; go: () => void }; talk?: { open: (from: DOMRect) => void } | undefined }) {
   const titleId = useId();
   return (
     <article data-frame-layout="record" data-record-gone="" aria-labelledby={titleId} className="grid content-start gap-3">
@@ -330,7 +335,7 @@ export function GoneRecord({ name, away, talk }: { name?: string | undefined; aw
           {name ?? "This record is gone"}
         </h1>
         {/* With no name to give, the heading has said it, and it is not said twice. */}
-        {name || talk ? <p className="m-0 text-text-2"><Sentences words={[name && "This record is gone.", talk && "Its talk stays, read only."].filter(Boolean).join(" ")} /></p> : null}
+        {name || says || talk ? <p className="m-0 text-text-2"><Sentences words={[name && "This record is gone.", says, talk && "Its talk stays, read only."].filter(Boolean).join(" ")} /></p> : null}
         {talk ? (
           <div className="flex flex-wrap gap-2 pt-1">
             <Button tone="quiet" edge="start" data-record-talk="" onClick={(e) => talk.open(e.currentTarget.getBoundingClientRect())}>
@@ -343,6 +348,43 @@ export function GoneRecord({ name, away, talk }: { name?: string | undefined; aw
   );
 }
 
+/**
+ * Steps 2.30 and 2.31, row S14, his pick on phone-report, Dec 27: "Yes, and the buttons come again at the end". Once a record's
+ * own title has scrolled away, one line of it stays. Outside the component, so both compilers leave it as written, row P6.
+ */
+function titleStays(line: HTMLElement | null): (() => void) | undefined {
+  const stage = line?.closest<HTMLElement>('[data-region="stage"]');
+  const title = line?.closest("article")?.querySelector("h1");
+  if (!line || !stage || !title) return undefined;
+  const see = new IntersectionObserver((all) => line.toggleAttribute("data-on", all.at(-1)?.isIntersecting === false), { root: stage });
+  see.observe(title);
+  return () => see.disconnect();
+}
+/** What a pill of the strip brings up stops below that line. */
+const UNDER_LINE = "scroll-mt-[calc(var(--wx-space-6)+var(--wx-space-3))]";
+/** Back to the title, and the keyboard with it, since the line it was on goes. */
+function toTheTop(e: { currentTarget: HTMLElement }) {
+  const stage = e.currentTarget.closest<HTMLElement>('[data-region="stage"]');
+  stage?.scrollTo({ top: 0 });
+  stage?.focus({ preventScroll: true });
+}
+
+/**
+ * Its buttons come again under its sections, and only when those are taller than the screen. Then the ones under the title have
+ * gone up before these come, so the same buttons are never on the screen twice.
+ */
+function comesAgain(row: HTMLElement | null): (() => void) | undefined {
+  const stage = row?.closest<HTMLElement>('[data-region="stage"]');
+  const sections = row?.closest("article")?.querySelector<HTMLElement>('[data-record-panel="sections"]');
+  if (!row || !stage || !sections) return undefined;
+  const see = () => row.toggleAttribute("data-on", sections.offsetHeight >= stage.clientHeight);
+  see();
+  const size = new ResizeObserver(see);
+  size.observe(stage);
+  size.observe(sections);
+  return () => size.disconnect();
+}
+
 export function RecordFrame({
   view,
   history,
@@ -353,28 +395,54 @@ export function RecordFrame({
 }: {
   view: EntityView;
   history: readonly HistoryEntry[];
-  actions: ReactNode;
+  /**
+   * Its buttons. Given as a function, they take the one at the row's far end, so it never stands alone on a line, and on a phone
+   * the place under its sections where they come again.
+   */
+  actions: ReactNode | ((end: ReactNode, again: HTMLElement | null) => ReactNode);
   onOpen: (r: Ref, from?: DOMRect) => void;
   away?: { label: string; go: () => void };
   /** Row S7e: the record's channel, when the app keeps one for it. */
   talk?: { open: (from: DOMRect) => void } | undefined;
 }) {
   const titleId = useId();
+  // On a phone the whole page scrolls, and one line of the title stays.
+  const scrolls = use(StageScrolls);
+  const [again, setAgain] = useState<HTMLElement | null>(null);
   // Step 1.24: on a phone a record's strip is its sections, by name, and its history. A press brings one into view.
   const sectionsId = useId();
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
+  // Step 2.20: a thing that has no history at all, like a list, has no place for one. An app may say why there is none.
+  const keepsOne = view.history !== false;
+  const none = (view.history ? view.history.none : undefined) ?? "Nothing has happened to it yet.";
+  const channel = talk ? (
+    <Button tone="quiet" edge="end" data-record-talk="" className="ml-auto" onClick={(e) => talk.open(e.currentTarget.getBoundingClientRect())}>
+      Open its channel
+    </Button>
+  ) : null;
   return (
-    <article data-frame-layout="record" aria-labelledby={titleId} className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
+    <article data-frame-layout="record" aria-labelledby={titleId} className={scrolls ? "min-w-0" : "grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3"}>
+      {scrolls ? (
+        // It takes no room of its own, so nothing moves as it comes and goes.
+        <div className="sticky -top-3 z-10 -mx-3 h-0">
+          <button ref={titleStays} type="button" data-record-line="" aria-label={`Back to the top of ${view.title}`} onClick={toTheTop} className="wx-btn wx-ring-in invisible absolute inset-x-0 top-0 flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] items-center gap-3 border-b border-border bg-bg px-3 text-left data-[on]:visible">
+            <span className="min-w-0 flex-1 truncate font-display font-label">{view.title}</span>
+            <span className="shrink-0 text-sm text-text-2">Back to top</span>
+          </button>
+        </div>
+      ) : null}
       <OnStrip>
-        <nav aria-label="Its sections" data-strip-sections="" className="flex h-[calc(var(--wx-space-6)+var(--wx-space-2)+var(--wx-line))] items-center gap-2 overflow-x-auto border-b border-border px-3 [scrollbar-width:none]">
+        <nav ref={moreRef} aria-label="Its sections" data-strip-sections="" className="flex h-[calc(var(--wx-space-6)+var(--wx-space-2)+var(--wx-line))] items-center gap-2 overflow-x-auto border-b border-border px-3 [scrollbar-width:none]">
           {view.sections.map((s, i) => (
             <button key={s.label ?? i} type="button" data-section-pill="" onClick={() => go(`${sectionsId}-${i}`)} className="wx-btn shrink-0 rounded-full border border-border-2 px-3 py-px text-sm whitespace-nowrap text-text-2 hover:text-text">
               {s.label ?? view.title}
             </button>
           ))}
-          <button type="button" data-section-pill="" onClick={() => go(`${sectionsId}-history`)} className="wx-btn shrink-0 rounded-full border border-border-2 px-3 py-px text-sm whitespace-nowrap text-text-2 hover:text-text">
-            Its history
-          </button>
+          {keepsOne ? (
+            <button type="button" data-section-pill="" onClick={() => go(`${sectionsId}-history`)} className="wx-btn shrink-0 rounded-full border border-border-2 px-3 py-px text-sm whitespace-nowrap text-text-2 hover:text-text">
+              Its history
+            </button>
+          ) : null}
         </nav>
       </OnStrip>
       <header className="grid min-w-0 gap-1">
@@ -391,6 +459,8 @@ export function RecordFrame({
           {view.title}
           <TalkMark of={view.ref} />
         </h1>
+        {/* Step 2.21: plain facts, with nothing behind them to open. */}
+        {view.says ? <p data-record-says="" className="m-0 text-text-2 wrap-anywhere"><Sentences words={view.says} /></p> : null}
         <div className="flex flex-wrap gap-2">
           {view.badges.map((b) => (
             <Tag key={b.label} tone={b.tone ?? "plain"}>
@@ -399,44 +469,47 @@ export function RecordFrame({
           ))}
         </div>
         <div className="flex flex-wrap gap-2 pt-1">
-          {actions}
-          {talk ? (
-            <Button tone="quiet" edge="end" data-record-talk="" className="ml-auto" onClick={(e) => talk.open(e.currentTarget.getBoundingClientRect())}>
-              Open its channel
-            </Button>
-          ) : null}
+          {typeof actions === "function" ? (
+            actions(channel, again)
+          ) : (
+            <>
+              {actions}
+              {channel}
+            </>
+          )}
         </div>
       </header>
       {/* Step 1.61: on a phone the body scrolls, and its two parts keep their own height. With min-h-0 there, the rows shrank
           to the screen and the history was drawn over the sections. Only on a desktop, where each part scrolls, is it 0. */}
-      <div className="grid min-h-0 content-start gap-3 overflow-auto @wide:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] @wide:content-stretch @wide:overflow-hidden">
+      <div ref={moreRef} data-record-body="" className={scrolls ? "mt-3 grid content-start gap-3" : cx("grid min-h-0 content-start gap-3 overflow-auto @wide:content-stretch @wide:overflow-hidden", keepsOne && "@wide:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]")}>
       {/* Step 2.15, row S17, as a float's rows since step 1.103: a name takes what it needs and its value the rest. They had a share
           each, so a value broke beside empty room. The sections share the columns, so their values start in one line. */}
-      <div data-scroll-region="" data-record-panel="sections" className="grid grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] content-start gap-y-3 @wide:min-h-0 @wide:overflow-auto">
+      <div ref={moreRef} data-scroll-region="" data-record-panel="sections" className="grid grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] content-start gap-y-3 @wide:min-h-0 @wide:overflow-auto">
         {view.sections.map((s, i) => (
-          <section key={s.label ?? i} id={`${sectionsId}-${i}`} aria-label={s.label ?? view.title} className="col-span-full grid scroll-mt-1 grid-cols-subgrid rounded-lg border border-border bg-surface">
+          <section key={s.label ?? i} id={`${sectionsId}-${i}`} aria-label={s.label ?? view.title} className={cx("col-span-full grid grid-cols-subgrid rounded-lg border border-border bg-surface", scrolls ? UNDER_LINE : "scroll-mt-1")}>
             {s.label ? <h3 className="col-span-full m-0 border-b border-border px-3 py-2 text-sm font-label text-text-2">{s.label}</h3> : null}
+            <SectionWords of={s} className={cx("px-3 py-2", s.rows.length > 0 && "border-b border-border")} />
             <ul className="col-span-full m-0 grid list-none grid-cols-subgrid p-0">
               {s.rows.map((r) => (
-                <li key={r.label} className="col-span-full grid grid-cols-subgrid border-b border-border last:border-b-0">
-                  <button
-                    type="button"
-                    data-row=""
-                    ref={opensRef(r.opens)}
-                    onClick={(e) => onOpen(r.opens, e.currentTarget.getBoundingClientRect())}
-                    aria-label={`${r.label}: ${r.value}. Opens ${r.opens.label}.`}
-                    className="wx-btn wx-ring-in col-span-full grid grid-cols-subgrid px-3 py-2 text-left text-sm hover:bg-bg-2"
-                  >
-                    <span className="pr-4 text-text-2 wrap-anywhere">{r.label}</span>
-                    <span className="wrap-anywhere"><Sentences words={r.value} /></span>
-                  </button>
+                <li key={rowKey(r)} className="col-span-full grid grid-cols-subgrid border-b border-border last:border-b-0">
+                  <RowOpens opens={r.opens} says={`${r.label}: ${r.value}`} onOpen={onOpen} className="wx-ring-in col-span-full grid grid-cols-subgrid px-3 py-2 text-sm hover:bg-bg-2">
+                    <RowName label={r.label} line={r.line} className="pr-4 text-text-2 wrap-anywhere" />
+                    {/* Step 2.21: its value takes the last two columns. In the middle one alone, a long value ran 1 px past its row. */}
+                    <span className="col-span-2 wrap-anywhere"><Sentences words={r.value} /><RowLeads opens={r.opens} /></span>
+                  </RowOpens>
                 </li>
               ))}
             </ul>
           </section>
         ))}
       </div>
-      <section id={`${sectionsId}-history`} data-scroll-region="" data-record-panel="history" aria-label="Its history" className="grid scroll-mt-1 content-start rounded-lg border border-border bg-surface @wide:min-h-0 @wide:overflow-auto">
+      {scrolls && typeof actions === "function" ? (
+        <div ref={comesAgain} data-record-again="">
+          <div ref={setAgain} role="group" aria-label="Its buttons again" className="flex flex-wrap gap-2 empty:hidden" />
+        </div>
+      ) : null}
+      {keepsOne ? (
+      <section id={`${sectionsId}-history`} data-scroll-region="" data-record-panel="history" aria-label="Its history" className={cx("wx-more grid content-start rounded-lg border border-border bg-surface @wide:min-h-0 @wide:overflow-auto", scrolls ? UNDER_LINE : "scroll-mt-1")}>
         <h3 className="m-0 border-b border-border px-3 py-2 text-sm font-label text-text-2">Its history</h3>
         {history.length ? (
           <ol className="m-0 grid list-none p-0">
@@ -452,9 +525,10 @@ export function RecordFrame({
             ))}
           </ol>
         ) : (
-          <p className="m-0 px-3 py-2 text-sm text-text-2">Nothing has happened to it yet.</p>
+          <p className="m-0 px-3 py-2 text-sm text-text-2"><Sentences words={none} /></p>
         )}
       </section>
+      ) : null}
       </div>
     </article>
   );

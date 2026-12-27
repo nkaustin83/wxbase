@@ -24,8 +24,45 @@ export const TakeBack = z.discriminatedUnion("way", [
 ]);
 export type TakeBack = z.infer<typeof TakeBack>;
 
-/** One thing the app can do. It says what it reaches, and whether it can be taken back. */
-export const Action = z.object({ id: Id, verb: Words, effect: Effect, takeBack: TakeBack });
+/**
+ * Step 2.22: one thing a person fills in before an action runs. Words, in one line or in several, or one pick from a short list.
+ * `id` is its name in the request's inputs. `more` is a line under its label, when the label is not enough.
+ */
+const field = { id: Slug, label: Words, more: Words.optional(), required: z.literal(true).optional() };
+export const FormField = z.discriminatedUnion("kind", [
+  z.object({ ...field, kind: z.literal("words"), long: z.literal(true).optional(), starts: z.string().optional() }),
+  z.object({ ...field, kind: z.literal("pick"), choices: z.array(z.object({ id: Id, label: Words })).min(2, "a pick has at least two choices"), starts: Id.optional() }),
+]);
+export type FormField = z.infer<typeof FormField>;
+
+/** Step 2.22, rows J4 and S7a: a few fields before an action runs, like what to change before work is sent back. */
+export const Form = z
+  .object({ says: Words.optional(), fields: z.array(FormField).min(1, "a form has at least one field").max(5, "a form is a few fields, at most five") })
+  .superRefine((f, ctx) => {
+    f.fields.forEach((x, i) => {
+      if (f.fields.findIndex((y) => y.id === x.id) !== i) ctx.addIssue({ code: "custom", path: ["fields", i, "id"], message: `field ${x.id} is there twice` });
+      if (x.kind === "pick" && x.starts !== undefined && !x.choices.some((c) => c.id === x.starts)) ctx.addIssue({ code: "custom", path: ["fields", i, "starts"], message: `${x.starts} is not one of its choices` });
+    });
+  });
+export type Form = z.infer<typeof Form>;
+
+/**
+ * What is wrong with what was filled in: the first field that does not fit, and the words to say. Null when it all fits. The
+ * page asks it before it sends, and the app's server asks it again, since what a page sends is never proof.
+ */
+export function formProblem(form: Form | undefined, inputs: Readonly<Record<string, unknown>>): { field: string; says: string } | null {
+  for (const f of form?.fields ?? []) {
+    const v = inputs[f.id];
+    const empty = v === undefined || (typeof v === "string" && !v.trim());
+    if (empty && !f.required) continue;
+    if (f.kind === "pick" && !(typeof v === "string" && f.choices.some((c) => c.id === v))) return { field: f.id, says: `Pick one for "${f.label}" first.` };
+    if (f.kind === "words" && (empty || typeof v !== "string")) return { field: f.id, says: `"${f.label}" is empty. Fill it in first.` };
+  }
+  return null;
+}
+
+/** One thing the app can do. It says what it reaches, whether it can be taken back, and what a person fills in first, if anything. */
+export const Action = z.object({ id: Id, verb: Words, effect: Effect, takeBack: TakeBack, form: Form.optional() });
 export type Action = z.infer<typeof Action>;
 
 /** Row J4: an action that reaches something and has no way back is destructive. There is no separate word for it. */

@@ -18,7 +18,7 @@
 /* Row L3: at an edge the ring is drawn just inside the button, so a float or the pane never cuts it. A quiet button has no
    fill, so the paper around its words is the ring's gap. */
 .wx-quiet[data-edge]:focus-visible,
-.wx-hang > .wx-quiet:focus-visible,
+.wx-hang .wx-quiet:focus-visible,
 /* Step 2.15: a row as wide as the box it scrolls in. The box cut the ring's two sides off, so it read as two lines. */
 .wx-ring-in:focus-visible {
   outline-offset: calc((var(--wx-focus-width) + var(--wx-line)) * -1);
@@ -67,6 +67,12 @@
     100% var(--wx-space-4);
   background-repeat: no-repeat;
   background-attachment: local, local, scroll, scroll;
+}
+
+/* Step 2.25: the words in an empty box are for reading too. They were half of the box's own ink, about 3.3 to 1. */
+::placeholder {
+  color: var(--wx-text-2);
+  opacity: 1;
 }
 
 /* A press answers with a small give. Row L6: it answers an action, it is short, and it eases out. */

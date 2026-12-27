@@ -5,30 +5,57 @@ import { aimedAt } from "./keys";
 // From the planning doc: hold to talk, let go to drop the words in. Nothing sends until Enter.
 
 /** What hears a person: the browser's own recognition, or a stand-in for the lab's tests. */
+export type Listen = {
+  onWords: (words: string) => void;
+  onEnd: (words: string) => void;
+  /** Step 2.25: `cannot` says that trying again will not help, so the mic shows it and the line stays. */
+  onError: (why: string, cannot?: boolean) => void;
+  /** Step 2.25: the mic is open now. One that calls it says so with `saysOpen`. */
+  onOpen: () => void;
+};
 export type Recognizer = {
-  start(listen: { onWords: (words: string) => void; onEnd: (words: string) => void; onError: (why: string) => void }): void;
+  /** Step 2.25: it calls onOpen once the mic is open, and the page says "Listening." only then. Left out, it says so at once. */
+  saysOpen?: true;
+  start(listen: Listen): void;
   stop(): void;
 };
 
+/**
+ * Step 2.25: why the browser's speech stopped, in words that help. The service answers `network` when there is no internet, and
+ * also in a desktop window, where it refuses each time. There, and on Windows, the person's own voice typing works: his pick on
+ * window-mic-press, "Name the keys now, and open it in the desktop app".
+ */
+export function whyNoSpeech(error: string, at: { online: boolean; windows: boolean }): { says: string; cannot: boolean } {
+  if (error === "not-allowed") return { says: "The microphone is blocked. Allow it in the browser to talk.", cannot: false };
+  if (error === "audio-capture") return { says: "No microphone was found. Plug one in, then try again.", cannot: false };
+  if (error === "no-speech") return { says: "Nothing was heard. Hold the mic and talk.", cannot: false };
+  if (error === "network" && !at.online) return { says: "Talking needs the internet. Try again once you are back online.", cannot: false };
+  if (error === "network" || error === "service-not-allowed" || error === "language-not-supported") return { says: `Talking does not work here.${at.windows ? " Press Windows and H." : ""}`, cannot: true };
+  return { says: "Speech stopped. Try again.", cannot: false };
+}
+const here = () => ({ online: navigator.onLine, windows: /Windows/.test(navigator.userAgent) });
+
 type Result = { isFinal: boolean; 0: { transcript: string } };
-type BrowserRecognition = {
+export type BrowserRecognition = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
   onresult: ((e: { resultIndex: number; results: ArrayLike<Result> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
+  onstart: (() => void) | null;
   start(): void;
   stop(): void;
 };
 
 /** The browser's own speech recognition, or null in a browser without it. */
-export function browserRecognizer(lang: string): Recognizer | null {
+export function browserRecognizer(lang: string, make?: new () => BrowserRecognition): Recognizer | null {
   const w = window as unknown as { SpeechRecognition?: new () => BrowserRecognition; webkitSpeechRecognition?: new () => BrowserRecognition };
-  const Make = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  const Make = make ?? w.SpeechRecognition ?? w.webkitSpeechRecognition;
   if (!Make) return null;
   let r: BrowserRecognition | null = null;
   return {
+    saysOpen: true,
     start(l) {
       const rec = new Make();
       r = rec;
@@ -46,7 +73,11 @@ export function browserRecognizer(lang: string): Recognizer | null {
         }
         l.onWords(`${final}${interim}`.trim());
       };
-      rec.onerror = (e) => l.onError(e.error === "not-allowed" ? "The microphone is blocked. Allow it in the browser to talk." : "Speech stopped. Try again.");
+      rec.onstart = () => l.onOpen();
+      rec.onerror = (e) => {
+        const why = whyNoSpeech(e.error, here());
+        l.onError(why.says, why.cannot);
+      };
       rec.onend = () => l.onEnd(final.trim());
       rec.start();
     },
@@ -63,6 +94,7 @@ export function standInRecognizer(hears: string, tick: number): Recognizer {
   return {
     start(l) {
       ending = l.onEnd;
+      l.onOpen();
       const words = hears.split(" ");
       timers = words.map((_, i) => setTimeout(() => l.onWords(words.slice(0, i + 1).join(" ")), tick * (i + 1)));
     },
@@ -97,10 +129,16 @@ function insert(field: Field, words: string) {
 export type Speech = {
   /** Can this browser hear at all. */
   supported: boolean;
+  /** The mic is held, or its key is. */
   listening: boolean;
+  /** Step 2.25: the mic is open and hears. Until then the browser may still be asking the person for it. */
+  open: boolean;
   /** The words so far, while listening. */
   words: string;
+  /** Why the last try heard nothing. It stays until the person types, talks, or tries again. */
   error: string | null;
+  /** Step 2.25: talking was found not to work here, so trying again will not help. The mic shows it. */
+  cannot: boolean;
   /**
    * Starts hearing. Step 1.29: "ask" sends the words to the ask box, whatever field a person was in last. A phone's
    * bottom-row mic does, as Nate's note on phone-ask-box says: "my words land in its field".
@@ -119,8 +157,12 @@ export function SpeechProvider({ recognizer, children }: { recognizer: Recognize
   const askField = useRef<Field | null>(null);
   const intoAsk = useRef(false);
   const [listening, setListening] = useState(false);
+  const [open, setOpen] = useState(false);
   const [words, setWords] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Step 2.25: the words of a try that showed talking can't work here. The next press says them again at once, with no
+  // "Listening." for half a second first. It still tries, so a service that is back is heard, and then this goes.
+  const [cannot, setCannot] = useState<string | null>(null);
 
   useEffect(() => {
     const onFocus = (e: FocusEvent) => {
@@ -128,34 +170,53 @@ export function SpeechProvider({ recognizer, children }: { recognizer: Recognize
       const t = aimedAt(e);
       if (isTextField(t)) lastField.current = t;
     };
+    // Step 2.25: what a person types is an answer to why nothing was heard, by hand or by Windows' own voice typing.
+    const onType = () => setError(null);
     document.addEventListener("focusin", onFocus);
-    return () => document.removeEventListener("focusin", onFocus);
+    document.addEventListener("input", onType);
+    return () => {
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("input", onType);
+    };
   }, []);
 
   const speech: Speech = {
     supported: recognizer !== null,
     listening,
+    open,
     words,
     error,
+    cannot: cannot !== null,
     start(into) {
       if (!recognizer || listening) return;
       intoAsk.current = into === "ask";
-      setError(null);
+      setError(cannot);
       setWords("");
       setListening(true);
+      setOpen(!recognizer.saysOpen);
       recognizer.start({
-        onWords: setWords,
+        onOpen: () => setOpen(true),
+        onWords(heard) {
+          setOpen(true);
+          setWords(heard);
+          if (!heard) return;
+          setCannot(null);
+          setError(null);
+        },
         onEnd(final) {
           setListening(false);
+          setOpen(false);
           setWords("");
           const target = !intoAsk.current && lastField.current?.isConnected ? lastField.current : askField.current;
           if (!target) return;
           if (final) insert(target, final);
           target.focus();
         },
-        onError(why) {
+        onError(why, never = false) {
           setListening(false);
+          setOpen(false);
           setError(why);
+          setCannot(never ? why : null);
         },
       });
     },

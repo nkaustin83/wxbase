@@ -9,9 +9,12 @@ import { type Bit, type KeptBook, keptBook, type KeptPart } from "./kept-book";
 import { lastProjectPart, marksPart, notesPart, refsPart, settingsPart } from "./kept-parts";
 import { type KeptDoor, keptSync } from "./kept-sync";
 import { lastProjectKey, type ProjectNow, projectStore } from "./project";
+import { joinedVisits, type Visits, visitsKey, visitsPart, visitsStore } from "./visits";
 import { notesKey, notesStore, parseSettings, pinsKey, pinsStore, type Settings, settingsKey, settingsStore, trayKey, trayStore } from "./settings";
 
-export type KeptName = "pins" | "notes" | "marks" | "tray" | "settings" | "last";
+export type KeptName = "pins" | "notes" | "marks" | "tray" | "settings" | "last" | "visits";
+/** Step 2.24: where a person is changes with each step they take, so it goes to the server a little later, with what else changes. */
+const VISIT_SOON_MS = 3_000;
 
 export type KeptHereOptions = {
   door: KeptDoor;
@@ -39,6 +42,8 @@ export function keptHere({ door, asking, me, local, mine, apart, settings, proje
     tray: { ...refsPart("tray"), read: (p) => trayStore(storeOf(p)).read(user), missing: (p) => no(trayKey(user), p), write: (p, v) => trayStore(storeOf(p)).write(user, v) } satisfies KeptPart<Ref[]>,
     notes: { ...notesPart, read: (p) => notesStore(storeOf(p)).read(user), missing: (p) => no(notesKey(user), p), write: (p, v) => notesStore(storeOf(p)).write(user, v) } satisfies KeptPart<Annotation[]>,
     marks: { ...marksPart, read: (p) => marksStore(storeOf(p)).read(marksKey(user, apart)), write: (p, v) => marksStore(storeOf(p)).write(marksKey(user, apart), v) } satisfies KeptPart<BriefMarks>,
+    // Step 2.24: where they were last, on each device. It is the person's, in every project.
+    visits: { ...visitsPart, read: () => visitsStore(local).read(user), missing: () => local.getItem(visitsKey(user)) === null, write: (_p, v) => visitsStore(local).write(user, v) } satisfies KeptPart<Visits>,
     ...(settings
       ? {
           settings: {
@@ -81,7 +86,16 @@ export function keptHere({ door, asking, me, local, mine, apart, settings, proje
       ...(theirs.settings ? theirs.settings.split(theirs.settings.read()) : []),
     ];
     if (bits.length) book.join(bits);
+    // A device has one entry, so a visitor's places go into the person's own for it, and not beside it.
+    const left = theirs.visits.read();
+    if (Object.keys(left).length) {
+      const own = visitsStore(local).read(me.id);
+      const both = joinedVisits(own, left);
+      visitsStore(local).write(me.id, both);
+      book.changed("visits", own, both);
+    }
     for (const key of [pinsKey(was), trayKey(was), notesKey(was), marksKey(was, apart)]) mine.removeItem(key);
+    local.removeItem(visitsKey(was));
     if (settings) local.removeItem(settingsKey(was));
     if (here !== undefined) local.removeItem(lastProjectKey(was));
   }
@@ -93,7 +107,7 @@ export function keptHere({ door, asking, me, local, mine, apart, settings, proje
         ? {
             changed(before, after) {
               book.changed(name, before, after);
-              sync.soon();
+              sync.soon(name === "visits" ? VISIT_SOON_MS : undefined);
             },
             listen: (f) => book.listen(name, f),
           }

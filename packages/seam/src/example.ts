@@ -1,6 +1,6 @@
 // Example data for the demo engine. Plain words that fit no one industry, row P3.
 // The worst case sits beside it, with the realistic values that break things, row K2.
-import type { Action } from "@wxbase/contracts";
+import type { Action, RunStage } from "@wxbase/contracts";
 
 export type Item = {
   id: string;
@@ -20,6 +20,9 @@ export type Item = {
   archived?: boolean;
   /** It looks like a copy of another item. */
   duplicate?: boolean;
+  /** Step 2.20: where it stands while it is open, and a second line, for the long list. */
+  stage?: RunStage;
+  line?: string;
 };
 
 /** A person the example names, with an id, row S7b. The lab's people, Ana and Ben, are among them. */

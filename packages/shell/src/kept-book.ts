@@ -54,6 +54,18 @@ export type BookOptions = {
 const bookKey = (user: string) => `wx.kept.${user}`;
 const deviceKey = "wx.device";
 const newDevice = () => Math.random().toString(36).slice(2, 8).padEnd(6, "0");
+/** This device's own mark: six letters and numbers, made once, that say nothing of the device. */
+export function deviceMark(store: KeyStore): string {
+  const id = store.getItem(deviceKey);
+  if (id && /^[0-9a-z]{6}$/.test(id)) return id;
+  const made = newDevice();
+  try {
+    store.setItem(deviceKey, made);
+  } catch {
+    // No room on the device. It has this mark until the page goes.
+  }
+  return made;
+}
 
 export function keptBook({ store, user, project, parts, had, now = Date.now }: BookOptions) {
   const mine = (r: Pick<Row, "p" | "k">) => (ofPerson(r.k) ? r.p === undefined : r.p === project);
@@ -66,17 +78,16 @@ export function keptBook({ store, user, project, parts, had, now = Date.now }: B
       return { rows: [], read: {} };
     }
   };
-  const close = (b: Book) => store.setItem(bookKey(user), JSON.stringify(b));
-  const device = (): string => {
-    const id = store.getItem(deviceKey);
-    if (id && /^[0-9a-z]{6}$/.test(id)) return id;
-    const made = newDevice();
-    store.setItem(deviceKey, made);
-    return made;
+  const close = (b: Book) => {
+    try {
+      store.setItem(bookKey(user), JSON.stringify(b));
+    } catch {
+      // No room on the device. The page goes on with what the person changed.
+    }
   };
   /** The next time, after every one the book holds, by the server's clock when it is known. */
   const stamper = (b: Book) => {
-    const id = device();
+    const id = deviceMark(store);
     let last = { t: Number.NEGATIVE_INFINITY, n: 0 };
     for (const r of b.rows) {
       const t = keptTime(r.a);
@@ -197,6 +208,8 @@ export function keptBook({ store, user, project, parts, had, now = Date.now }: B
       const b = open();
       const read = project ?? "";
       const serverNow = Date.parse(answer.now);
+      // Step 2.24: another tab forgot it all after the server made this answer. What it brings is what was forgotten.
+      if (b.forgot && serverNow < Date.parse(b.forgot)) return true;
       const last = b.read[read];
       // Away longer than a thing taken away is remembered, or never here before: the server's list is the record.
       const record = last === undefined || serverNow - Date.parse(last) > KEPT_GONE_DAYS * DAY;

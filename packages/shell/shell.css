@@ -104,10 +104,29 @@ html:has(.wx-shell) body {
   top: calc(50% - var(--wx-line));
   height: calc(var(--wx-line) * 2);
 }
-.wx-edge:hover .wx-edge-line,
 .wx-edge:focus-visible .wx-edge-line,
 .wx-edge:active .wx-edge-line {
   opacity: 1;
+}
+/* Step 2.25: its line is its focus mark. The ring's own gap drew two pale stripes beside it, over the float's side. */
+.wx-edge:focus-visible {
+  box-shadow: none;
+}
+/* Step 2.25: only where something can point. A phone keeps a touched thing hovered, and the line stayed on the sheet. */
+@media (hover: hover) {
+  .wx-edge:hover .wx-edge-line {
+    opacity: 1;
+  }
+}
+/* A float's corners are round, and so are a sheet's top ones, so the line stops where the curve begins. */
+[data-float] > .wx-edge[data-axis="x"] .wx-edge-line {
+  top: var(--wx-radius-lg);
+  bottom: var(--wx-radius-lg);
+}
+[data-float] > .wx-edge[data-axis="y"] .wx-edge-line,
+[data-sheet] > .wx-edge .wx-edge-line {
+  left: var(--wx-radius-lg);
+  right: var(--wx-radius-lg);
 }
 .wx-edge:focus-visible .wx-edge-line {
   background: var(--wx-text);
@@ -121,6 +140,87 @@ html:has(.wx-shell) body {
   border-radius: var(--wx-radius-lg);
   background: var(--wx-border-2);
   transition: background-color var(--wx-press) var(--wx-ease-out);
+}
+/* Step 2.25, row S17: a phone's sheet drags by its top edge. The grip lies along it, in the head's own padding. */
+.wx-edge[data-axis="y"] .wx-edge-grip {
+  top: auto;
+  bottom: var(--wx-line);
+  left: calc(50% - var(--wx-space-5));
+  width: calc(var(--wx-space-5) * 2);
+  height: calc(var(--wx-line) * 4);
+}
+[data-sheet] > .wx-edge {
+  top: calc(var(--wx-space-4) * -1);
+  left: 0;
+  right: 0;
+  height: calc(var(--wx-space-4) + var(--wx-space-2));
+}
+[data-sheet] > .wx-edge .wx-edge-line {
+  top: var(--wx-space-4);
+}
+/* The one sign that the sheet drags, so it stands out as much as a control must: 3 to 1. */
+[data-sheet] > .wx-edge .wx-edge-grip {
+  background: var(--wx-text-2);
+}
+/* Step 2.21: a record's page is cards on the page's own ground, so more below fades out, as a float's body is shaded. */
+[data-record-body],
+[data-record-panel="sections"] {
+  /* What is brought into view, by a press or by Tab, stops above the fade and not under it. */
+  scroll-padding-bottom: var(--wx-space-6);
+}
+[data-record-body][data-more-below],
+[data-record-panel="sections"][data-more-below] {
+  mask-image: linear-gradient(to top, transparent, var(--wx-fade-ink) var(--wx-space-6));
+}
+/* Step 2.31, row S14: a record's buttons come again under a long report. A form that was opened there stays, however short the
+   record is by then. */
+[data-record-again]:has(> :empty),
+[data-record-again]:not([data-on]):not(:has([data-actions-said])) {
+  display: none;
+}
+/* Step 2.21: Windows smooths letters with color at their edges. On a thin upright line that is all there is to see, so a
+   drawing's boxes looked blue on one side and red on the other. On a layer of its own it is smoothed in gray. */
+.wx-drawing {
+  will-change: transform;
+}
+/* Step 2.21: a drawing with nothing behind its lines is black on nothing, and vanished in a dark look. It gets white paper. */
+.wx-picture {
+  background: var(--wx-picture-paper);
+  color-scheme: light;
+}
+/* Step 2.25: the Brief's pills scroll in a strip that ends where the first one starts, so a ring around it was cut flat at its
+   left. It is drawn inside the pill, as a list's row draws it. */
+[data-way] button:focus-visible {
+  outline-offset: calc((var(--wx-focus-width) + var(--wx-line)) * -1);
+  box-shadow: none;
+}
+/* Step 2.25, row S14: more names follow past the right edge of a phone's top row, so that edge fades out. */
+[data-region="tabs"][data-more],
+[data-kept-lines] > [data-more],
+[data-long-table] > [data-more],
+[data-picture] > [data-more] {
+  mask-image: linear-gradient(to left, transparent, var(--wx-fade-ink) var(--wx-space-6));
+}
+/* Step 2.30: the names before it fade too, beside Needs you, which stays put. A cut name stood there, like "er". */
+[data-region="tabs"][data-more-before] [data-tab-stays]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 100%;
+  width: var(--wx-space-6);
+  pointer-events: none;
+  background: linear-gradient(to right, var(--wx-bg), transparent);
+}
+/* Step 2.31, rows S14 and F11, his pick on phone-pills, Dec 27: "Yes, one sign for both rows". The pills under that row fade as it
+   does. The line under them does not. A pill is a little shorter for it, so the next one's number still shows before the fade. */
+:is([data-way], [data-strip-sections], [data-strip-filters])[data-more] {
+  mask-image: linear-gradient(var(--wx-fade-ink), var(--wx-fade-ink)), linear-gradient(to left, transparent, var(--wx-fade-ink) var(--wx-space-6));
+  mask-size: 100% var(--wx-line), 100% 100%;
+  mask-position: bottom;
+  mask-repeat: no-repeat;
+}
+[data-way] {
+  --wx-next-pill: calc(var(--wx-space-6) + var(--wx-space-5));
 }
 .wx-edge:hover .wx-edge-grip,
 .wx-edge:focus-visible .wx-edge-grip,

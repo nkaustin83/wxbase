@@ -46,9 +46,10 @@ const DecideCard = z.object({
    * Row F1, Nate's answer on waits-on-me, Dec 6: "Open it. The call opens the thing, where its own actions are". Who the
    * card waits on, by the id the app gives a person. When that person is the one looking, the Brief leads with Open it,
    * not the call, so no card tells a person to remind themselves. His note: "Open it is the floor. A port can give the
-   * card a better call." `call` is that better call, for them.
+   * card a better call." `call` is that better call, for them. Step 2.22: `says` is the app's own words over Open it, like "Read
+   * the report, then accept it or send it back." Left out, the card says "It waits on you. Open it." With a call, the call's own words lead.
    */
-  waitsOn: z.object({ who: Id, call: Call.optional() }).optional(),
+  waitsOn: z.object({ who: Id, call: Call.optional(), says: Words.optional() }).optional(),
   /**
    * Step 1.94, row F1, Lines' door 26, Nate's pick on card-opens, Dec 22: "Yes, the card may name what it opens". What Open
    * it opens, when that is not the thing the card is about, like a page of the app's own, by placeRef. The note, the pin, the

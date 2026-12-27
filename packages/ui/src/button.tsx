@@ -26,7 +26,10 @@ const edges = {
   end: "-mr-3 border-x-0 pl-[calc(var(--wx-space-3)+var(--wx-line)*2)]",
 } as const;
 
-/** A button. It answers a press with a small give, row L6. */
+/**
+ * A button. It answers a press with a small give, row L6. Step 2.22: it is never narrower than its longest word. A card lets its
+ * words break anywhere, and its buttons took that from it, so in a tight row they broke in the middle of a word.
+ */
 export function Button({ tone = "plain", verb = false, edge, type = "button", className, ...rest }: ButtonProps) {
   return (
     <button
@@ -34,7 +37,7 @@ export function Button({ tone = "plain", verb = false, edge, type = "button", cl
       data-wx-never-folded={verb ? "verb" : undefined}
       data-edge={edge}
       className={cx(
-        "wx-btn inline-flex items-center justify-center gap-2 rounded-sm border px-3 py-1 text-sm leading-normal disabled:cursor-not-allowed disabled:opacity-50",
+        "wx-btn inline-flex items-center justify-center gap-2 rounded-sm border px-3 py-1 text-sm leading-normal wrap-break-word disabled:cursor-not-allowed disabled:opacity-50",
         tones[tone],
         edge && edges[edge],
         className,

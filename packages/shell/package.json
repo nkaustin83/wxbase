@@ -1,6 +1,6 @@
 {
   "name": "@wxbase/shell",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./draft-fit": "./src/draft-fit.ts",
     "./shell.css": "./shell.css",
-    "./page.css": "./page.css"
+    "./page.css": "./page.css",
+    "./all.css": "./all.css"
   },
   "sideEffects": [
     "*.css"

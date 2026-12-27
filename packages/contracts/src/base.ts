@@ -52,18 +52,22 @@ export const sameActor = (a: Actor, b: Actor): boolean => (a.kind === "person" &
 export const Asking = z.strictObject({ who: Actor, project: Id.optional() });
 export type Asking = z.infer<typeof Asking>;
 
+const GONE = "That is gone.";
 /**
  * Step 2.11: what an app throws from a read when the thing is gone, so the page says so, row S7e. Any other failure is a read
- * that did not work, and the page says that, with a way to try again.
+ * that did not work, and the page says that, with a way to try again. Step 2.22: its words are read by a person, so give a reason
+ * in whole sentences, like "It was merged into the March order." With none given, the page says only that it is gone.
  */
 export class Gone extends Error {
   override readonly name = "Gone";
-  constructor(says = "That is gone.") {
+  constructor(says = GONE) {
     super(says);
   }
 }
 /** Whether a failed read says the thing is gone. By its name, so a second copy of this package in a page is read the same way. */
 export const isGone = (e: unknown): boolean => e instanceof Error && e.name === "Gone";
+/** Step 2.22: the app's own reason that a thing is gone, or none when it gave none. */
+export const goneSays = (e: unknown): string | undefined => (e instanceof Error && isGone(e) && e.message !== GONE ? e.message.trim() || undefined : undefined);
 
 /** Where a thing lives: an app, a type, and an id. This is what a request names. Row A2. */
 export const Pointer = z.strictObject({ app: Slug, type: Slug, id: Id });
@@ -172,11 +176,30 @@ export function said(text: string, ...records: readonly Ref[]): Sentence {
 export const around = (before: string, s: Sentence, after = ""): Sentence =>
   typeof s === "string" ? `${before}${s}${after}` : { text: `${before}${s.text}${after}`, mentions: s.mentions };
 
+/** A day, as 2026-12-26. Step 2.20. */
+export const Day = z.iso.date();
+export type Day = z.infer<typeof Day>;
+
+/** How many there are. An app that can't count them all says at least how many, and never a guess. Step 2.20. */
+export const Count = z.union([z.int().min(0), z.strictObject({ atLeast: z.int().min(1) })]);
+export type Count = z.infer<typeof Count>;
+
+/**
+ * Where a row that leads out goes: a page on another site, https only. Any other kind of address is refused. Step 2.20, planning's
+ * change C4 to the shapes of 0.10.0.
+ */
+export const OutsideAddress = z.url({ protocol: /^https$/, error: "a row leads out to a web page, https only" });
+export const isOutsideAddress = (s: string): boolean => OutsideAddress.safeParse(s).success;
+/** What a row opens: a record, which opens as a float, or a page outside, like a commit on GitHub. It is never nothing, row S5. */
+export const Opens = z.union([Ref, z.strictObject({ address: OutsideAddress })]);
+export type Opens = z.infer<typeof Opens>;
+
 /**
  * One labeled value, and what it opens. Row S5, as amended Dec 4: every row opens a float.
- * What it opens is required, so a number never ships without it.
+ * What it opens is required, so a number never ships without it. Step 2.20: it may be a page outside, and two rows of one name may
+ * have an `id` each, and a second `line` to tell them apart.
  */
-export const Row = z.object({ label: Words, value: z.string(), opens: Ref });
+export const Row = z.object({ id: Id.optional(), label: Words, value: z.string(), line: Words.optional(), opens: Opens });
 export type Row = z.infer<typeof Row>;
 
 /**

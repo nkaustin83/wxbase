@@ -2,6 +2,7 @@ import type { Heard, Ref } from "@wxbase/contracts";
 import { Button, cx } from "@wxbase/ui";
 import { useState } from "react";
 import { CollectionFrame } from "./layouts";
+import { moreRef } from "./more-right";
 import { Sentences } from "./sentences";
 import { OnStrip, useStripSlot } from "./strip";
 import { TalkMark } from "./talk";
@@ -91,7 +92,7 @@ export function ChannelsPlace({
     <>
     {slot ? (
       <OnStrip>
-        <div role="group" aria-label="What Channels shows" data-strip-filters="" className="flex h-[calc(var(--wx-space-6)+var(--wx-space-2)+var(--wx-line))] items-center gap-2 overflow-x-auto border-b border-border px-3 [scrollbar-width:none]">
+        <div ref={moreRef} role="group" aria-label="What Channels shows" data-strip-filters="" className="flex h-[calc(var(--wx-space-6)+var(--wx-space-2)+var(--wx-line))] items-center gap-2 overflow-x-auto border-b border-border px-3 [scrollbar-width:none]">
           {talkFilters.map((f) => (
             <button
               key={f.id}

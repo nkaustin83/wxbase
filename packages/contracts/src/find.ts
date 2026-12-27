@@ -4,7 +4,7 @@
 // may run it over what it holds in memory, as the demo engine does. Case and accents fold. Every word must hit, in any
 // order. The name ranks first. Typos are a fallback in every kind but numbers.
 import { z } from "zod";
-import { Id, Ref, Slug, When, Words } from "./base";
+import { Count, Day, Id, Ref, Slug, When, Words } from "./base";
 
 /**
  * What the search call takes, after who is asking. The words are text: no wildcard and no pattern in them means anything. Step
@@ -14,6 +14,9 @@ export const Search = z.strictObject({
   words: z.string().trim().min(1, "needs words").max(200, "200 letters at most"),
   /** Only these kinds, when the person narrowed it. */
   kinds: z.array(Slug).optional(),
+  /** Step 2.20: only what is of these days, each day in it. The page asks this only of an app that said `dated`. */
+  from: Day.optional(),
+  to: Day.optional(),
   /** How many of each kind to send. */
   per: z.number().int().min(1).max(500),
   /** Where Show all picks up, for one kind. */
@@ -62,7 +65,8 @@ export type Hit = z.infer<typeof Hit>;
 export const KindFound = z.strictObject({
   kind: Slug,
   words: Words,
-  count: z.union([z.number().int().min(0), z.literal("many")]),
+  /** Step 2.20: `atLeast` for an app that stops counting. "many" says that there are more, and not how many. */
+  count: z.union([Count, z.literal("many")]),
   /** On a Show all page, how many of this kind the pages before it sent. */
   before: z.number().int().min(1).optional(),
   /** Where Show all picks up. Needed whenever the count is more than the hits sent so far. */
@@ -70,15 +74,19 @@ export const KindFound = z.strictObject({
 });
 export type KindFound = z.infer<typeof KindFound>;
 
-/** What the app answers. Every hit's kind is listed, and no kind hides a match: more than it sends means a way to the rest. */
-export const Found = z.strictObject({ kinds: z.array(KindFound), hits: z.array(Hit) }).superRefine((f, ctx) => {
+/**
+ * What the app answers. Every hit's kind is listed, and no kind hides a match: more than it sends means a way to the rest. Step 2.20:
+ * `dated` says that the app can keep to the days asked for, and did. Without it the page offers no days, since a filter that does
+ * nothing is a dead end, row S5.
+ */
+export const Found = z.strictObject({ kinds: z.array(KindFound), hits: z.array(Hit), dated: z.literal(true).optional() }).superRefine((f, ctx) => {
   const listed = new Set(f.kinds.map((k) => k.kind));
   if (listed.size !== f.kinds.length) ctx.addIssue({ code: "custom", message: "a kind is listed twice" });
   for (const h of f.hits) if (!listed.has(h.kind)) ctx.addIssue({ code: "custom", message: `a hit's kind, ${h.kind}, is not listed` });
   for (const k of f.kinds) {
     const sent = (k.before ?? 0) + f.hits.filter((h) => h.kind === k.kind).length;
     if (typeof k.count === "number" && k.count < sent) ctx.addIssue({ code: "custom", message: `${k.words} counts ${k.count} and has sent ${sent}` });
-    if ((k.count === "many" || k.count > sent) && !k.cursor) ctx.addIssue({ code: "custom", message: `${k.words} found more than it sent, with no way to the rest` });
+    if ((typeof k.count !== "number" || k.count > sent) && !k.cursor) ctx.addIssue({ code: "custom", message: `${k.words} found more than it sent, with no way to the rest` });
   }
 });
 export type Found = z.infer<typeof Found>;

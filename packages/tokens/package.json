@@ -1,6 +1,6 @@
 {
   "name": "@wxbase/tokens",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -9,6 +9,7 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./first-look.js": "./first-look.js",
     "./fonts.css": "./fonts.css",
     "./fonts/*": "./fonts/*",
     "./tailwind.css": "./tailwind.css"

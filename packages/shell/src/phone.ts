@@ -12,5 +12,10 @@ const watchPhone = (change: () => void) => {
 };
 /** True on a phone's width, now. For code that runs on a press, not while drawing. */
 export const phoneNow = (): boolean => window.matchMedia(PHONE).matches;
+/**
+ * Step 2.24: whether the machine itself is a phone, as far as a page can tell: it is touched, and its screen is small. A narrow window on
+ * a computer is no phone, and a phone held on its side still is.
+ */
+export const onPhone = (): boolean => window.matchMedia("(pointer: coarse)").matches && Math.min(window.screen.width, window.screen.height) < Number.parseFloat(breakpoints.desk);
 /** True on a phone's width, and drawn again when that changes. */
 export const usePhone = () => useSyncExternalStore(watchPhone, phoneNow, () => false);

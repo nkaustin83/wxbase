@@ -46,6 +46,10 @@ export type RunTrouble = z.infer<typeof RunTrouble>;
 export const Run = z.object({
   id: Id,
   title: Sentence,
+  /** Step 2.24: a second line under its name in a list, like the feature it works on. */
+  line: Words.optional(),
+  /** Step 2.24: when the app last heard from it. The page says how long ago that is, and keeps it true. */
+  heard: When.optional(),
   stage: RunStage,
   trouble: RunTrouble,
   /**
@@ -128,6 +132,8 @@ export type Output = z.infer<typeof Output>;
  * One line of the trail. Row S7b, as amended Dec 4.
  * Who did it, from the one list of actors. What they did. The run it was part of. The act, a request with its caller,
  * when it changed something. How to take it back. When the line is an act, the one who did it is its caller.
+ * Step 2.26: the Work pane shows Undo beside a line that has its `act` and a `takeBack` of undo. Once it is undone, answer that
+ * line with a `takeBack` of none, and put the line that says so on the same run.
  */
 export const HistoryEntry = z
   .object({ id: Id, at: When, who: Actor, did: Sentence, run: Id.optional(), act: Act.optional(), takeBack: TakeBack })
@@ -142,8 +148,35 @@ export type HistoryEntry = z.infer<typeof HistoryEntry>;
 export const Badge = z.object({ label: Words, tone: z.enum(["info", "good", "caution", "failure"]).optional() });
 export type Badge = z.infer<typeof Badge>;
 
-/** A group of rows on a view. Every row opens what it names. Row S5. */
-export const Section = z.object({ label: Words.optional(), rows: z.array(Row).min(1, "a section has at least one row") });
+/** Where a picture comes from: a path on the app's own server, like /pictures/42, or a page address with https. */
+export const isPictureSource = (s: string): boolean => /^\/(?![/\\])/.test(s) || /^https:\/\/[^/\s]/i.test(s);
+
+/**
+ * Step 2.21: a picture or a drawing on a view. alt says what it shows, for someone who can't see it, and the page says it too
+ * when the picture doesn't load. says is a line under it. wide and tall are its own size, so the page keeps its room while it
+ * loads. The app says who may see one: it gives heldBack, in its own words, in place of one this person may not see. Its
+ * server checks that again when the page asks for the picture, since an address can be passed on.
+ * Never pass on an address an agent wrote: the page would ask that host for it, and so tell it that a person is reading.
+ */
+export const Picture = z.union([
+  z.strictObject({
+    src: z.string().refine(isPictureSource, "a picture comes from the app's own server, or from an https address"),
+    alt: Words,
+    says: Words.optional(),
+    wide: z.number().int().positive().optional(),
+    tall: z.number().int().positive().optional(),
+  }),
+  z.strictObject({ heldBack: Words }),
+]);
+export type Picture = z.infer<typeof Picture>;
+
+/**
+ * A group on a view. Every row opens what it names. Row S5. Step 2.21: a section may hold long words too, such as a report,
+ * and pictures. text is drawn whole, with its paragraphs, lists, code and text drawings, and it is never markup that runs.
+ */
+export const Section = z
+  .object({ label: Words.optional(), rows: z.array(Row), text: z.string().regex(/\S/, "long words cannot be empty").optional(), pictures: z.array(Picture).optional() })
+  .refine((s) => s.rows.length > 0 || s.text !== undefined || !!s.pictures?.length, { path: ["rows"], message: "a section has at least one row, words, or a picture" });
 export type Section = z.infer<typeof Section>;
 
 /**
@@ -153,10 +186,20 @@ export type Section = z.infer<typeof Section>;
 export const EntityView = z.object({
   ref: Ref,
   title: Words,
+  /**
+   * Step 2.21: plain facts with nothing behind them to open, said in words under the title, like "On main, by Opus. It took
+   * 42 minutes." Every row still opens something. Nate's pick, Dec 26: "A. No. Say it in words under the title".
+   */
+  says: Words.optional(),
   crumb: z.array(Ref),
   work: WorkState.optional(),
   badges: z.array(Badge),
   sections: z.array(Section),
+  /**
+   * Step 2.20: what the page says where its history would be when it has none, in the app's own words. False for a thing that has no
+   * history at all, like a list, and then nothing stands there. With neither, the base says that nothing has happened to it yet.
+   */
+  history: z.union([z.strictObject({ none: Words }), z.literal(false)]).optional(),
   actions: z.array(Id),
   evidence: z.array(Evidence).min(1, "a view shows its evidence"),
 });

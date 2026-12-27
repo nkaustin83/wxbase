@@ -1,18 +1,22 @@
-import { type EntityView, isGone, isNote, type Pointer, type Ref } from "@wxbase/contracts";
+import { type EntityView, goneSays, isGone, isNote, type Opens, type Pointer, type Ref } from "@wxbase/contracts";
 import { Button, cx, FloatFrame, Tag } from "@wxbase/ui";
 import { type PointerEvent, type RefObject, type ReactNode, useEffect, useRef, useState } from "react";
 import { Edge } from "./edge";
+import { EndsTogether } from "./ends-together";
 import { NotRead } from "./not-read";
 import { NoteMark } from "./notes";
 import { usePhone } from "./phone";
 import { TalkMark } from "./talk";
 import { useFitWidth } from "./fit-width";
+import { SectionWords } from "./long";
 import { opensRef } from "./opens";
+import { recordOpened, RowLeads, RowName, RowOpens, rowKey } from "./outside";
 import { Sentences } from "./sentences";
 import { FloatGuard } from "./stopped";
 import type { RailItem } from "./rail";
+import { formActionOf } from "./form";
 import { holdsUnsent, nameUnsent, type UnsentPlace, useUnsentVersion } from "./unsent";
-import { type Box, drawAt, type FloatEdge, FLOAT_MIN, moveTo, openAt, resizeFloat, type Side, snapAt, snapRect, tallest } from "./geometry";
+import { type Box, drawAt, type FloatEdge, FLOAT_MIN, FLOAT_NARROW, moveTo, openAt, resizeFloat, sheetHeight, type Side, snapAt, snapRect, tallest } from "./geometry";
 
 // Floats and drill. Step 1.10. Row S2: opening anything never leaves the layout. Row S5: every row and every figure
 // opens a float, and a row inside a float opens the next one. Row S7a: a float can be pinned.
@@ -67,6 +71,8 @@ const lastsOf = (item: FloatItem, words: number): string => (item.pinned ? LASTS
  */
 export type FloatView = EntityView | "missing" | "unread";
 const unopened = (e: unknown): "missing" | "unread" => (isGone(e) ? "missing" : "unread");
+/** What stands where a gone thing would: why it is gone, as the app says it, or the base's own words. */
+export const goneLine = (why: string | undefined): string => (why ? `It is gone. ${why}` : "This app cannot open it.");
 const viewOf = (v: FloatView | undefined): EntityView | null => (v && typeof v !== "string" ? v : null);
 
 /** What a person did with a float, for their usage. Row S10. */
@@ -102,6 +108,9 @@ export type FloatUse = {
 export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: FloatUse = {}, initial: readonly FloatItem[] = []) {
   const [floats, setFloats] = useState<FloatItem[]>(() => [...initial]);
   const [views, setViews] = useState<Record<string, FloatView>>({});
+  const [aside, setAside] = useState(false);
+  // Step 2.22: why each gone one is gone, in the app's words.
+  const [whyGone, setWhyGone] = useState<Record<string, string | undefined>>({});
   const [box, setBox] = useState<Box>({ width: 0, height: 0 });
   const [ghost, setGhost] = useState<Side | null>(null);
   // Row S23: what Clear all floats closed, until another float opens or the place changes. Bring them back returns it.
@@ -121,7 +130,10 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
       asked.current.add(f.key);
       void resolve(f.ref)
         .then((v) => setViews((vs) => ({ ...vs, [f.key]: v })))
-        .catch((e: unknown) => setViews((vs) => ({ ...vs, [f.key]: unopened(e) })));
+        .catch((e: unknown) => {
+          setViews((vs) => ({ ...vs, [f.key]: unopened(e) }));
+          setWhyGone((w) => ({ ...w, [f.key]: goneSays(e) }));
+        });
     }
   }, [floats, views, resolve, talkOnly]);
 
@@ -136,6 +148,8 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
+      // Step 2.25: a sheet that stepped aside for the work is not on the screen, so Esc is not for it.
+      if (document.querySelector("[data-sheet][data-aside]")) return;
       setFloats((fs) => {
         const t = topOf(fs);
         return t ? fs.filter((f) => f.key !== t.key) : fs;
@@ -155,6 +169,7 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
     const key = keyOf(ref);
     use.open?.(ref);
     setCleared(null);
+    setAside(false);
     const at = layer.current?.getBoundingClientRect();
     const sideAt = sideLayer.current?.getBoundingClientRect();
     const fromSide = !!(from && sideAt && from.left >= sideAt.left && from.right <= sideAt.right && from.top >= sideAt.top && from.bottom <= sideAt.bottom);
@@ -182,7 +197,11 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
   };
   return {
     floats,
+    /** Step 2.25: a phone's sheet is out of the way while The work is open. What a person opens or calls up next is in front. */
+    aside,
+    stepAside: setAside,
     views,
+    whyGone,
     box,
     ghost,
     top: topOf(floats),
@@ -260,6 +279,7 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
     },
     bringBack() {
       if (!cleared) return;
+      setAside(false);
       setFloats(cleared);
       setCleared(null);
     },
@@ -273,6 +293,7 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
       setCleared(null);
     },
     front(key: string) {
+      setAside(false);
       setFloats((fs) => (topOf(fs)?.key === key ? fs : fs.map((f) => (f.key === key ? { ...f, z: nextZ(fs) } : f))));
     },
     pin(key: string) {
@@ -304,6 +325,18 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
 
 export type Floats = ReturnType<typeof useFloats>;
 
+/** The marks beside a row that opens a record: its channel's, when the row names its thing by its name, and its note's. */
+function RowMarks({ label, opens }: { label: string; opens: Opens }) {
+  const of = recordOpened(opens);
+  if (!of) return null;
+  return (
+    <>
+      {label === of.label ? <TalkMark of={of} className="mr-2" /> : null}
+      <NoteMark of={of} />
+    </>
+  );
+}
+
 /** One view's body: where it is, its badges, sections of rows that open the next float, and where it came from. */
 export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref, from: DOMRect) => void }) {
   return (
@@ -317,6 +350,7 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
           ))}
         </nav>
       ) : null}
+      {view.says ? <p data-record-says="" className="m-0 text-text-2 wrap-anywhere"><Sentences words={view.says} /></p> : null}
       {view.badges.length ? (
         <div className="flex flex-wrap gap-2">
           {view.badges.map((b) => (
@@ -333,23 +367,16 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
       {view.sections.map((s, i) => (
         <section key={s.label ?? i} aria-label={s.label ?? view.title} className="col-span-full grid grid-cols-subgrid gap-y-1">
           {s.label ? <h3 className="col-span-full m-0 text-xs font-label text-text-2">{s.label}</h3> : null}
+          <SectionWords of={s} />
           <ul className="col-span-full m-0 grid list-none grid-cols-subgrid p-0">
             {s.rows.map((r) => (
-              <li key={`${r.label}${keyOf(r.opens)}`} className="relative col-span-full grid grid-cols-subgrid items-center border-b border-border last:border-b-0">
-                <button
-                  type="button"
-                  data-row=""
-                  ref={opensRef(r.opens)}
-                  onClick={(e) => onOpen(r.opens, e.currentTarget.getBoundingClientRect())}
-                  aria-label={`${r.label}: ${r.value}. Opens ${r.opens.label}.`}
-                  className="wx-btn col-span-3 grid grid-cols-subgrid py-1 text-left hover:bg-bg-2"
-                >
-                  <span className="pr-4 wrap-anywhere">{r.label}</span>
-                  <span className="text-text-2 wrap-anywhere"><Sentences words={r.value} /></span>
-                </button>
+              <li key={rowKey(r)} className="relative col-span-full grid grid-cols-subgrid items-center border-b border-border last:border-b-0">
+                <RowOpens opens={r.opens} says={`${r.label}: ${r.value}`} onOpen={onOpen} className="col-span-3 grid grid-cols-subgrid py-1 hover:bg-bg-2">
+                  <RowName label={r.label} line={r.line} className="pr-4 wrap-anywhere" />
+                  <span className="text-text-2 wrap-anywhere"><Sentences words={r.value} /><RowLeads opens={r.opens} /></span>
+                </RowOpens>
                 {/* Row S7e: the speech mark sits beside the row's own button, on a row that names its thing by its name. */}
-                {r.label === r.opens.label ? <TalkMark of={r.opens} className="mr-2" /> : null}
-                <NoteMark of={r.opens} />
+                <RowMarks label={r.label} opens={r.opens} />
               </li>
             ))}
           </ul>
@@ -382,7 +409,8 @@ function Body({ view, f, inside, of, item, stacked }: { view: FloatView | undefi
   if (isNote(of) && f.notes) return <>{f.notes.body(of)}</>;
   // Row S7e: a float on its channel shows the channel. So does a gone record's.
   if (onTalk(f, item, view) && f.talk) return <>{f.talk.body(of, item.line, stacked, item.at)}</>;
-  if (view === "missing") return <p className="m-0 text-text-2">This app cannot open it.</p>;
+  // Step 2.22: the app's own reason, when it gave one.
+  if (view === "missing") return <p className="m-0 text-text-2"><Sentences words={goneLine(f.whyGone[item.key])} /></p>;
   if (view === "unread") return <NotRead says="It could not be read." again={() => f.readAgain(item.key)} />;
   if (!view) return <p className="m-0 text-text-2">Opening.</p>;
   return <EntityBody view={view} onOpen={(r, from) => f.open(r, from, inside)} />;
@@ -468,6 +496,7 @@ function FloatWindow({ item, view, f }: { item: FloatItem; view: FloatView | und
         crumb={crumbOf(f, item, view)}
         title={viewOf(view)?.title ?? item.ref.label}
         lasts={lastsOf(item, words)}
+        narrow={(snapped?.w ?? drawn.w) < FLOAT_NARROW}
         onClose={() => f.close(item.key)}
         drag={{ onPointerDown, onPointerMove, onPointerUp }}
         footer={footless(f, item, view) ? undefined : <Foot f={f} item={item} />}
@@ -532,38 +561,43 @@ function Foot({ f, item }: { f: Floats; item: FloatItem }) {
   return (
     // Step 1.95, row S16: a narrow float gives these two or three lines, and each line starts where the float's words start.
     <div className="wx-hang flex min-w-0 flex-1 flex-wrap gap-2">
-      {f.rail ? (
-        <Button tone="quiet" data-pin-toggle="" data-or={f.rail.has(item.ref) ? "Pin to the rail" : "Unpin from the rail"} onClick={() => f.rail?.toggle(item.ref)}>
-          {f.rail.has(item.ref) ? "Unpin from the rail" : "Pin to the rail"}
-        </Button>
-      ) : null}
-      {f.tray ? (
-        <Button tone="quiet" data-float-tray="" data-or={f.tray.has(item.ref) ? "Add to the tray" : "Take out of the tray"} onClick={() => f.tray?.toggle(item.ref)}>
-          {f.tray.has(item.ref) ? "Take out of the tray" : "Add to the tray"}
-        </Button>
-      ) : null}
-      {/* Row S28, Nate's answer on Dec 5: "A float's foot: Add a note, beside Pin to the rail and Add to the tray" */}
-      {f.notes && !note ? (
-        <Button tone="quiet" data-note-add="" onClick={() => f.notes?.add(item.ref)}>
-          Add a note
-        </Button>
-      ) : null}
-      {/* Row S7e, Nate's answer on Dec 5: its channel, at a float's foot beside Add a note, and in right click. */}
-      {talks ? (
-        <Button tone="quiet" data-talk-toggle="" data-or={item.talk ? "Open its channel" : "Back to the record"} onClick={() => f.showTalk(item.key, !item.talk)}>
-          {item.talk ? "Back to the record" : "Open its channel"}
-        </Button>
-      ) : null}
-      {f.notes && note ? (
-        <Button tone="quiet" edge="end" data-note-ask-remove="" className="ml-auto" onClick={() => setRemoving(item.key)}>
-          Remove the note
-        </Button>
-      ) : null}
-      {f.openFull && !note ? (
-        <Button tone="plain" data-open-full="" className="ml-auto" onClick={() => f.openFull?.(item.key)}>
-          Open the full record
-        </Button>
-      ) : null}
+      <EndsTogether
+        rest={[
+          f.rail ? (
+            <Button key="rail" tone="quiet" data-pin-toggle="" data-or={f.rail.has(item.ref) ? "Pin to the rail" : "Unpin from the rail"} onClick={() => f.rail?.toggle(item.ref)}>
+              {f.rail.has(item.ref) ? "Unpin from the rail" : "Pin to the rail"}
+            </Button>
+          ) : null,
+          f.tray ? (
+            <Button key="tray" tone="quiet" data-float-tray="" data-or={f.tray.has(item.ref) ? "Add to the tray" : "Take out of the tray"} onClick={() => f.tray?.toggle(item.ref)}>
+              {f.tray.has(item.ref) ? "Take out of the tray" : "Add to the tray"}
+            </Button>
+          ) : null,
+          // Row S28, Nate's answer on Dec 5: "A float's foot: Add a note, beside Pin to the rail and Add to the tray"
+          f.notes && !note ? (
+            <Button key="note" tone="quiet" data-note-add="" onClick={() => f.notes?.add(item.ref)}>
+              Add a note
+            </Button>
+          ) : null,
+          // Row S7e, Nate's answer on Dec 5: its channel, at a float's foot beside Add a note, and in right click.
+          talks ? (
+            <Button key="talk" tone="quiet" data-talk-toggle="" data-or={item.talk ? "Open its channel" : "Back to the record"} onClick={() => f.showTalk(item.key, !item.talk)}>
+              {item.talk ? "Back to the record" : "Open its channel"}
+            </Button>
+          ) : null,
+        ]}
+        end={
+          f.notes && note ? (
+            <Button tone="quiet" edge="end" data-note-ask-remove="" className="ml-auto" onClick={() => setRemoving(item.key)}>
+              Remove the note
+            </Button>
+          ) : f.openFull && !note ? (
+            <Button tone="plain" data-open-full="" className="ml-auto" onClick={() => f.openFull?.(item.key)}>
+              Open the full record
+            </Button>
+          ) : null
+        }
+      />
     </div>
   );
 }
@@ -591,7 +625,8 @@ export function floatsInRail(f: Floats, phone = false): RailItem[] {
 export function unsentInRail(places: readonly UnsentPlace[], f: Floats, name: (ref: Ref) => string = (r) => r.label): RailItem[] {
   return places.flatMap((p): RailItem[] => {
     const ref = p.ref;
-    if (!ref || f.floats.some((fl) => fl.key === p.key)) return [];
+    // Step 2.22: a form's words are on a card or a record's page, not in a float.
+    if (!ref || formActionOf(p) !== null || f.floats.some((fl) => fl.key === p.key)) return [];
     return [{ id: `unsent-${p.key}`, glyph: "✎", label: name(ref), onSelect: () => (p.boxes.includes("talk") ? f.openTalk(ref) : f.open(ref)) }];
   });
 }
@@ -609,16 +644,32 @@ export const clearAllWords = (phone: boolean): string => (phone ? "Clear all she
 function Sheet({ f, items }: { f: Floats; items: readonly FloatItem[] }) {
   // A channel opens tall: its box stays at the foot, and a short sheet leaves no room above it for a line. Taller and
   // Shorter are the person's pick for what is on top, until something else is.
-  const [pick, setPick] = useState<{ key: string; tall: boolean } | null>(null);
+  // Step 2.25, row S17, his pick on narrow-sheet: it is as tall as what it holds, up to the short height, and its top edge drags.
+  const [pick, setPick] = useState<{ key: string; tall: boolean; h?: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const words = useUnsentVersion();
   const item = topOf(items);
   if (!item) return null;
   const view = f.views[item.key];
   const tall = pick?.key === item.key ? pick.tall : onTalk(f, item, view);
+  const h = pick?.key === item.key ? pick.h : undefined;
   const setTall = (next: boolean) => setPick({ key: item.key, tall: next });
+  // A tall one stops a little short of the top, so its edge stays where a finger can take it.
+  const room = () => (box.current?.parentElement?.clientHeight ?? 0) - GAP_STEP;
+  const now = () => box.current?.offsetHeight ?? FLOAT_MIN.h;
+  // Dragged to the top, it is the tall sheet, so its button says Shorter.
+  const size = (asked: number) => setPick(asked >= room() ? { key: item.key, tall: true } : { key: item.key, tall: false, h: sheetHeight(asked, room()) });
   const deeper = items.length > 1;
   return (
-    <div data-sheet={tall ? "tall" : "short"} className={cx("pointer-events-auto absolute inset-x-0 bottom-0 flex", tall ? "h-full" : "h-[60%]")}>
+    <div
+      ref={box}
+      data-sheet={tall ? "tall" : h === undefined ? "short" : "sized"}
+      data-aside={f.aside ? "" : undefined}
+      style={h === undefined ? undefined : { height: h }}
+      // The work steps in front, and the sheet waits as it was. Closing the work brings it back.
+      className={cx("pointer-events-auto absolute inset-x-0 bottom-0", f.aside ? "hidden" : "flex", tall ? "h-[calc(100%-var(--wx-space-4))]" : h === undefined ? "max-h-[60%]" : "max-h-[calc(100%-var(--wx-space-4))]")}
+    >
+      <Edge kind="sheet" label="The sheet's height" axis="y" sign={-1} grip from={now} onDrag={size} onDrop={size} onStep={(dir) => size(now() + dir * GAP_STEP)} onEnd={(end) => size(end === "min" ? 0 : room())} onReset={() => setTall(false)} />
       <NoteMark of={item.ref} />
       <FloatFrame
         crumb={crumbOf(f, item, view)}

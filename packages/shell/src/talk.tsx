@@ -1,7 +1,11 @@
 import { type Actor, type Asking, type Channel, type Heard, isGone, type Landed, type Line, type Person, type Pointer, type Post, type Posted, type Ref, type Sentence, type Surface, textOf } from "@wxbase/contracts";
 import { Button, cx, Tip } from "@wxbase/ui";
 import { createContext, Fragment, type KeyboardEvent, type ReactNode, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { inTime } from "./answer";
+import { listens } from "./listens";
 import type { BriefMarks } from "./brief";
+import { LongWords } from "./long";
+import { hasParts } from "./long-words";
 import { InSentences, Mention, saidPieces } from "./mention";
 import { NotRead } from "./not-read";
 import { Sentences } from "./sentences";
@@ -112,6 +116,8 @@ const notCome =
     isGone(e) ? { ...cs, [k]: "missing" } : cs[k] && typeof cs[k] !== "string" ? cs : { ...cs, [k]: "unread" };
 /** What this person has heard stays as it was, when a read of it does not work. */
 const asBefore = () => undefined;
+/** What the box says when nothing came back. Its words stay in it. */
+const NOT_SAID = "No answer came back, so it may not be there. Look before you press again.";
 
 /** Step 2.12: what was heard, with the Brief's marks as they were when it was asked for. brief-marks.ts says why. */
 type Said = { heard: Heard; askedWith: BriefMarks | undefined };
@@ -136,11 +142,13 @@ export function useTalk(seam: TalkSeam, asking: PersonAsking, o: { newId: () => 
   // open channel read again. Nothing moves on the screen.
   useEffect(
     () =>
-      seam.landed(asking, (l) => {
-        const k = keyOf(l.on);
-        setFresh((f) => ({ ...f, [k]: (f[k] ?? 0) + 1 }));
-        void hearWith(seam, asking, marks).then(setSaid, asBefore);
-      }),
+      listens("a channel's new lines", () =>
+        seam.landed(asking, (l) => {
+          const k = keyOf(l.on);
+          setFresh((f) => ({ ...f, [k]: (f[k] ?? 0) + 1 }));
+          void hearWith(seam, asking, marks).then(setSaid, asBefore);
+        }),
+      ),
     [seam, asking, marks],
   );
   const hear = () => hearWith(seam, asking, marks).then(setSaid, asBefore);
@@ -174,16 +182,26 @@ export function useTalk(seam: TalkSeam, asking: PersonAsking, o: { newId: () => 
     },
     /** Says, changes, or removes a line. Null when it went through, or why not, in words a person reads. */
     async post(on: Pointer, line: Post["line"]): Promise<string | null> {
-      const p = await seam.post({ caller: { ...asking, how: "click", where: o.where }, line });
+      // Step 2.29: one that never answers, or a lost connection, left the box shut for good. The channel is read again, so a line that did go is there.
+      const p = await inTime(seam.post({ caller: { ...asking, how: "click", where: o.where }, line })).catch(() => null);
+      if (!p) {
+        void load(on).catch(() => undefined);
+        return NOT_SAID;
+      }
       if (!p.posted) return p.why;
       // Row S7e: a line that asks the agent gets its answer, as a reply, through the same call, with the agent's caller.
       if (line.do === "say" && line.asks && o.agent) {
-        await load(on);
         const asked = p.line;
-        const words = await o.agent.answer(asked, await seam.talk(asking, on));
-        await seam.post({ caller: { ...asking, who: o.agent.actor, how: "ask", where: o.where }, line: { do: "say", id: o.newId(), to: asked.to, words, names: [], replyTo: asked.replyTo ?? asked.id, answers: asked.id } });
+        const by = o.agent;
+        // The person's line is said, whatever comes of its answer.
+        const answer = async () => {
+          await load(on);
+          const words = await by.answer(asked, await seam.talk(asking, on));
+          await seam.post({ caller: { ...asking, who: by.actor, how: "ask", where: o.where }, line: { do: "say", id: o.newId(), to: asked.to, words, names: [], replyTo: asked.replyTo ?? asked.id, answers: asked.id } });
+        };
+        await inTime(answer()).catch(() => undefined);
       }
-      await load(on);
+      await inTime(load(on)).catch(() => undefined);
       return null;
     },
     newId: o.newId,
@@ -240,7 +258,7 @@ export function LineWords({ words, names, agent }: { words: Sentence; names: rea
       pieces={saidPieces(words)}
       draw={(p, i) =>
         p.to ? (
-          <Mention key={i} to={p.to} mark={p.mark}>
+          <Mention key={i} to={p.to} mark={p.mark} alone={p.alone}>
             {p.text}
           </Mention>
         ) : (
@@ -309,7 +327,8 @@ function LineRow(props: {
     </span>
   ) : (
     <span className="wrap-anywhere">
-      {l.words !== undefined ? <LineWords words={l.words} names={l.names} agent={l.asks ? agentName : null} /> : null}
+      {/* Step 2.23: an answer of the agent's, saved here from a chat, keeps its lists and its code. */}
+      {l.words === undefined ? null : l.by.kind === "agent" && typeof l.words === "string" && hasParts(l.words) ? <LongWords text={l.words} /> : <LineWords words={l.words} names={l.names} agent={l.asks ? agentName : null} />}
       {l.was.length ? (
         <>
           {" "}
@@ -544,6 +563,7 @@ function TalkBox(props: {
           ref={box}
           id={`${id}-box`}
           data-talk-words=""
+          data-wx-words={draft && !changing ? draft : undefined}
           aria-label={`Say something in ${about}`}
           role="combobox"
           aria-expanded={open}
@@ -887,7 +907,7 @@ export function StartThread({
       </p>
       <label htmlFor={`${id}-title`} className="grid gap-1 text-xs font-label text-text-2">
         Its title
-        <input id={`${id}-title`} data-thread-title="" value={title} onChange={(e) => setTitle(e.target.value)} className="rounded-sm border border-border-2 bg-surface px-2 py-1 text-sm font-normal text-text" />
+        <input id={`${id}-title`} data-thread-title="" data-wx-words={draft ? unsentKey(draft, "title") : undefined} value={title} onChange={(e) => setTitle(e.target.value)} className="rounded-sm border border-border-2 bg-surface px-2 py-1 text-sm font-normal text-text" />
       </label>
       <fieldset className="m-0 grid gap-1 border-0 p-0">
         <legend className="mb-1 p-0 text-xs font-label text-text-2">Who is in it, with you</legend>
@@ -900,7 +920,7 @@ export function StartThread({
       </fieldset>
       <label htmlFor={`${id}-words`} className="grid gap-1 text-xs font-label text-text-2">
         Its first line
-        <textarea id={`${id}-words`} data-thread-words="" rows={3} value={words} onChange={(e) => setWords(e.target.value)} className="resize-y rounded-sm border border-border-2 bg-surface px-2 py-1 text-sm font-normal text-text" />
+        <textarea id={`${id}-words`} data-thread-words="" data-wx-words={draft ? unsentKey(draft, "words") : undefined} rows={3} value={words} onChange={(e) => setWords(e.target.value)} className="resize-y rounded-sm border border-border-2 bg-surface px-2 py-1 text-sm font-normal text-text" />
       </label>
       {why ? (
         <p role="status" data-talk-why="" className="m-0 text-xs text-attn">

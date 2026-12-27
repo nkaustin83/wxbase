@@ -7,11 +7,11 @@ import { z } from "zod";
 import { type Actor, Id, Ref, When } from "./base";
 import { Annotation } from "./note";
 
-/** What can follow a person. A setting and the last project belong to the person. The rest belong to a project, if there are any. */
-export const KeptKind = z.enum(["mark", "first", "pin", "note", "comment", "tray", "setting", "project"]);
+/** What can follow a person. A setting, the last project, and from 0.10.0 the places they were last on, belong to the person. The rest belong to a project, if there are any. */
+export const KeptKind = z.enum(["mark", "first", "pin", "note", "comment", "tray", "setting", "project", "visit"]);
 export type KeptKind = z.infer<typeof KeptKind>;
 /** The kinds that are kept for the person in every project, so their entries name none. */
-export const ofPerson = (kind: KeptKind): boolean => kind === "setting" || kind === "project";
+export const ofPerson = (kind: KeptKind): boolean => kind === "setting" || kind === "project" || kind === "visit";
 
 /**
  * When an entry was made, as text that sorts: the time, a counter, and the device. Empty is a thing kept before 0.9.0, which
@@ -42,7 +42,7 @@ export const KeptEntry = z
     value: z.unknown(),
     at: KeptAt,
   })
-  .refine((e) => !(ofPerson(e.kind) && e.project !== undefined), "a setting, and the last project, name no project");
+  .refine((e) => !(ofPerson(e.kind) && e.project !== undefined), "a setting, the last project and a visit name no project");
 export type KeptEntry = z.infer<typeof KeptEntry>;
 
 /** What the app's server answers with, each time: all it now holds for this person in this project, and its own clock. */

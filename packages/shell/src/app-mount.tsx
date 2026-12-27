@@ -3,27 +3,30 @@
 // It owns the dock, the pane, the floats, getting around, what it keeps for each person on the device, the keys page, and
 // the error boundaries. An app changes it only through its inputs. The lab's page held all of this until step 1.45, and
 // the lab now mounts it as any app does.
-import { type Action, type AgentPort, type PortDraft, type Annotation, around, type Call, type Channel, type Context, type EntityView, type Card as FeedCard, type Feed, type Glance, type Heard, type HistoryEntry, isGone, isNote, isPage, isPlace, type Line, noteRef, type Outcome, type Person, type Pointer, Ref, type Sentence, sharedWords, textOf, type UsageEvent } from "@wxbase/contracts";
-import { byClick, type Reader, request, type Seam, seamPort } from "@wxbase/seam";
+import { type Act, type Action, type AgentPort, type PortDraft, type PortTurn, type Annotation, around, type Call, type Channel, type Context, type EntityView, type Card as FeedCard, type Feed, type Glance, type Heard, goneSays, type HistoryEntry, isGone, isNote, isPage, isPlace, type Line, noteRef, type Outcome, type Person, type Pointer, type Proposal, Ref, type Sentence, sharedWords, textOf, type UsageEvent } from "@wxbase/contracts";
+import { byBulk, type Reader, request, type Seam, seamPort } from "@wxbase/seam";
 import { looks as baseLooks, type Theme } from "@wxbase/tokens";
 import { Button, Card, FoldKeep, foldMemory, Tag } from "@wxbase/ui";
 import { createContext, type ReactNode, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { agentAnswer } from "./agent-talk";
 import { toAsk, askSheet } from "./ask-sheet";
 import { GlanceStrip, type PaneTab, PhoneTabs, SidePane, SwapButton, TopBar } from "./bars";
+import { answered, NO_ANSWER, STILL_OUT } from "./answer";
+import { ASKED_FIRST, formsInRail, type Inputs, letGo, NotDone, notDone, type Pressed, RecordActions } from "./form";
 import { StripRoom } from "./strip";
 import { Brief, briefCount, type BriefMarks, type FiledCard, namedCount } from "./brief";
-import { marksKey, marksStore, settledByTalk, stamped, unfiledAsDecisions } from "./brief-marks";
+import { marksKey, marksStore, reopened, settledByTalk, stamped, unfiledAsDecisions } from "./brief-marks";
 import { type BriefFilter, BriefFilterChoice, briefDated, briefFilterOn, briefTypes, noBriefFilter } from "./brief-filter";
 import { ChannelsPlace, type TalkFilter, talkFilters } from "./channels";
 import {
   CHAT_WORDS,
-  ChatDropped,
   type ChatEvent,
   ChatFull,
   type ChatLine,
   ChatPanel,
-  chatReloadMark,
+  chatTabStore,
+  type Cut,
+  emptied,
   ChatSaveAsChat,
   ChatSaveAsRecord,
   ChatSaveChoose,
@@ -35,27 +38,36 @@ import {
   chatUnsaved,
   chatWaits,
   ChatWaits,
+  firstAsk,
   type ChatWords,
   freshChat,
   type KeptChat,
   KeptChats,
   keptChatStore,
+  cutWords,
+  tabJoins,
+  withCame,
+  withLine,
 } from "./chat";
 import { AskBox, Tray } from "./dock";
+import { phoneNow } from "./phone";
 import { article, DraftFrame, type DraftPlace, draftStore, type DraftSurfaces, fitDraft, type PlacedDraft } from "./draft";
 import { FindAnything, FindButton, type FindPlace, type Kept, showFind } from "./find";
+import { askKeeper, asksStore, isLong, liveWords, newTalkId, newTurnId, oneLine, pickedUp as askedAgain, type Pending, steadyStatus } from "./live";
 import { FloatLayer, type Floats, floatsInRail, unsentInRail, useFloats, usePhone } from "./floats";
 import { type AppStore, appStore } from "./kept-keys";
 import { type Follow, useKept } from "./kept-state";
 import type { KeptDoor } from "./kept-sync";
 import { useStaysCurrent } from "./stays-current";
 import { followOf, KeptContext, useKeptHere } from "./use-kept-here";
-import { CanvasFrame, CollectionFrame, GoneRecord, RecordFrame, RunFrame, UnreadRecord } from "./layouts";
+import { CanvasFrame, GoneRecord, RecordFrame, RunFrame, UnreadRecord } from "./layouts";
 import { Mentions, Said } from "./mention";
 import { Sentences, Whole } from "./sentences";
 import { RightClick } from "./menu";
-import { KeptList, NoteBody, type NoteDraft, NoteMark, NotesContext, notesOn } from "./notes";
-import { opensRef } from "./opens";
+import { KeptList, NoteBody, type NoteDraft, NotesContext, notesOn } from "./notes";
+import { listStore } from "./list-rows";
+import { ListMenu, listScroll, LongList, useListPlace } from "./long-list";
+import { OutsideDoor, recordOpened } from "./outside";
 import { atOnce, type Place, placeFromUrl, placeKey, placeMemory, usePlaces } from "./places";
 import { joinsBefore, type MountProjects, portIn, projectInUrl, type ProjectNow, projectStore, tabStore, useProject } from "./project";
 import { lineOf } from "./project-switch";
@@ -70,11 +82,16 @@ import { NotRead } from "./not-read";
 import { browserRecognizer, type Recognizer, SpeechProvider, useSpeech } from "./speech";
 import { GuardsContext, type Region, Stopped, type WayBack } from "./stopped";
 import { useSystemDark } from "./system-mode";
-import { ChannelView, type PersonAsking, StartThread, TalkContext, TalkMark, useTalk } from "./talk";
+import { ChannelView, type PersonAsking, StartThread, TalkContext, useTalk } from "./talk";
+import { useNow } from "./ago";
+import { addressNow, backAt, cursorNow, hereStore, type LeftHere, putCursorBack } from "./left-here";
+import { lastInFind, Offer, spotOf, useLeftOff } from "./left-off";
+import { useOpenChats } from "./use-open-chats";
+import { agoWords, placeOfVisit, type Visited, visitKey } from "./visits";
 import { ASK_WORDS, floatKeyOf, keepUnsent, keepUnsentAt, keptElsewhere, unsentOf } from "./unsent";
 import { rankSuggested, usageStore } from "./usage";
-import { OutputFloat, ProposalCard, stageWords, WorkPane } from "./work";
-import { useWork } from "./work-session";
+import { OutputFloat, ProposalCard, StageTag, stageWords, WorkPane } from "./work";
+import { useRunsCurrent, useWork } from "./work-session";
 
 /** The app, as the rail and the crumb name it. Its id names its keys on the device: wx.<id>.settings.<person>. */
 export type MountApp = {
@@ -118,11 +135,14 @@ export type MountPlace = {
   scope?: string | undefined;
   /** Where the rail lists it: home is Needs you, current is with Current work. Places, if none is given. */
   rail?: "home" | "places" | "current" | undefined;
-  /** A Collection's list of every row, read through the seam. Row S5: each row opens its float. */
+  /**
+   * A Collection's list, read through the seam: a page of rows at a time when the app gives `rows`, and whole through resolve when it does
+   * not. Row S5: each row opens its float. Step 2.20: an app may have more than one. The first keeps the plain address.
+   */
   list?: Pointer | undefined;
   /**
    * Step 1.52, Lines' door 10: what a Collection says when its list has no rows, in the app's own
-   * words, as the Brief says "Nothing needs you right now." With none given, the base's own.
+   * words, as the Brief says "Nothing needs you right now." With none given, the base's own. Step 2.22: a Run place reads it too.
    */
   empty?: string | undefined;
   /**
@@ -251,6 +271,12 @@ export type AppMountProps = {
    * belong to records, so each set keeps its own, row S7a.
    */
   apart?: string | undefined;
+  /**
+   * Step 2.20: how a page outside the app is opened, like a commit a row leads to. With none given, the browser opens it in a new tab. An
+   * app in a desktop window gives its own way, since the program around the page decides there. It gets https addresses, and the http
+   * ones a run may link.
+   */
+  openOutside?: ((address: string) => void) | undefined;
   /** Who hears the mic. The browser's own, if none is given. Null: no mic. */
   recognizer?: Recognizer | null | undefined;
   /** For a check only: what to draw first inside each guarded region, like a part that throws. Row S14. */
@@ -271,6 +297,8 @@ export type AppMountProps = {
  * action, and the box says so.
  */
 const NO_PLUG = "No agent is plugged in. An ask that names an action still works.";
+/** Step 2.22: and in an app that reads no ask by itself, so no ask works, the box says that. */
+const NO_READER = "No agent is plugged in, so nothing here can answer an ask yet.";
 /**
  * Step 1.81, row A1: whether the dock has no chat. The app left it out, or no agent is plugged in: no port at all, or one
  * that names its plug "none".
@@ -281,8 +309,13 @@ export const chatOff = (chat: ChatWords | false | undefined, plug: Pick<AgentPor
  * action, since only the app knows its own. Before, it named the demo's: close, archive, and send a reminder about.
  */
 export const NO_AGENT_WORDS = "No agent is plugged in, so only an ask that names one of this app's actions works.";
-/** Step 1.64: the app's own words for that, or the base's. Words that are only spaces are none. */
-export const noAgentWords = (given?: string) => (given?.trim() ? given.trim() : NO_AGENT_WORDS);
+/**
+ * Step 1.64: the app's own words for that, or the base's. Words that are only spaces are none. Step 2.22: `reads` is false in an app
+ * with no reader of its own, where not even an ask that names an action works.
+ */
+export const noAgentWords = (given?: string, reads = true) => (given?.trim() ? given.trim() : reads ? NO_AGENT_WORDS : NO_READER);
+/** Step 2.22: what the box says under it with no agent. In an app that reads no ask, the app's own words, or the base's. */
+export const noAgentNote = (given?: string, reads = true) => (reads ? NO_PLUG : noAgentWords(given, false));
 const readNothing: Reader = () => null;
 
 /** Step 1.56: the kept chats an app with no chat shows. */
@@ -300,6 +333,8 @@ const newNoteId = () => `n-${Date.now().toString(36)}-${Math.random().toString(3
 /** Row S7e: a new line's id, made where it is typed, so a retry never says it twice. */
 const newLineId = () => `l-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 /** An id for one line of the chat, and for a chat a person keeps. */
+/** Said when an ask went out and nothing came back. */
+const ASK_LOST = "No answer came back, so it may not be done. Look before you ask again.";
 const newChatLineId = () => `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 const newChatId = () => `k-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -372,6 +407,8 @@ function draftHome(all: readonly MountPlace[], shape: string): { key: string; at
 }
 /** The talk about a record that is gone, if any was kept. */
 const goneTalkOn = (heard: Heard | null, on: Pointer) => heard?.talk.find((t) => t.gone && t.on.app === on.app && t.on.type === on.type && t.on.id === on.id);
+/** Step 2.20: the place that shows this list, by the list's pointer. */
+const placeOfList = (all: readonly MountPlace[], on: Pointer): MountPlace | undefined => all.find((p) => p.layout === "collection" && !p.channels && !!p.list && floatKeyOf(p.list) === floatKeyOf(on));
 /** The list a place shows: its own, or the first one the app gives. */
 const listOf = (here: MountPlace | null, all: readonly MountPlace[]): MountPlace["list"] => here?.list ?? all.find((p) => p.list)?.list;
 /** What the app calls the place its drafts of this shape live in. Out here, so both React compilers read it alike, row P6. */
@@ -399,10 +436,10 @@ const threadOfLine = (app: string, heard: Heard | null, l: Line): Ref | null => 
 };
 const threadTitleOf = (app: string, heard: Heard | null, l: Line): string | null => threadOfLine(app, heard, l)?.label ?? null;
 /** Row S7e: the records under it, from the app's list of every row. Outside the component, row P6. */
-const recordsOf = (list: EntityView | null): Ref[] => (list?.sections[0]?.rows ?? []).map((r) => r.opens);
+const recordsOf = (list: EntityView | null): Ref[] => (list?.sections[0]?.rows ?? []).flatMap((r) => recordOpened(r.opens) ?? []);
 /** What a read of the record on the stage gave. Step 2.11: gone is the app's word. unread is a read that did not work. */
 type RecordRead = EntityView | "gone" | "unread";
-const notHere = (e: unknown): "gone" | "unread" => (isGone(e) ? "gone" : "unread");
+const notHere = (e: unknown): { view: "gone" | "unread"; says?: string | undefined } => (isGone(e) ? { view: "gone", says: goneSays(e) } : { view: "unread" });
 /** The record a place shows, for a Record place only. Outside the component, row P6. */
 const recordOfPlace = (p: Place): Pointer | null => (p.layout === "record" ? (p.of ?? null) : null);
 /** Row S7e: a thread's float, and a new thread's, hold talk only. */
@@ -444,10 +481,36 @@ const answerFrom =
  * Step 1.76, row S8: every change the Brief makes to its marks keeps, for each card marked Done, what it asked and when.
  * Outside the component, so both compilers leave it as written, row P6.
  */
-const stampedBy = (setMarks: (change: (m: BriefMarks) => BriefMarks) => void, feed: Feed) => (change: (m: BriefMarks) => BriefMarks) =>
-  setMarks((m) => stamped(change(m), feed, new Date().toISOString()));
+const stampedBy = (setMarks: (change: (m: BriefMarks) => BriefMarks) => void, feed: Feed | null) => (change: (m: BriefMarks) => BriefMarks) =>
+  setMarks((m) => (feed ? stamped(change(m), feed, new Date().toISOString()) : change(m)));
 
 /** Row S27: the Brief's cards set aside for Later, as Find lists them. Outside the component, so both compilers leave it as written. */
+/** Step 2.22: the card on the list that has this action's form for this thing, or null. */
+const cardWithForm = (feed: Feed | null, m: BriefMarks, on: Ref, action: string): string | null =>
+  feed?.cards.find((c) => c.section === "decide" && !m.done[c.id] && !m.later[c.id] && !!c.about[0] && floatKeyOf(c.about[0]) === floatKeyOf(on) && [c.call, c.waitsOn?.call, ...c.alternates].some((x) => x?.action.id === action))?.id ?? null;
+/** Brings a card into view once its place is drawn, and after that place has put its own scroll back. */
+const bringUp = (card: string) => requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`card-${card}`)?.scrollIntoView({ block: "start" })));
+/**
+ * Step 2.22: a card whose call asked first: the proposal it waits on, and what its place on the list says. Step 2.29: or a press on
+ * a record's page, with no card. `on` and `action` are what was pressed, so the words of its form go once a yes has done it. Step
+ * 2.20: or a press on ticked rows, and then `ticked` is what they open.
+ */
+type WaitingCard = { card: string | null; proposal: string; says: Sentence; on?: Ref | undefined; action?: Action | undefined; ticked?: readonly Ref[] | undefined };
+const waitWords = (p: Proposal): Sentence => around("It asks first: ", p.says, ". It waits for a yes.");
+/** For many things at once it says how many. Their names are in the work, where the yes is. Planning's change C5. */
+const waitManyWords = (n: number): Sentence => `It asks first, for ${n === 1 ? "1 thing" : `${wholeWords.format(n)} things`}. Nothing is done until you say yes in the work.`;
+const wholeWords = new Intl.NumberFormat("en");
+/** Step 2.20: the list a place shows, named as the place is. */
+const listNamed = (at: Pointer | null, place: MountPlace | null): Ref => ({ ...(at ?? NO_LIST_AT), label: place?.name ?? "This list" });
+const NO_LIST_AT: Pointer = { app: "wx", type: "list", id: "none" };
+/** Whether what waits for a yes was pressed on this thing. */
+const waitsOn = (w: WaitingCard | null, on: Pointer | null | undefined): boolean => !!w?.on && !!on && floatKeyOf(w.on) === floatKeyOf(on);
+/** Whether the pane still holds what the card waits on, with no answer yet. */
+const stillWaits = (w: WaitingCard | null, p: Proposal | null): WaitingCard | null => (w && p?.id === w.proposal && p.review.state === "waiting" ? w : null);
+/** The marks as the page shows them: a card that waits for a yes is off the list, and nothing of that is kept. */
+const withWaiting = (m: BriefMarks, w: WaitingCard | null): BriefMarks => (w && w.card !== null ? { ...m, done: { ...m.done, [w.card]: w.says }, first: m.first === w.card ? null : m.first } : m);
+const doneAs = (card: string, says: Sentence) => (m: BriefMarks): BriefMarks => withWaiting(m, { card, proposal: "", says });
+const doneByYou = (says: Sentence): Sentence => around("Done by you. ", says);
 const laterOf = (feed: Feed | null, marks: BriefMarks): Kept[] =>
   feed ? feed.cards.filter((c) => marks.later[c.id]).flatMap((c) => (c.about[0] ? [{ ref: c.about[0], where: "Later", line: textOf(c.title) }] : [])) : [];
 
@@ -480,15 +543,30 @@ const scopeOf = (layout: LayoutId, record: string | null, place: MountPlace | nu
 /** The app's places in one project: those that name it, and those that name none. An app with no projects has them all. Step 2.11. */
 const placesIn = (all: readonly MountPlace[], project: string | undefined): readonly MountPlace[] =>
   project !== undefined && all.some((p) => p.project !== undefined && p.project !== project) ? all.filter((p) => p.project === undefined || p.project === project) : all;
+/**
+ * Step 2.20: each list after the first is a place of its own, named by the list it shows. Two Collection places had one address, so the
+ * second showed the first one's rows. The first keeps the plain address it has always had.
+ */
+const named = new WeakMap<readonly MountPlace[], readonly MountPlace[]>();
+const listsNamed = (all: readonly MountPlace[]): readonly MountPlace[] => {
+  const had = named.get(all);
+  if (had) return had;
+  const lists = all.filter((p) => p.layout === "collection" && !p.channels && p.list);
+  const next = lists.length < 2 ? all : all.map((p) => (!p.of && p.list && lists.indexOf(p) > 0 ? { ...p, of: p.list } : p));
+  named.set(all, next);
+  return next;
+};
+/** A place with no name of its own: its layout, and what its list is set to. Outside the component, row P6. */
+const bareOf = (p: Place): Place => (p.set ? { layout: p.layout, set: p.set } : { layout: p.layout });
 /** Whether one of the app's places is the place with this key. Outside the component, row P6. */
 const isAt = (m: MountPlace, key: string) => placeKey(placeOf(m)) === key;
 /** Whether one of the app's places stands for a layout it shares, when the app did not name the place on screen. */
 const standsFor = (m: MountPlace, layout: LayoutId) => m.layout === layout && m.layout !== "record" && !m.channels && !m.draft;
 /**
  * Step 1.58, Lines' door 18: a Canvas place the app named by its own pointer. It keeps that pointer, as a draft place
- * does, so a second Canvas place is never taken for the first. Outside the component, row P6.
+ * does, so a second Canvas place is never taken for the first. Step 2.20: so does a second list. Outside the component, row P6.
  */
-const isNamedCanvas = (all: readonly MountPlace[], p: Place) => p.layout === "canvas" && !!p.of && all.some((m) => m.layout === "canvas" && !m.draft && isAt(m, placeKey(p)));
+const isNamedPlace = (all: readonly MountPlace[], p: Place) => (p.layout === "canvas" || p.layout === "collection") && !!p.of && all.some((m) => m.layout === p.layout && !m.draft && !m.channels && isAt(m, placeKey(p)));
 /** Step 1.58, Lines' door 20: the app's place a placeRef names, by its id. Outside the component, row P6. */
 const placeNamed = (all: readonly MountPlace[], r: Ref) => all.find((m) => m.id === r.id) ?? null;
 
@@ -536,6 +614,7 @@ const railItems = (all: readonly MountPlace[], where: "places" | "current", at: 
  * Puts a person's settings on the page, when the mount keeps them. A page that keeps them puts them there itself. Step
  * 1.49: the mode is the one shown, so a person who follows the system gets the device's light or dark.
  */
+const FIRST_LOOK = "wx.look";
 function applyToPage(s: Settings, systemDark: boolean) {
   const html = document.documentElement;
   html.dataset["look"] = s.look;
@@ -561,6 +640,15 @@ function useSettings(kept: AppMountProps["settings"], local: AppStore, looks: re
   useEffect(() => {
     if (ownLook) applyToPage(ownLook, systemDark);
   }, [ownLook, systemDark]);
+  // Step 2.24: for the script in the page's head, which puts it on the next page before anything is drawn. first-look.js.
+  const { look, mode, spacing } = settings;
+  useEffect(() => {
+    try {
+      local.setItem(FIRST_LOOK, JSON.stringify({ look, mode, spacing }));
+    } catch {
+      // No room on the device. The next page puts its look on once it is drawn, as before.
+    }
+  }, [local, look, mode, spacing]);
   return { settings, change };
 }
 
@@ -620,6 +708,20 @@ function BriefFilterHere({ value, onChange, feed, lines }: { value: BriefFilter;
   return <BriefFilterChoice value={value} onChange={onChange} types={briefTypes(cards, lines)} dated={briefDated(cards, lines)} />;
 }
 
+/** Step 2.24: whether a place is in a project the person has now, or in an app with none. */
+const inTheirs = (project: ProjectNow | null) => (p: Visited): boolean => p.project === undefined || !!project?.all.some((x) => x.id === p.project);
+/** Step 2.24: a run's second line in a list: what it works on, and when the app last heard from it, kept true. */
+function RunLine({ line, heard }: { line?: string | undefined; heard?: string | undefined }) {
+  const now = useNow();
+  if (!line && !heard) return null;
+  return (
+    <p data-run-line="" className="m-0 flex flex-wrap gap-x-3 text-sm text-text-2">
+      {line ? <span className="min-w-0 wrap-anywhere">{line}</span> : null}
+      {heard ? <span data-run-heard="">{`Heard from ${agoWords(heard, now, "a moment ago")}`}</span> : null}
+    </p>
+  );
+}
+
 /** The bench's bar, drawn in a part of its own, so its element is made here and not in the mount's large part. */
 function BenchBar({ draw, at }: { draw: (at: BenchAt) => ReactNode; at: BenchAt }) {
   return draw(at);
@@ -648,6 +750,8 @@ type MountRailProps = {
   threadDrafts: Readonly<Record<string, Ref[]>>;
   /** Step 1.73, door 15: drafts that wait in a place not on screen. */
   waitingDrafts: readonly RailItem[];
+  formHere: (on: Ref, action: string) => boolean;
+  openForm: (on: Ref, action: string) => void;
   /** Step 2.14: Settings' own row, and whether the app draws a foot. */
   settingsRow: { count: number; current: boolean };
   footed: boolean;
@@ -674,7 +778,8 @@ function MountRail(p: MountRailProps) {
       // Step 1.31, Nate's answer on unsent-new-tab: Words not sent, under Current work, only while words wait in a place
       // that is closed. His answer on unsent-rail-words: "A new thread's row says what it is about".
       // Step 1.73, door 15: a draft stays in its place, so one that waits in another place is a row here too.
-      unsent={(waiting) => [...p.waitingDrafts, ...unsentInRail(waiting, p.floats, (r) => (r.type === "new-thread" ? newThreadName(p.threadDrafts[r.id] ?? []) : r.label))]}
+      // Step 2.22: and a form's words, by what it does and to what. A press goes to where the form is.
+      unsent={(waiting) => [...p.waitingDrafts, ...formsInRail(waiting, p.formHere, p.openForm), ...unsentInRail(waiting, p.floats, (r) => (r.type === "new-thread" ? newThreadName(p.threadDrafts[r.id] ?? []) : r.label))]}
     />
   );
 }
@@ -733,10 +838,13 @@ export function AppMount(props: AppMountProps) {
   const [recognizer] = useState(() => (props.recognizer === undefined ? browserRecognizer("en-US") : props.recognizer));
   const [device] = useState<KeyStore>(() => props.store ?? window.localStorage);
   // Step 2.11: another project is a new mount too, so nothing of one is ever on screen in the next.
-  const project = useProject(props.projects, device, props.app.id, props.me.id);
+  const project = useProject(props.projects, device, props.app.id, props.me.id, !!props.seam.rows, !!props.pages);
   return (
     <SpeechProvider recognizer={recognizer}>
-      <Mount key={project?.id ?? ""} {...props} places={placesIn(props.places, project?.id)} store={device} project={project} />
+      {/* Step 2.20: in a desktop window, the program around the page may open a page outside its own way. */}
+      <OutsideDoor value={props.openOutside ?? null}>
+        <Mount key={project?.id ?? ""} {...props} places={listsNamed(placesIn(props.places, project?.id))} store={device} project={project} />
+      </OutsideDoor>
     </SpeechProvider>
   );
 }
@@ -766,7 +874,11 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const [mine] = useState<AppStore>(() => projectStore(local, project?.id, joinsBefore(projects, project?.id)));
   // What it keeps for the tab only, row S20: places as they were left, and a chat a reload dropped. Those keys stay as they
   // were. A tab holds one page, so one app, and its keys go when the tab does.
-  const [tab] = useState<KeyStore>(() => tabStore(window.sessionStorage, project?.id, joinsBefore(projects, project?.id)));
+  const [tab] = useState<KeyStore>(() => {
+    const t = tabStore(window.sessionStorage, project?.id, joinsBefore(projects, project?.id));
+    tabJoins(t, door?.was, user);
+    return t;
+  });
   // The person's settings: the page's, when it keeps them, or kept here for each person on the device, row L1.
   // Step 1.49, Lines' door 8: where a person not seen yet starts, the app's own defaults over the base's.
   const [fallback] = useState<Settings>(() => ({ ...defaultSettings, ...defaults }));
@@ -781,14 +893,25 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     project,
   }));
   const { settings, change } = useSettings(kept, local, looks, user, fallback, followOf(following, "settings"));
-  const [pane, setPane] = useState(false);
+  // Step 2.23: a chat that was open in the side pane is there again after a reload, so its pane is too.
+  // Step 2.24: so is the pane by itself, on the tab and the run it was on. One the person had closed stays closed. On a phone an open
+  // chat is the whole screen, so the pane stays away from it.
+  const [tabHere] = useState(() => hereStore(tab));
+  const [leftHere] = useState(() => backAt(tabHere.read(user), addressNow()));
+  const [pane, setPane] = useState(() => {
+    const was = noChat ? null : chatTabStore(tab).read(user);
+    if (phoneNow()) return !!leftHere?.pane && !was?.open;
+    // A chat that is open at the side needs its pane. Only a reload of this very page knows better: the person had closed it.
+    return !!leftHere?.pane || (!leftHere?.at && !!was?.open && was.size === "side");
+  });
+  const [paneWas, setPaneWas] = useState(false);
   // Step 1.24: which of Channels' filters is on, for the visit, so its strip and the filter icon's menu agree.
   const [talkFilter, setTalkFilter] = useState<TalkFilter>("all");
   // Step 1.25, row F9: the Brief's filter and sort, for the visit, as Later and Done are. Planning's lean, asked as
   // filter-kept.
   const [briefFilter, setBriefFilter] = useState<BriefFilter>(noBriefFilter);
   // Which of the side pane's tabs is open, Work or Kept. An ask sets it to Work, row S15.
-  const [paneTab, setPaneTab] = useState<PaneTab>("work");
+  const [paneTab, setPaneTab] = useState<PaneTab>(leftHere?.tab ?? "work");
   // Row S26: while traded, the place at the side, open or tucked to a strip that names it.
   const [sideOpen, setSideOpen] = useState(true);
   // Row S26, Nate's pick: "A button that remembers." Where the work opens, kept for this person on this device. Row A1:
@@ -828,16 +951,25 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const firstRecord = oneOf(given.find((p) => p.layout === "record" && p.of)?.of);
   // Step 1.7. The Brief runs on the app's seam, so a verb acts through the seam. Row A2.
   const [engine] = useState(() => seam);
+  const [port] = useState(() => portIn(plug ?? seamPort(engine, engine.read ?? readNothing, { plug: "none", unread: noAgentWords(noAgent, !!engine.read) }), project?.id));
+  const work = useWork(engine, asking, port, leftHere ?? undefined);
   // Step 1.71, row S8: the Brief's marks, kept on the device for each person, so a reload keeps Done, Later, and first.
   const [marksKept] = useState(() => {
     const s = marksStore(mine);
     const key = marksKey(user, apart);
     return { key, read: () => s.read(key), write: (v: BriefMarks) => s.write(key, v), follow: followOf(following, "marks") };
   });
-  const [marks, setMarks] = useKept(mine, marksKept);
+  const [marksNow, setMarks] = useKept(mine, marksKept);
+  // Step 2.22: a card whose call asked first waits for a yes in the work. It is off the list while it waits, and nothing of that is
+  // kept: a no, other work in the pane, or a reload brings it back, since nothing was done. It was kept as done, with a tick.
+  const [waitsForYes, setWaitsForYes] = useState<WaitingCard | null>(null);
+  const waitingCard = stillWaits(waitsForYes, work.proposal);
+  const marks = withWaiting(marksNow, waitingCard);
   // Step 2.13: the feed and the glance's figures, read again when the app says they changed. Step 1.93: a feed that fails whole says
   // so, and a press reads it again.
-  const live = useStaysCurrent(engine, asking, marksKept, setMarks);
+  // Step 2.20: the list a Collection shows, read a page at a time when the app gives one, and what of it is ticked.
+  const [rows] = useState(() => listStore(engine, asking));
+  const live = useStaysCurrent(engine, asking, marksKept, setMarks, rows);
   // Step 1.101, row J3: a card unfiled with nothing to take back is a decision, everywhere the feed is read.
   const feed = live.feed ? unfiledAsDecisions(live.feed.feed, marks.unfiled) : null;
   // Step 1.18, row S7e: channels. The app keeps the talk. A line that names this person joins Needs you, row L4.
@@ -882,24 +1014,43 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const [asked, setAsked] = useState<Asked | null>(null);
   // Step 1.32: every ask goes through the dock's agent port, and so does a yes or a no on what it proposed. With no plug,
   // the seam's own reader takes an ask that names an action, and nothing else, row J10.
-  const [port] = useState(() => portIn(plug ?? seamPort(engine, engine.read ?? readNothing, { plug: "none", unread: noAgentWords(noAgent) }), project?.id));
-  const portStatus = useSyncExternalStore(port.watch, port.status);
-  // Step 1.34: how many asks are with the agent, so the line offers Stop only while one is.
-  const [thinking, setThinking] = useState(0);
+  // Step 2.23: without the words of an answer that is still being written, so those draw their own part again, and not the page.
+  const [statusNow] = useState(() => steadyStatus(port));
+  const portStatus = useSyncExternalStore(port.watch, statusNow);
+  const [arrives] = useState(() => liveWords(port));
+  // Step 1.34: the asks that are with the agent, so the line offers Stop only while one is. Step 2.23: kept in the tab with the
+  // words that came, so after a reload each is picked up, or says that it was cut off.
+  const [keeper] = useState(() => askKeeper(port, tab, user));
+  const [left] = useState(() => asksStore(tab).read(user));
+  const [pending, setPending] = useState<readonly Pending[]>(left);
+  const [toPickUp, setToPickUp] = useState<readonly Pending[]>(left);
+  useEffect(() => keeper.start(), [keeper]);
+  useEffect(() => keeper.set(pending), [keeper, pending]);
+  const answering = pending.find((p) => p.turn === portStatus?.turn);
+  // The talk of what is fired while a saved chat is the one at hand: nothing fired from the dock is written into that.
+  const [fireTalk] = useState(newTalkId);
   // Row A1: an agent that answers in words, and does nothing, answers in one line at the dock.
   const [said, setSaid] = useState<string | null>(null);
+  // Step 2.23: an answer to a fired ask that does not fit that one line, or did not reach its end. All of it waits in the chat, so
+  // nothing the person does next loses it, and a press opens it.
+  const [dockAnswer, setDockAnswer] = useState<{ ask: string; words: string; cut?: Cut | undefined } | null>(null);
+  // Asks whose chat the person threw away. What they come to in words goes too.
+  const dropped = useRef(new Set<string>());
+  /** Step 2.24: the asks of a chat that turned out to be another tab's, as when a person copied the tab. Their answers land there. */
+  const notOurs = useRef(new Set<string>());
   // Step 1.35, row S15, Nate's pick: a fired ask leaves the pane closed. "The dock's line says a draft is ready, with Open."
   const [draftReady, setDraftReady] = useState(false);
   // Step 1.35, row A1: the dock's chat, at one of its sizes, or closed. Row S10: the last size used, kept on the device.
   const [chatKept] = useState(() => chatSizeStore(local));
-  const [chatMark] = useState(() => chatReloadMark(tab));
-  const [chat, setChat] = useState<ChatState>(() => freshChat(chatKept.read(user)));
-  // Row S8: a reload drops an unsaved chat, and the dock says so.
-  const [dropped, setDropped] = useState(() => chatMark.take(user) && !noChat);
+  // Row S8, step 2.23: and as it was, after a reload of this tab.
+  const [chatTab] = useState(() => chatTabStore(tab));
+  const [chat, setChat] = useState<ChatState>(() => (noChat ? null : chatTab.read(user)) ?? freshChat(chatKept.read(user)));
+  // It stands open because it did before a reload, and the person has not touched it since.
+  const [cameBack, setCameBack] = useState(chat.open);
   useEffect(() => {
     chatKept.write(user, chat);
-    chatMark.set(user, chat.lines.length > 0);
-  }, [chat, chatKept, chatMark, user]);
+    if (!noChat) chatTab.write(user, chat);
+  }, [chat, chatKept, chatTab, noChat, user]);
   // Step 1.42, row S7e: chats saved as chats, on the side pane's Kept tab, for this person, on this device. A kept chat
   // opened again is the chat, and Nate's answer on save-kept-reopen keeps what is added to it as it comes.
   const [chatsKept] = useState(() => keptChatStore(mine));
@@ -919,16 +1070,17 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const [saving, setSaving] = useState<Saving | null>(null);
   // Row S16: in Split the Brief shows its feed or its index, by a switch.
   const [briefOnly, setBriefOnly] = useState<"feed" | "index">("feed");
-  const addLine = (line: Omit<ChatLine, "id" | "at">) => {
-    const said: ChatLine = { ...line, id: newChatLineId(), at: new Date().toISOString() };
-    setChat((s) => chatStep(s, { type: "line", line: said }));
+  const newLine = (line: Omit<ChatLine, "id" | "at">): ChatLine => ({ ...line, id: newChatLineId(), at: new Date().toISOString() });
+  /** Puts a line in the chat it belongs to, by its talk: the one at hand, or a saved one the person has left since. */
+  const addLine = (line: Omit<ChatLine, "id" | "at">, talk: string) => {
+    const said = newLine(line);
+    setChat((s) => (s.talk === talk ? chatStep(s, { type: "line", line: said }) : s));
     // Nate's answer on save-kept-reopen: what is added to a kept chat is kept with it, as it comes.
-    const k = keptNow.current;
-    if (k) setKeptChats((list) => list.map((c) => (c.id === k ? { ...c, lines: [...c.lines, said] } : c)));
+    const k = standing.current.chat.talk === talk ? keptNow.current : null;
+    setKeptChats((list) => (list.some((c) => c.id === k || c.talk === talk) ? list.map((c) => (c.id === k || c.talk === talk ? { ...c, talk, lines: withLine(c.lines, said) } : c)) : list));
   };
   const openAsks = useSyncExternalStore(port.watch, port.open);
   // Step 1.9. The work pane follows a run through the seam: its proposal, its progress, what it made, and the trail.
-  const work = useWork(engine, asking, port);
   // Step 1.47, row J10, Nate's pick on wx-draft: a draft on the stage, in the app's surface for its shape, until the person
   // accepts it or clears it. One they changed is kept on the device through a reload, as words not sent are.
   const [draftKeep] = useState(() => draftStore(mine, user));
@@ -937,6 +1089,11 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const [placed, setPlaced] = useState<Record<string, PlacedDraft>>(() => draftKeep.read(draftSurfaces, (shape) => draftHome(given, shape) ?? { key: placeKey({ layout: "brief" }), at: { layout: "brief" } }));
   const [draftProblem, setDraftProblem] = useState<string | null>(null);
   const [draftBusy, setDraftBusy] = useState(false);
+  // What stands now, for an answer that ends long after it was asked: the chat, the saved ones, the drafts and the pane may have changed.
+  const standing = useRef({ chat, keptChats, placed, pane });
+  useEffect(() => {
+    standing.current = { chat, keptChats, placed, pane };
+  });
   const setDraftAt = (key: string, d: PlacedDraft | null) => {
     setPlaced((now) => withDraft(now, key, d));
     draftKeep.keep(key, d);
@@ -964,14 +1121,15 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     if (!here) return false;
     const home = draftHome(given, d.shape) ?? { key: here.key, at: here.place };
     // Row S7a: what a person wrote is never thrown away, so a draft they changed is not written over by a new one.
-    if (placed[home.key]?.changed) {
+    if (standing.current.placed[home.key]?.changed) {
       tell(`You have ${article(draftWhat(d.shape))} you changed and have not accepted${home.key === here.key ? "" : `, in ${draftPlaceName(given, d.shape)}`}. Accept it or clear it first. Nothing changed.`);
       keepAsked(raw);
       return false;
     }
     setDraftAt(home.key, { ...fit.open, at: home.at, ...(home.key === here.key ? {} : { from: here.place }) });
     if (home.key !== here.key) here.go(home.at as Place);
-    if (chat.open && chat.size === "full") chatDo({ type: "size", size: "split" });
+    const at = standing.current.chat;
+    if (at.open && at.size === "full") chatDo({ type: "size", size: "split" });
     askSheet.hide();
     return true;
   };
@@ -992,53 +1150,57 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // Row A1, Nate's answer on refused-ask, Dec 6: "On the ask box's line, not in the pane. The pane keeps the last work as
   // it was". The words stay in the box to fix. The pane does not open. The refusal goes when the person types again.
   const [refused, setRefused] = useState<string | null>(null);
-  const sendAsk = async (raw: string) => {
-    // Step 1.35, row A1: tagging the agent opens the chat at the last size used. With the chat open, an ask is a line in
-    // it. Anything else fires: one line comes back at the dock, and no chat opens.
-    const tag = new RegExp(`^@(${agent.name}|agent)\\b[,:]?\\s*`, "i");
-    const tagged = tag.test(raw);
-    const text = tagged ? raw.replace(tag, "") : raw;
-    setDropped(false);
-    // Step 1.56, Lines' door 17: with no chat, a tag opens nothing, and its words fire as any ask does.
-    if (noChat && !text.trim()) return;
-    if (!noChat && (tagged || chat.open)) {
-      if (tagged && !chat.open) chatDo({ type: "open" });
-      setAskText("");
-      setRefused(null);
-      setSaid(null);
-      if (!text.trim()) return;
-      addLine({ who: "you", words: text });
-      setThinking((n) => n + 1);
-      // Step 1.42: the records the agent read for this ask, the tray's, and those its answer changed or stood on. With
-      // nothing in the tray, Save as record offers them as the thread's anchor, row S7e.
-      const read = [...shown.selection];
-      const r = await port.send({ words: text, context: shown, caller: { ...asking, who: agent, how: "ask", where: "web" } }).finally(() => setThinking((n) => n - 1));
-      if ("says" in r) return addLine({ who: "agent", words: r.says, refs: read });
-      if ("draft" in r) {
-        const said = (words: string) => addLine({ who: "agent", words, refs: read });
-        if (takeDraft(r.draft, raw, said)) said(`I drafted this ${draftWhat(r.draft.shape)}. It is on the stage, and it changes nothing until you accept it.`);
-        return;
-      }
-      const out = r.outcome;
-      if (out.outcome === "refused") return addLine({ who: "agent", words: textOf(out.why), refs: read });
-      if (out.outcome === "asks") {
-        work.ask(out.proposal);
-        const changed = [...out.proposal.changes.map((c) => c.record), ...out.proposal.causes.flatMap((c) => c.touches)];
-        return addLine({ who: "agent", words: `I drafted it: ${textOf(out.proposal.says)}. It waits for your yes.`, proposal: out.proposal, refs: [...read, ...changed] });
-      }
-      work.follow(out.run, out.result);
-      const stood = out.result.evidence.flatMap((e) => (e.link && "record" in e.link ? [e.link.record] : []));
-      return addLine({ who: "agent", words: textOf(out.result.says), refs: [...read, ...stood] });
+  // Step 2.23: how a turn ends, whether it was asked just now or before a reload. `asked` is the ask as it went in.
+  const endInChat = (p: Pending, r: PortTurn) => {
+    // Step 1.42: the records the agent read for this ask, the tray's, and those its answer changed or stood on. With
+    // nothing in the tray, Save as record offers them as the thread's anchor, row S7e.
+    const read = p.refs;
+    const add = (line: Omit<ChatLine, "id" | "at" | "who" | "turn">) => addLine({ who: "agent", turn: p.turn, ...line }, p.talk);
+    if ("says" in r) return add({ words: r.says, refs: read, ...(r.stopped ? { cut: "stopped" as const } : {}) });
+    if ("draft" in r) {
+      const said = (words: string) => add({ words, refs: read });
+      if (takeDraft(r.draft, p.typed, said)) said(`I drafted this ${draftWhat(r.draft.shape)}. It is on the stage, and it changes nothing until you accept it.`);
+      return;
     }
-    // Step 1.32: through the port. What comes back is the seam's own outcome, from any plug.
-    setThinking((n) => n + 1);
-    const t = await port.send({ words: text, context: shown, caller: { ...asking, who: agent, how: "ask", where: "web" } }).finally(() => setThinking((n) => n - 1));
+    const out = r.outcome;
+    if (out.outcome === "refused") return add({ words: textOf(out.why), refs: read });
+    if (out.outcome === "asks") {
+      work.ask(out.proposal);
+      const changed = [...out.proposal.changes.map((c) => c.record), ...out.proposal.causes.flatMap((c) => c.touches)];
+      return add({ words: `I drafted it: ${textOf(out.proposal.says)}.`, proposal: out.proposal, refs: [...read, ...changed] });
+    }
+    work.follow(out.run, out.result);
+    const stood = out.result.evidence.flatMap((e) => (e.link && "record" in e.link ? [e.link.record] : []));
+    return add({ words: textOf(out.result.says), refs: [...read, ...stood] });
+  };
+  // An ask that went through leaves the box. Words typed for the next one, while it was answered, stay.
+  const emptyBox = (p: Pending) =>
+    setAskTextNow((now) => {
+      if (now.trim() !== p.typed.trim()) return now;
+      keepUnsent(ASK_WORDS, "");
+      return "";
+    });
+  // Step 2.23, row A1: the question and its answer, in the chat that waits at the dock.
+  const waitInChat = (p: Pending, words: string, cut?: Cut) => {
+    emptyBox(p);
+    const both = [newLine({ who: "you", words: p.words, turn: p.turn }), newLine({ who: "agent", words, refs: p.refs, turn: p.turn, ...(cut ? { cut } : {}) })];
+    // A saved chat that is closed stays as it was saved, on the Kept tab. This is a chat of its own, and it waits.
+    setChat((s) => {
+      const at = s.kept && !s.open ? { ...emptied(s), talk: p.talk } : s.lines.length || s.open ? s : { ...s, talk: p.talk };
+      return { ...at, lines: [...at.lines, ...both] };
+    });
+    const open = standing.current.chat.open ? keptNow.current : null;
+    if (open) setKeptChats((list) => list.map((c) => (c.id === open ? { ...c, lines: [...c.lines, ...both] } : c)));
+    setDockAnswer({ ask: p.words, words, cut });
+  };
+  const endAtDock = (p: Pending, t: PortTurn) => {
+    setDockAnswer(null);
     // Step 1.47: a draft. One that fits opens on the stage and the box empties. One that does not is refused on the box's
     // line, as a refused ask is, row A1, and the words stay in the box.
     if ("draft" in t) {
       setSaid(null);
-      if (!takeDraft(t.draft, raw, setRefused)) return;
-      setAskText("");
+      if (!takeDraft(t.draft, p.typed, setRefused)) return;
+      emptyBox(p);
       setRefused(null);
       // Short, as a phone's one line is: the frame on the stage says the rest.
       setSaid(DRAFT_SHOWS);
@@ -1046,10 +1208,11 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     }
     // Step 1.34: words back, and nothing done. The box empties, as for any ask that went through.
     if ("says" in t) {
-      setAskText("");
+      emptyBox(p);
       setRefused(null);
-      setSaid(t.says);
-      return;
+      if (noChat || !(t.stopped || isLong(t.says))) return setSaid(oneLine(t.stopped ? `${t.says}\n\n${CHAT_WORDS.stopped}` : t.says));
+      setSaid(null);
+      return waitInChat(p, t.says, t.stopped ? "stopped" : undefined);
     }
     const o = t.outcome;
     setSaid(null);
@@ -1057,17 +1220,70 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
       setRefused(o.why);
       return;
     }
-    setAskText("");
+    emptyBox(p);
     setRefused(null);
     // Row S15, from Dec 7, Nate's pick: a fired ask leaves the pane as it was. "The dock's line says a draft is ready,
     // with Open. The count shows on The work." When the pane opens, it opens on Work.
-    setAsked({ text, outcome: o });
-    setDraftReady(o.outcome === "asks" && !pane);
+    setAsked({ text: p.words, outcome: o });
+    setDraftReady(o.outcome === "asks" && !standing.current.pane);
     if (o.outcome === "done") setSaid(textOf(o.result.says));
     if (o.outcome === "asks") work.ask(o.proposal);
     if (o.outcome === "done") work.follow(o.run, o.result);
   };
-
+  const ended = (p: Pending, t: PortTurn) => {
+    if (notOurs.current.has(p.turn)) return;
+    setPending((all) => all.filter((x) => x.turn !== p.turn));
+    if (dropped.current.delete(p.turn) && "says" in t) return;
+    if (p.chat && !noChat && hasChat(p)) endInChat(p, t);
+    else endAtDock(p, t);
+  };
+  /** Whether the chat an ask was made in is still there: at hand, or saved. One made into a record, or cleared, is not. */
+  const hasChat = (p: Pending) => standing.current.chat.talk === p.talk || standing.current.keptChats.some((c) => c.talk === p.talk);
+  /** A chat thrown away takes what was being answered in it along: that is stopped, and its words go nowhere. */
+  const dropAsks = (talk: string | undefined) => {
+    for (const p of pending) {
+      if (!p.chat || p.talk !== talk) continue;
+      dropped.current.add(p.turn);
+      void port.cancel(asking, p.turn);
+    }
+  };
+  // Step 2.23, row S8: what was asked before the page was loaded again. The plug goes on with it when it still holds the turn. When
+  // it does not, the words that came are kept, and the page says that the answer was cut off.
+  const cutOff = (p: Pending) => {
+    if (notOurs.current.has(p.turn)) return;
+    setPending((all) => all.filter((x) => x.turn !== p.turn));
+    const came = p.soFar?.trim() ?? "";
+    if (noChat) setSaid(oneLine([came, cutWords({ words: came, cut: "lost" })].filter(Boolean).join("\n\n")));
+    else if (p.chat && hasChat(p)) addLine({ who: "agent", words: came, refs: p.refs, cut: "lost", turn: p.turn }, p.talk);
+    else waitInChat(p, came, "lost");
+  };
+  // Step 1.32: through the port. What comes back is the seam's own outcome, from any plug.
+  const send = async (p: Pending) => {
+    setPending((now) => [...now, p]);
+    const sent = port.send({ words: p.words, context: shown, caller: { ...asking, who: agent, how: "ask", where: "web" }, turn: p.turn, talk: p.talk });
+    ended(p, await sent.catch((): PortTurn => ({ turn: p.turn, outcome: { outcome: "refused", why: ASK_LOST } })));
+  };
+  const sendAsk = async (raw: string) => {
+    // Step 1.35, row A1: tagging the agent opens the chat at the last size used. With the chat open, an ask is a line in
+    // it. Anything else fires: one line comes back at the dock, and no chat opens.
+    const tag = new RegExp(`^@(${agent.name}|agent)\\b[,:]?\\s*`, "i");
+    const tagged = tag.test(raw);
+    const text = tagged ? raw.replace(tag, "") : raw;
+    // Step 1.56, Lines' door 17: with no chat, a tag opens nothing, and its words fire as any ask does.
+    if (noChat && !text.trim()) return;
+    const inChat = !noChat && (tagged || chat.open);
+    const p: Pending = { turn: newTurnId(), talk: !inChat && chat.kept && !chat.open ? fireTalk : chat.talk, words: text, typed: raw, chat: inChat, refs: [...shown.selection] };
+    setDockAnswer(null);
+    if (inChat) {
+      if (tagged && !chat.open) chatDo({ type: "open" });
+      setAskText("");
+      setRefused(null);
+      setSaid(null);
+      if (!text.trim()) return;
+      addLine({ who: "you", words: text, turn: p.turn }, p.talk);
+    }
+    return send(p);
+  };
   // Step 1.10. Floats, from the seam. And the Collection lists every row, each one opening its own float.
   // Step 1.12. Usage, kept for this person on this device, and sent nowhere. Row S10. Every float opened or pinned counts.
   const [usage] = useState(() => usageStore(mine, user, app.id));
@@ -1082,8 +1298,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // One form for each place: a Record with no record named is the first record, so it is one place, not two.
   // Step 1.47: a place that opens a draft keeps its pointer, as Channels does. Step 1.58, Lines' door 18: so does a Canvas
   // place the app named by its own pointer.
-  const normal = (p: Place): Place => (p.layout === "record" ? recordPlace(p.of ?? firstRecord) : isChannels(p) ? { layout: "collection", of: CHANNELS } : pageOf(p) !== null ? pageOrHome(pages, p) : isDraftPlace(p) || isNamedCanvas(given, p) ? p : { layout: p.layout });
-  const [startPlace] = useState<Place>(() => normal(placeFromUrl(new URL(window.location.href), { layout: "brief" }, !!pages)));
+  const normal = (p: Place): Place => (p.layout === "record" ? recordPlace(p.of ?? firstRecord) : isChannels(p) ? { layout: "collection", of: CHANNELS } : pageOf(p) !== null ? pageOrHome(pages, p) : isDraftPlace(p) || isNamedPlace(given, p) ? p : bareOf(p));
+  const [startPlace] = useState<Place>(() => normal(placeFromUrl(new URL(window.location.href), { layout: "brief" }, !!pages, !!engine.rows)));
   const [memory] = useState(() => placeMemory(tab));
   const [folds] = useState(() => {
     const f = foldMemory();
@@ -1236,20 +1452,29 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     },
     memory.read(placeKey(startPlace)).floats,
   );
+  // Step 2.25, his pick on narrow-sheet: on a phone, the open sheet steps aside for The work, and is back when it closes.
+  if (pane !== paneWas) {
+    setPaneWas(pane);
+    floats.stepAside(pane && phone);
+  }
   // Row F11, Nate's answer on here-kept: where you are on the Brief "Goes with the place, as its scroll does". Kept for
   // this tab with the place, row S20. A card gone on coming back has no ring: the Brief checks.
   const [here, setHere] = useState<string | null>(() => memory.read(placeKey(startPlace)).here ?? null);
   const hereKept = here ? { here } : {};
-  const keepPlace = (key: string) => memory.write(key, { floats: floats.floats, folds: folds.opened(), scroll: scrollNow(), ...hereKept });
+  // A list that is not read yet has nothing to keep, so what was kept of it stays.
+  const listNow = (key: string) => ({ list: rows.kept(listScroll()) ?? memory.read(key).list });
+  const keepPlace = (key: string) => memory.write(key, { floats: floats.floats, folds: folds.opened(), scroll: scrollNow(), ...listNow(key), ...hereKept });
   const asksOn = (p: Place) => pageGiven(pages, pageOf(p))?.asks;
   const places = usePlaces(startPlace, {
     asks: asksOn,
     pages: !!pages,
+    lists: !!engine.rows,
+    was: (key) => memory.read(key).list?.set,
     project: project?.id,
     elsewhere: (url) => (projectInUrl(url, projects) ?? project?.id) !== project?.id,
-    away: (key) => memory.write(key, { floats: floats.snapshot(), folds: folds.opened(), scroll: scrollNow(), ...hereKept }),
+    away: (key) => memory.write(key, { floats: floats.snapshot(), folds: folds.opened(), scroll: scrollNow(), ...listNow(key), ...hereKept }),
     normal,
-    leave: (key) => memory.write(key, { floats: floats.snapshot().filter((f) => !f.pinned), folds: folds.opened(), scroll: scrollNow(), ...hereKept }),
+    leave: (key) => memory.write(key, { floats: floats.snapshot().filter((f) => !f.pinned), folds: folds.opened(), scroll: scrollNow(), ...listNow(key), ...hereKept }),
     enter: (key) => {
       const m = memory.read(key);
       const kept = floats.snapshot().filter((f) => f.pinned);
@@ -1266,10 +1491,11 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const projectHere = project
     ? {
         ...project,
-        go: (id: string) =>
+        go: (id: string, at?: Place, then?: () => void) =>
           (asksOn(places.place) ?? atOnce)(() => {
             keepPlace(places.key);
-            project.go(id);
+            then?.();
+            project.go(id, at);
           }),
       }
     : null;
@@ -1298,6 +1524,27 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     window.addEventListener("pagehide", away);
     return () => window.removeEventListener("pagehide", away);
   });
+  // Step 2.24: and what stands open beside it, with where the cursor is, so a reload finds those too.
+  const waitsHere = work.proposal?.review.state === "waiting" ? work.proposal.id : null;
+  const { following: followed } = work;
+  useEffect(() => {
+    const now = (): LeftHere => ({ at: addressNow(), ...(pane ? { pane: true } : {}), ...(paneTab === "kept" ? { tab: "kept" } : {}), ...(followed ? { run: followed } : {}), ...(waitsHere ? { proposal: waitsHere } : {}) });
+    tabHere.write(user, now());
+    const away = () => {
+      const cursor = cursorNow();
+      tabHere.write(user, cursor ? { ...now(), cursor } : now());
+    };
+    // A browser that ends a page it has put away says nothing as it does, so it is written as the page is put away too.
+    const hidden = () => (document.visibilityState === "hidden" ? away() : undefined);
+    window.addEventListener("pagehide", away);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", away);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [tabHere, user, pane, paneTab, followed, waitsHere, places.key]);
+  // The cursor is back where it was, on a desktop. On a phone it would raise the keyboard.
+  useEffect(() => (leftHere?.cursor && !phoneNow() ? putCursorBack(leftHere.cursor) : undefined), [leftHere]);
   // A place comes back where it was scrolled to, once its stage is drawn. The target is kept until the frame runs, so a
   // draw in between cannot drop it. Step 1.101: the Brief is drawn once its feed is read. After a reload that comes later than
   // the first frame, so the page went to 0 and stayed there.
@@ -1319,10 +1566,10 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   useEffect(() => {
     if (layout === "run") void refreshRuns();
   }, [layout, places.key, refreshRuns]);
+  useRunsCurrent(layout === "run", refreshRuns, [live.feed?.feed, live.figures]);
   // Step 1.93: a list with the pointer it was read for, as a record is below. So a place never shows another list's rows while
   // its own is read, and a list the app cannot read says so.
   const [listRead, setListRead] = useState<{ of: string; view: EntityView | "failed" } | null>(null);
-  const [listTry, setListTry] = useState(0);
   // The glance's figures come from the app, counted from what each one opens. They are counted again when a run ends.
   const figures = live.figures ?? NO_FIGURES;
   const countFigures = live.ask.count;
@@ -1330,10 +1577,15 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // The list a Collection shows, and the Channels place's tree: this place's, or the first the app names.
   const listAt = oneOf(listOf(placeHere, given));
   const listKey = listAt ? `${listAt.app}/${listAt.type}/${listAt.id}` : "";
-  const listHere = listRead?.of === listKey ? listRead.view : null;
-  const itemList = listHere === "failed" ? null : listHere;
+  const listRef = listNamed(listAt, placeHere);
+  const itemList = listRead?.of === listKey && listRead.view !== "failed" ? listRead.view : null;
+  // Step 2.20: a Collection's own list is read by its store. This one is read whole, for the Channels place's tree.
+  const treeAt = channelsHere ? listAt : null;
+  useListPlace(rows, layout === "collection" && !channelsHere ? listAt : null, places.place.set, () => memory.read(places.key).list);
+  const rowsDoor = useSyncExternalStore(rows.watch, rows.door, rows.door);
   useEffect(() => {
-    if (!listAt) return undefined;
+    if (!treeAt) return undefined;
+    const listAt = treeAt;
     const of = `${listAt.app}/${listAt.type}/${listAt.id}`;
     // An answer about the list a person has left, come late, never lands over the one they are on.
     let here = true;
@@ -1344,11 +1596,11 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     return () => {
       here = false;
     };
-  }, [engine, asking, layout, listAt, listTry]);
+  }, [engine, asking, treeAt]);
   // The record read for the place, with the pointer it was read for, so the stage never shows one record under another's
   // address. Row S7e: what is gone says so. Step 2.11: only what the app says is gone. Any other read that fails says it could
   // not be read, with a way to try again. Before, a lost connection read as a deleted record.
-  const [read, setRead] = useState<{ of: string; view: RecordRead } | null>(null);
+  const [read, setRead] = useState<{ of: string; view: RecordRead; says?: string | undefined } | null>(null);
   const [recordTry, setRecordTry] = useState(0);
   // Step 2.17: a read that failed before the app said why is not what the page says after.
   if (recordHeld && typeof read?.view === "string") setRead(null);
@@ -1369,7 +1621,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     };
     void engine.resolve(asking, recordAt).then(
       (v) => land(() => setRead({ of, view: v })),
-      (e: unknown) => land(() => setRead({ of, view: notHere(e) })),
+      (e: unknown) => land(() => setRead({ of, ...notHere(e) })),
     );
     void engine.history(asking, recordAt).then(
       (h) => land(() => setHistory(h)),
@@ -1401,22 +1653,81 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     if (o.outcome === "asks") work.ask(o.proposal);
     if (o.outcome === "done") work.follow(o.run, o.result);
   };
-  const actOnRecord = async (a: Action) => {
-    if (!recordAt) return;
-    showWork(await engine.act(byClick(asking, a.id, recordAt, "web")));
-    setRead({ of: atKey, view: await engine.resolve(asking, recordAt).catch(notHere) });
-    setHistory(await engine.history(asking, recordAt).catch(() => []));
+  // Step 2.22: it gives back why it was not done, or null. A refusal said nothing.
+  const actOnRecord = async (a: Action, inputs: Inputs): Promise<Pressed> => {
+    if (!recordAt || !view) return null;
+    const on = view.ref;
+    const o = await engine.act({ request: request(a.id, [recordAt], inputs), caller: { ...asking, how: "click", where: "web" } });
+    showWork(o);
+    // Read again whatever came back, since a refusal often means that it is not as this page shows it. The list too: what was done
+    // here may be what a card on it asks for, and the count beside Needs you stood as it was.
+    setRecordTry((n) => n + 1);
+    live.ask.feed();
+    // Step 2.29: a press here that asked first said nothing on the page, and let the form's words go before anything was done.
+    if (o.outcome === "asks") {
+      setWaitsForYes({ card: null, proposal: o.proposal.id, says: waitWords(o.proposal), on, action: a });
+      return ASKED_FIRST;
+    }
+    return o.outcome === "refused" ? notDone(o.why) : null;
   };
 
-  // The receipt. Row S21: a record its words name stays a mention.
-  const call = async (card: FeedCard, c: Call): Promise<Sentence> => {
-    const first = card.about[0];
-    if (first) tally("act", first);
-    const o = await engine.act({ request: request(c.action.id, card.about, {}), caller: { ...asking, how: "click", where: "web" } });
+  // Step 2.20, rows J4 and S5: what a person does to the rows they ticked. Many at once asks first, by the app's rule. The ticks go
+  // only from what was done, so a refusal, a no, or a part that failed leaves them.
+  const actOnTicked = async (a: Action, on: readonly Ref[], inputs: Inputs): Promise<Pressed> => {
+    const o = await engine.act(byBulk(asking, a.id, on, "web", inputs));
     showWork(o);
-    if (o.outcome === "done") return around("Done by you. ", o.result.says);
-    if (o.outcome === "asks") return around("It asks first: ", o.proposal.says, ". It waits for a yes.");
-    return o.why;
+    live.ask.feed();
+    if (o.outcome === "asks") {
+      setWaitsForYes({ card: null, proposal: o.proposal.id, says: waitManyWords(on.length), on: listRef, action: a, ticked: on });
+      return ASKED_FIRST;
+    }
+    if (o.outcome === "refused") return notDone(o.why);
+    rows.acted(on, o.result, doneByYou(o.result.says));
+    return null;
+  };
+
+  // The receipt. Row S21: a record its words name stays a mention. Step 2.22: a refusal is told from what was done.
+  const call = async (card: FeedCard, c: Call, inputs: Inputs = {}): Promise<Sentence | { refused: Sentence } | null> => {
+    const first = card.about[0];
+    const o = await engine.act({ request: request(c.action.id, card.about, inputs), caller: { ...asking, how: "click", where: "web" } });
+    showWork(o);
+    if (o.outcome === "done") {
+      // Step 2.22: counted once it is done. A press the app refused was counted too, and the rail said "You acted on it".
+      if (first) tally("act", first);
+      return doneByYou(o.result.says);
+    }
+    if (o.outcome === "refused") {
+      // A refusal often means that the list is behind, so it is read again.
+      live.ask.feed();
+      return { refused: notDone(o.why) };
+    }
+    setWaitsForYes({ card: card.id, proposal: o.proposal.id, says: waitWords(o.proposal), on: first, action: c.action });
+    return null;
+  };
+  // A yes or a no on the pane's proposal. A card that waited for it is done once it is, and is back on the list if it is not.
+  const decide = (yes: boolean) =>
+    work.decide(yes, (proposal, o) => {
+      // Step 2.23: a line of a chat that made this draft says what came of it, in a saved chat and after a reload too.
+      if (!yes || o?.outcome === "done") {
+        const came = yes ? "yes" : "no";
+        setChat((s) => chatStep(s, { type: "came", proposal, came }));
+        setKeptChats((list) => (list.some((c) => c.lines.some((l) => l.proposal?.id === proposal)) ? list.map((c) => ({ ...c, lines: withCame(c.lines, proposal, came) })) : list));
+      }
+      if (yes && o?.outcome === "done") for (const c of work.proposal?.changes ?? []) tally("act", c.record);
+      if (waitsForYes?.proposal !== proposal || o?.outcome !== "done") return;
+      if (waitsForYes.card !== null) stampedBy(setMarks, feed)(doneAs(waitsForYes.card, doneByYou(o.result.says)));
+      // Step 2.29, row S7a: the words of its form were kept while it waited, so a no brought them back. Now they are done with.
+      if (waitsForYes.on && waitsForYes.action) letGo(waitsForYes.on, waitsForYes.action);
+      if (waitsForYes.ticked) rows.acted(waitsForYes.ticked, o.result, doneByYou(o.result.says));
+      // The page of what it was pressed on is read again, as after a press on the page itself.
+      setRecordTry((n) => n + 1);
+    });
+
+  // Step 2.26, row S7b: once an act is taken back in the pane, its card is a decision again, and the feed and the figures are read.
+  const takenBack = (act: Act | undefined) => {
+    setMarks((m) => reopened(m, feed, act));
+    live.ask.feed();
+    rows.refresh();
   };
 
   // Step 1.101, row J3: Undo on a filed card. What was done is taken back through the seam, by the line that did it, and the
@@ -1498,7 +1809,9 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     // A phone has no columns, row S16, so its chat has one size. Nate's pick on phone-chat-layer, Dec 8: there it is its
     // own screen, so the pane closes as it opens. One layer at a time.
     const fit = (s: ChatState) => (phone && s.open && s.size !== "side" ? { ...s, size: "side" as const } : s);
-    const next = fit(chatStep(chat, e));
+    const next = fit(chatStep(standing.current.chat, e));
+    if (e.type === "clear") dropAsks(standing.current.chat.talk);
+    setCameBack(false);
     // Row S26: the chat takes the stage, so a work traded to the middle goes back to the side first.
     if (next.open && next.size !== "side" && traded) trade();
     if (phone && next.open) setPane(false);
@@ -1507,17 +1820,52 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
       setPaneTab("work");
       setPane(true);
     }
-    setDropped(false);
+    setDockAnswer(null);
     // Step 1.42: a save in hand ends when the chat closes.
     if (!next.open) setSaving(null);
     setChat((s) => fit(chatStep(s, e)));
   };
+  // Step 2.23: each ask from before a reload, once, as the page comes back.
+  // Step 2.24: and what was still being answered in a chat this tab took up, from a tab that is gone.
+  const pickedUp = useRef(new Set<string>());
+  useEffect(() => {
+    for (const p of toPickUp) {
+      if (pickedUp.current.has(p.turn)) continue;
+      pickedUp.current.add(p.turn);
+      void (async () => {
+        const t = await askedAgain(port, asking, p.turn);
+        if (t) ended(p, t);
+        else cutOff(p);
+      })();
+    }
+  });
+  // Step 2.24, row S8: a chat that was not saved stays on this device when its tab goes, and waits at the dock of the next.
+  useOpenChats({
+    off: noChat,
+    store: mine,
+    user,
+    was: door?.was,
+    chat,
+    pending,
+    asks: keeper.now,
+    take: (c) => {
+      setChat({ ...c.chat, open: false });
+      setPending((all) => [...all, ...c.asks.filter((a) => !all.some((p) => p.turn === a.turn))]);
+      setToPickUp(c.asks);
+    },
+    // What was being answered in it is that tab's too. It is not stopped: that tab waits for it.
+    empty: (talk) => {
+      for (const p of pending) if (p.talk === talk) notOurs.current.add(p.turn);
+      setPending((all) => all.filter((p) => p.talk !== talk));
+      setChat((s) => (s.talk === talk ? { ...emptied(s), open: false } : s));
+    },
+  });
   // Step 1.42, Save. Nate's answers of Dec 8, kept in docs/build/rulings/2026-12-08-save-answers.md, and row S7e.
   // What a save or a clear leads to: a new chat, or a kept chat opened, and on to as record when the Kept tab asked it.
   const proceed = (after?: Then) => {
     setSaving(null);
     if (!after) return;
-    if (after.kind === "new") return setChat((s) => ({ ...s, lines: [], kept: null }));
+    if (after.kind === "new") return setChat(emptied);
     chatDo({ type: "load", chat: after.chat });
     if (after.record) setSaving({ step: "record", lines: after.chat.lines, kept: after.chat.id });
   };
@@ -1528,14 +1876,14 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   };
   const saveAsChat = (name: string, after?: Then) => {
     const id = newChatId();
-    keepChats([{ id, name, at: new Date().toISOString(), lines: chat.lines }, ...keptChats]);
+    keepChats([{ id, name, at: new Date().toISOString(), lines: chat.lines, talk: chat.talk }, ...keptChats]);
     setChat((s) => chatStep(s, { type: "keep", id, name }));
     proceed(after);
   };
   // As record: the thread opens in its float, and the chat it came from is gone from the dock and from the Kept tab.
   const savedAsRecord = (thread: Ref, from: { kept: string | null }, after?: Then) => {
     if (from.kept) keepChats(keptChats.filter((c) => c.id !== from.kept));
-    setChat((s) => ({ ...s, lines: [], kept: null }));
+    setChat(emptied);
     floats.openTalk(thread);
     proceed(after);
   };
@@ -1554,7 +1902,10 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // Removed only after he says so, in the Kept tab. A kept chat that is the chat now leaves the dock too.
   const removeKept = (c: KeptChat) => {
     keepChats(keptChats.filter((k) => k.id !== c.id));
-    if (chat.kept?.id === c.id) setChat((s) => ({ ...s, lines: [], kept: null }));
+    if (chat.kept?.id === c.id) {
+      dropAsks(chat.talk);
+      setChat(emptied);
+    }
   };
   const chatOver =
     saving?.step === "choose" ? (
@@ -1568,7 +1919,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         onChat={() => setSaving({ step: "keep", after: saving.after })}
         onRecord={() => setSaving({ step: "record", lines: chat.lines, kept: null, after: saving.after })}
         onClear={() => {
-          setChat((s) => ({ ...s, lines: [], kept: null }));
+          dropAsks(chat.talk);
+          setChat(emptied);
           proceed(saving.after);
         }}
         onBack={() => setSaving(null)}
@@ -1633,11 +1985,13 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     const asks = draftSurface.accept(fit.value);
     if ("problem" in asks) return setDraftProblem(asks.problem);
     setDraftBusy(true);
-    const o = await engine
-      .act({ request: request(asks.action, asks.targets, asks.inputs ?? {}), caller: { ...asking, how: "click", where: "web" } })
+    const o = await answered(engine.act({ request: request(asks.action, asks.targets, asks.inputs ?? {}), caller: { ...asking, how: "click", where: "web" } }), () => {
+      setDraftBusy(false);
+      setDraftProblem(STILL_OUT);
+    })
       .catch(() => null)
       .finally(() => setDraftBusy(false));
-    if (!o) return setDraftProblem("It could not be accepted. Nothing changed. Try again.");
+    if (!o) return setDraftProblem(NO_ANSWER);
     if (o.outcome === "refused") return setDraftProblem(textOf(o.why));
     doneWithDraft(draftShown);
     showWork(o);
@@ -1646,6 +2000,18 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
       return;
     }
     setSaid(`Done by you. ${textOf(o.result.says)}`);
+  };
+  // Step 2.22: where a form that holds words is: on its card, while the Brief has it, or on its record's own page.
+  // Step 2.29: nor one that was sent and waits for a yes. Its words are kept, and they are not "not sent".
+  const formHere = (on: Ref, action: string) => waitsOn(waitingCard, on) || (layout === "brief" ? cardWithForm(feed, marks, on, action) !== null : layout === "collection" ? listKey === floatKeyOf(on) : layout === "record" && atKey === floatKeyOf(on));
+  const openForm = (on: Ref, action: string) => {
+    // Step 2.20: one for ticked rows is on its list's own place.
+    const list = placeOfList(given, on);
+    if (list) return goTo(list);
+    const id = cardWithForm(feed, marks, on, action);
+    if (id === null) return places.go({ layout: "record", of: { app: on.app, type: on.type, id: on.id } });
+    goTo(home);
+    bringUp(id);
   };
   const waitingDrafts: RailItem[] = Object.entries(placed)
     .filter(([key]) => key !== places.key)
@@ -1665,6 +2031,50 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     ) : null;
   const brief = home.brief;
 
+  // Step 2.24, rows S8 and S20: where the person is, kept for a new tab and for their other devices, and the last place, offered.
+  const spotName = onPage ? null : layout === "brief" ? home.name : layout === "record" ? (view?.title ?? null) : placeName;
+  const leftOff = useLeftOff({
+    local,
+    user,
+    follow: followOf(following, "visits"),
+    spot: spotOf(places.place, spotName, { project: project?.id, run: work.following, work: pane && paneTab === "work" }),
+    here: { ...places.place, project: project?.id },
+    may: inTheirs(project),
+    has: { pages: !!pages, lists: !!engine.rows },
+  });
+  const projectOfVisit = (p: Visited) => otherProject(p.project, project);
+  /** Goes there, with the run that was followed and the pane that stood open. A phone's pane would cover the place, so there it stays closed. */
+  const goToVisit = (p: Visited) => {
+    const beside = !!p.work && !phone;
+    if (p.project !== undefined && project && p.project !== project.id) {
+      // The page starts again in that project, and finds this in the tab, as after a reload.
+      const there = hereStore(tabStore(window.sessionStorage, p.project, joinsBefore(projects, p.project)));
+      return projectHere?.go(p.project, placeOfVisit(p), () => there.write(user, { ...(beside ? { pane: true } : {}), ...(p.run ? { run: p.run } : {}) }));
+    }
+    // Only once they are on their way: a page that holds words not saved may ask first, and they may stay.
+    return places.go(placeOfVisit(p), () => {
+      stageEl()?.focus({ preventScroll: true });
+      if (p.run) work.follow(p.run);
+      if (!beside) return;
+      setPaneTab("work");
+      setPane(true);
+    });
+  };
+  /** The button that was pressed goes with the line, so the page takes the focus, and Tab goes on from there. */
+  const closeOffer = () => {
+    stageEl()?.focus({ preventScroll: true });
+    leftOff.close();
+  };
+  // His pick on offer-where, Dec 27: "Over the page". It has room for a long name there, and it is in one place on every device.
+  const offered = leftOff.offer;
+  const offer = offered ? <Offer place={offered} on={leftOff.on} project={projectOfVisit(offered)} onGo={() => goToVisit(offered)} onClose={closeOffer} /> : null;
+
+  /** Where what waits for a yes is. */
+  const toWork = () => {
+    setPaneTab("work");
+    setPane(true);
+  };
+
   const stage = {
     brief: feed ? (
       <Brief
@@ -1677,7 +2087,9 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         lastChecked={clock(feed.asOf)}
         stale={brief?.stale ?? null}
         note={home.note}
+        above={offer}
         onCall={call}
+        waits={waitingCard?.card ?? undefined}
         onUnfile={unfile}
         onAsk={ask}
         onOpen={open}
@@ -1731,49 +2143,20 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         />
       ) : (
         // Row S5, Nate's answer on orders-filters, Dec 6: "Take them off until a port owns them". Filters and picking that
-        // did nothing were a dead end. The Collection layout keeps their places, and a port fills them.
-        <CollectionFrame
-          list={
-            // Step 1.52, Lines' door 10: a list read through with no rows says so, in the app's words. One still being
-            // read says nothing yet, so it never says empty before it knows.
-            itemList && !itemList.sections[0]?.rows.length ? (
-              <p data-list-empty="" className="m-0 px-3 py-2 text-sm text-text-2">
-                {placeHere?.empty ?? EMPTY_LIST}
-              </p>
-            ) : listHere === "failed" ? (
-              <div className="p-3">
-                <NotRead
-                  says="This list could not be read."
-                  again={() => {
-                    setListRead(null);
-                    setListTry((n) => n + 1);
-                  }}
-                />
-              </div>
-            ) : (
-            // Every row, from the seam. Each row opens its float. Row S5: no dead ends.
-            <ul className="m-0 grid list-none p-0 text-sm">
-              {(itemList?.sections[0]?.rows ?? []).map((r) => (
-                <li key={r.opens.id} className="relative flex items-center border-b border-border last:border-b-0">
-                  <button
-                    type="button"
-                    data-row=""
-                    ref={opensRef(r.opens)}
-                    onClick={(e) => open(r.opens, e.currentTarget.getBoundingClientRect())}
-                    // Row S16: in a narrow stage, as in the side column, row S26, the value goes under the name.
-                    className="wx-btn wx-ring-in grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-3 px-3 py-2 text-left hover:bg-bg-2 @max-wide:grid-cols-1 @max-wide:gap-0"
-                  >
-                    <span className="truncate">{r.label}</span>
-                    <span className="text-text-2 @max-wide:text-xs"><Sentences words={r.value} /></span>
-                  </button>
-                  {/* Row S7e: pressing the speech mark opens the row's channel. It sits beside the row's own button. */}
-                  <TalkMark of={r.opens} className="mr-3" />
-                  <NoteMark of={r.opens} />
-                </li>
-              ))}
-            </ul>
-            )
-          }
+        // did nothing were a dead end. Step 2.20: an app that answers a page of rows owns them, and says which it has.
+        <LongList
+          store={rows}
+          // Step 1.52, Lines' door 10: a list with no rows says so, in the app's words.
+          empty={placeHere?.empty ?? EMPTY_LIST}
+          acts={{
+            on: listRef,
+            actions: (on) => engine.actions(asking, on),
+            act: actOnTicked,
+            asks: waitsOn(waitingCard, listRef) ? (waitingCard?.says ?? null) : null,
+            toWork,
+          }}
+          onSet={places.setList}
+          onOpen={open}
         />
       ),
     canvas: surface ? (
@@ -1791,13 +2174,16 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
             [...work.runs].reverse().map((r) => (
               <Card key={r.id} data-run={r.id}>
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Tag tone={r.stage === "failed" ? "failure" : r.stage === "needs-you" || r.stage === "stuck" ? "caution" : r.stage === "done" ? "good" : "plain"}>{stageWords[r.stage]}</Tag>
+                  <StageTag stage={r.stage} />
                   {r.trouble.trouble === "stale" ? <Tag tone="caution">Stale</Tag> : null}
                   {r.trouble.trouble === "interrupted" ? <Tag tone="caution">Interrupted</Tag> : null}
                 </div>
-                <p className="m-0 font-label wrap-anywhere">
-                  <Said s={r.title} />
-                </p>
+                <div className="grid gap-px">
+                  <p className="m-0 font-label wrap-anywhere">
+                    <Said s={r.title} />
+                  </p>
+                  <RunLine line={r.line} heard={r.heard} />
+                </div>
                 {r.trouble.trouble === "partly-failed" ? (
                   <p className="m-0 text-text-2">
                     <Sentences words={`${r.trouble.done} done, ${r.trouble.failed} failed. ${r.trouble.kept}`} />
@@ -1814,7 +2200,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
                       setPane(true);
                     }}
                   >
-                    Show it in the pane
+                    {/* Step 2.24: a reload brings the pane back, so the list says which one it is on. */}
+                    {pane && paneTab === "work" && work.following === r.id ? "In the pane now" : "Show it in the pane"}
                   </Button>
                 </div>
               </Card>
@@ -1822,7 +2209,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
           ) : work.runsKnown === "failed" ? (
             <NotRead says="The runs could not be read." again={() => void refreshRuns()} />
           ) : work.runsKnown ? (
-            <p className="m-0 text-text-2"><Sentences words="No runs yet. Ask for something in the dock, or act on a card." /></p>
+            // Step 2.22: the app's own words, as a Collection has. The base's named a dock that may not answer and cards an app may not have.
+            <p className="m-0 text-text-2"><Sentences words={placeHere?.empty ?? "No runs yet. Each one shows here once it starts."} /></p>
           ) : null
         }
       />
@@ -1840,15 +2228,11 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         away={away}
         // Row S7e: the full record opens its channel, as Nate's pick said: "In its record's float and full record".
         talk={hasChannel(engine, view.ref) ? { open: (from) => floats.openTalk(view.ref, from) } : undefined}
-        actions={recordActions.map((a) => (
-          <Button key={a.id} onClick={() => void actOnRecord(a)}>
-            {a.verb}
-          </Button>
-        ))}
+        actions={(end, again) => <RecordActions key={atKey} on={view.ref} actions={recordActions} act={actOnRecord} asks={waitsOn(waitingCard, view.ref) ? waitingCard?.says : null} toWork={toWork} end={end} again={again} />}
       />
     ) : recordGone ? (
       // Row S7e: a gone record's place says so, with the name its talk still knows, and opens its channel read only.
-      <GoneRecord name={goneTalk?.on.label} away={away} talk={goneTalk ? { open: (from) => floats.openTalk(goneTalk.on, from) } : undefined} />
+      <GoneRecord name={goneTalk?.on.label} says={read?.says} away={away} talk={goneTalk ? { open: (from) => floats.openTalk(goneTalk.on, from) } : undefined} />
     ) : readHere === "unread" ? (
       <UnreadRecord
         away={away}
@@ -1904,6 +2288,10 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // Step 1.27: a pin's tab carries its Unpin, for the menu a press and hold opens, as the rail's pin row does.
   const tabOf = (i: RailItem, pin = false) => ({ id: i.id, label: i.label, onSelect: i.onSelect, ...(i.current ? { current: true } : {}), ...(pin ? { pin } : {}), ...(pin && i.unpin ? { unpin: i.unpin } : {}) });
 
+  // Step 2.24: a place under Current work has no tab, so on a phone nothing in the top row said where the person was. Its name is there
+  // while they are on it, marked.
+  const workItems: RailItem[] = railItems(given, "current", places.key, normal, goTo);
+
   // Step 1.35: the chat itself, the same at every size. A draft it made is the work's own card, row A3. In the pane the
   // work's card is just below the chat, one stream, row W2, so the chat shows the card only at the stage, and on a
   // phone's chat screen, where the pane is closed. Step 1.45, row S14: it is the dock's, so the dock's boundary guards
@@ -1919,31 +2307,34 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         phone={phone}
         onSave={openSave}
         onNew={newChat}
+        arriving={answering?.chat && answering.talk === chat.talk ? { live: arrives, turn: answering.turn } : undefined}
+        waits={(p) => (work.proposal?.id === p.id && work.proposal.review.state === "waiting") || openAsks.some((a) => a.kind === "yes-no" && a.proposal.id === p.id)}
+        onAgain={(words) => void sendAsk(words)}
         over={chatOver}
         capped={chatInPane}
         proposal={(p) =>
           (chatAt || chatScreen) && work.proposal && work.proposal.id === p.id ? (
-            <ProposalCard
-              proposal={work.proposal}
-              busy={work.busy}
-              onDecide={(yes) => {
-                if (yes) for (const c of work.proposal?.changes ?? []) tally("act", c.record);
-                void work.decide(yes);
-              }}
-              onOpen={open}
-            />
+            <>
+              <ProposalCard
+                proposal={work.proposal}
+                busy={work.busy}
+                onDecide={(yes) => void decide(yes)}
+                onOpen={open}
+              />
+              {work.notDone ? <NotDone says={work.notDone} /> : null}
+            </>
           ) : null
         }
       />
     </Stopped>
   );
-  // Step 1.35: what the dock's line says before its own words. A reload that dropped the chat, row S8. A chat that
+  // Step 1.35: what the dock's line says before its own words. A chat that
   // waits, with Open and Clear, row A1. A fired ask's draft, with Open, row S15.
   const lineButton = "wx-btn rounded-sm bg-[color-mix(in_srgb,currentColor_7%,transparent)] px-1 text-text hover:bg-[color-mix(in_srgb,currentColor_14%,transparent)]";
-  const dockAside = dropped ? (
-    <ChatDropped />
-  ) : chatWaits(chat) ? (
-    <ChatWaits onOpen={() => chatDo({ type: "open" })} onSave={openSave} onClear={() => chatDo({ type: "clear" })} />
+  // Step 2.23: while the dock shows an answer that waits there, it does not say too that a chat waits.
+  const answerHere = chat.open || !chat.lines.length ? null : dockAnswer;
+  const dockAside = answerHere ? null : chatWaits(chat) ? (
+    <ChatWaits about={firstAsk(chat.lines, 32)} onOpen={() => chatDo({ type: "open" })} onSave={openSave} onClear={() => chatDo({ type: "clear" })} />
   ) : draftReady && openAsks.length && !pane ? (
     <span data-draft-ready="">
       {"A draft is ready. "}
@@ -1991,11 +2382,13 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         // Row S10: what is pinned or open now is in reach already, so it is not suggested. Step 1.101: the pins were left out.
         inReach={[...pins, ...(recordAt ? [recordAt] : []), ...floats.floats.map((f) => f.ref)]}
         open={open}
-        current={railItems(given, "current", places.key, normal, goTo)}
+        current={workItems}
         floats={floats}
         phone={phone}
         threadDrafts={threadDrafts}
         waitingDrafts={waitingDrafts}
+        formHere={formHere}
+        openForm={openForm}
         settingsRow={{ count: pagesCount(pages), current: onPage }}
         footed={!!foot}
       />
@@ -2053,6 +2446,11 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
             window.requestAnimationFrame(toAsk);
           }}
           per={findPer}
+          last={lastInFind(leftOff, projectOfVisit)}
+          onLast={(id) => {
+            const p = leftOff.last.find((v) => visitKey(v) === id);
+            if (p) goToVisit(p);
+          }}
         />
         {work.opened ? (
           <Stopped region="float" back={outputBack}>
@@ -2071,6 +2469,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
               setAskText(v);
               setRefused(null);
               setSaid(null);
+              // The answer stays in the chat, and the line says that a chat waits.
+              setDockAnswer(null);
             }}
             onAsk={(t) => void sendAsk(t)}
             refused={refused}
@@ -2079,13 +2479,29 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
             onEscape={chat.open ? () => chatDo({ type: "down" }) : undefined}
             aside={dockAside}
             // Step 1.35: on a phone the box's own words carry the line, in the same order.
-            line={dropped ? CHAT_WORDS.dropped : chatWaits(chat) ? CHAT_WORDS.waits : draftReady && openAsks.length && !pane ? "A draft is ready." : (saidNow ?? undefined)}
+            line={answerHere ? (answerHere.cut === "stopped" ? CHAT_WORDS.stopped : answerHere.cut ? CHAT_WORDS.wasCut : CHAT_WORDS.ready) : chatWaits(chat) ? CHAT_WORDS.waits : draftReady && openAsks.length && !pane ? "A draft is ready." : (saidNow ?? undefined)}
             // On a phone the box names what it is about: the place's scope, unless the person took it away.
             about={shown.scope[0]?.label}
             // Step 1.32: with no plug, the box says so in words, row J10.
-            note={saidNow ?? (port.plug === "none" ? NO_PLUG : undefined)}
+            note={saidNow ?? (port.plug === "none" ? noAgentNote(noAgent, !!engine.read) : undefined)}
+            // Step 2.23: an answer to a fired ask, as its words come, and one that does not fit the line.
+            live={answering && !answering.chat ? { live: arrives, turn: answering.turn } : undefined}
+            quiet={cameBack}
+            answer={
+              answerHere
+                ? {
+                    words: answerHere.words,
+                    cut: answerHere.cut,
+                    onRead: () => {
+                      askSheet.hide();
+                      chatDo({ type: "open" });
+                    },
+                    ...(answerHere.cut === "lost" ? { onAgain: () => void sendAsk(answerHere.ask) } : {}),
+                  }
+                : undefined
+            }
             // Step 1.34, row A1: while the agent works on an ask, the line says so, with Stop.
-            onStop={thinking > 0 && portStatus?.stage === "working" ? () => void port.cancel(asking, portStatus.turn) : undefined}
+            onStop={pending.length > 0 && portStatus?.stage === "working" ? () => void port.cancel(asking, portStatus.turn) : undefined}
             // Step 1.29: on a phone the tray lives in the ask sheet, every chip with its x, and Start a thread with it.
             tray={{ context: shown, onChange: changeTray, start: startThread }}
           />
@@ -2094,7 +2510,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     ),
     // A phone's top row: Needs you with its count, which stays put at the left, then the places, then the pins. Runs is
     // in the rail's Current work. The work is the bottom row's right corner.
-    tabs: <PhoneTabs tabs={[{ id: "needs", label: home.name, ...(decisions ? { count: decisions } : {}), home: true, current: layout === "brief", onSelect: () => goTo(home) }, ...placeItems.map((i) => tabOf(i)), ...pinItems.map((i) => tabOf(i, true))]} />,
+    tabs: <PhoneTabs tabs={[{ id: "needs", label: home.name, ...(decisions ? { count: decisions } : {}), home: true, current: layout === "brief", onSelect: () => goTo(home) }, ...placeItems.map((i) => tabOf(i)), ...workItems.filter((i) => i.current).map((i) => tabOf(i)), ...pinItems.map((i) => tabOf(i, true))]} />,
   };
   // Row S15: where the work is, for the tucked strip, and how many things wait for a yes. Step 1.32: what waits is the
   // port's open asks.
@@ -2133,10 +2549,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
       <WorkPane
         proposal={work.shown}
         busy={work.busy}
-        onDecide={(yes) => {
-          if (yes) for (const c of work.proposal?.changes ?? []) tally("act", c.record);
-          void work.decide(yes);
-        }}
+        onDecide={(yes) => void decide(yes)}
         run={work.run}
         events={work.events}
         result={work.result}
@@ -2144,8 +2557,10 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         outputs={work.outputs}
         trail={work.trail}
         canUndo={work.canUndo}
+        notDone={work.notDone}
+        writing={!!answering && portStatus?.stage === "working"}
         onResume={() => void work.resume()}
-        onUndo={(line) => void work.undo(line)}
+        onUndo={(line) => void work.undo(line, () => takenBack(line.act))}
         onOpenOutput={work.open}
         onOpen={open}
       />
@@ -2201,7 +2616,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     heading: placeName,
     // Step 1.85: on a phone the top row's marked tab says where a person is. A place with no tab there, as This week's runs
     // has none, shows its name as the page's title instead.
-    titled: layout !== "brief" && ![...placeItems, ...pinItems].some((i) => i.current),
+    titled: layout !== "brief" && ![...placeItems, ...workItems, ...pinItems].some((i) => i.current),
     headed: onPage || layout === "record" && (recordWaiting != null || view != null || recordGone || readHere === "unread"),
     sideFloats: <FloatLayer f={floats} side />,
     widths,
@@ -2230,7 +2645,9 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
           ? { strip: true, on: false }
           : channelsHere
             ? { strip: true, on: talkFilter !== "all", body: <TalkFilterChoice value={talkFilter} onChange={setTalkFilter} /> }
-            : null,
+            : layout === "collection" && rowsDoor !== "none"
+              ? { strip: false, on: rowsDoor === "on", body: <ListMenu store={rows} onSet={places.setList} /> }
+              : null,
   };
 
   return (

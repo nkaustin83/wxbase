@@ -10,7 +10,7 @@
 //
 // Nate's answer on port-while-working, Dec 7: "It waits until the last one ends, and there is a Stop". Row A1. So asks
 // go one at a time, in the order they were sent, and cancel is the Stop.
-import { type AgentPort, type Asking, type Caller, type OpenAsk, type Pointer, PortAsk, type PortAnswer, type PortDraft, type PortReply, type PortStatus, type PortTurn, type RunStage } from "@wxbase/contracts";
+import { type AgentPort, type Asking, type Caller, type OpenAsk, type Outcome, type Pointer, PortAsk, type PortAnswer, type PortDraft, type PortReply, type PortStatus, type PortTurn, type RunStage } from "@wxbase/contracts";
 import type { DemoEngine } from "./demo";
 import { byAsk, type Reader, request, type Seam } from "./seam";
 
@@ -23,26 +23,54 @@ const ENDS = new Set<RunStage>(["done", "failed", "stuck", "cancelled"]);
  */
 export type Thought = { act: { action: string; targets: Pointer[] } } | { says: string } | { draft: PortDraft } | null;
 
-/** Reads one ask. The signal ends when the person presses Stop: a thinker stops what it started. */
-export type Think = (ask: PortAsk, signal: AbortSignal) => Promise<Thought>;
+/**
+ * Step 2.23: the turn being answered, and how its thinker shows words before the end. `say` takes ALL the words so far, never the
+ * newest piece. They are shown and nothing more: what the thinker returns replaces them.
+ */
+export type Live = { turn: string; say(soFar: string): void };
+
+/**
+ * Reads one ask. The signal ends when the person presses Stop: a thinker stops what it started. `live` is there for one that can
+ * show its words as they come. A thinker that cannot leaves it alone.
+ */
+export type Think = (ask: PortAsk, signal: AbortSignal, live: Live) => Promise<Thought>;
+
+/**
+ * Step 2.23: how a plug whose agent outlives the page goes on with a turn asked before a reload. The ask as it was sent, and how to
+ * hear the rest of it. Null when the agent does not hold that turn.
+ */
+export type PickUp = (asking: Asking, turn: string) => Promise<{ ask: PortAsk; think: Think } | null>;
 
 /** Who is asking, out of a caller. */
 const askingOf = ({ who, project }: Caller): Asking => (project === undefined ? { who } : { who, project });
 /** The project a thing was asked in, for the dock to show it there. */
 const inOf = ({ project }: { project?: string | undefined }) => (project === undefined ? {} : { project });
 
-/** The port's own words for a turn the person stopped. */
+/** Whether an ask was made for this person, in this project. A turn is picked up by the one who asked, and by nobody else. */
+const askedBy = ({ who, project }: Caller, asking: Asking): boolean =>
+  project === asking.project && who.kind === "agent" && asking.who.kind === "person" && (who.actingForId === undefined ? who.actingFor === asking.who.name : who.actingForId === asking.who.id);
+/** A turn's own name, when the page gave it none. */
+const newTurn = () => `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+/** How many ended turns a port still holds, for a page that comes back to one. */
+const HOLDS = 20;
+
+/** Said when the app did not answer an act the agent asked for. */
+const ACT_LOST = "No answer came back, so it may not be done. Look before you ask again.";
+
+/** The port's own words for a turn the person stopped before any words came. */
 export const STOPPED = "Stopped. Nothing was done.";
 
 /**
  * A port answered by the seam and a thinker. `plug` names it. `generated` says whether the thinker is a generative
  * model: if so, every pick it makes waits for a yes. `unread` is what it says when the thinker cannot tell what an ask
- * asks for. `failed` is what it says when the thinker could not be reached or broke.
+ * asks for. `failed` is what it says when the thinker could not be reached or broke. `pickUp`, step 2.23, is for an agent that
+ * goes on while the page is loaded again.
  */
-export function thinkingPort(seam: Seam, think: Think, how: { plug: string; generated: boolean; unread: string; failed?: string }): AgentPort {
+export function thinkingPort(seam: Seam, think: Think, how: { plug: string; generated: boolean; unread: string; failed?: string; pickUp?: PickUp }): AgentPort {
   let asks: readonly OpenAsk[] = [];
   let status: PortStatus = null;
-  let turns = 0;
+  // Step 2.23: each turn's ask and its end, so a page that comes back finds how it ended. The oldest ended ones go first.
+  const turns = new Map<string, { ask: PortAsk; end: Promise<PortTurn>; over: boolean }>();
   // The queue: each turn starts when the one before it ends. Row A1.
   let line: Promise<unknown> = Promise.resolve();
   const thinking = new Map<string, AbortController>();
@@ -77,25 +105,38 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
     asks = asks.filter((a) => a.id !== id);
   };
 
-  const run = async (turn: string, a: PortAsk): Promise<PortTurn> => {
+  const run = async (turn: string, a: PortAsk, by: Think): Promise<PortTurn> => {
     waiting.delete(turn);
     if (stopped.has(turn)) return { turn, says: STOPPED };
     const stop = new AbortController();
     thinking.set(turn, stop);
     setStatus({ turn, stage: "working", ...inOf(a.caller) });
+    // Step 2.23: the words so far ride on the status, and stay when the person stops it. After a Stop, none are taken.
+    let came = "";
+    const live: Live = {
+      turn,
+      say(soFar) {
+        if (stop.signal.aborted || thinking.get(turn) !== stop || !soFar.trim()) return;
+        came = soFar;
+        setStatus({ turn, stage: "working", ...inOf(a.caller), soFar });
+      },
+    };
+    const cut = (): PortTurn => (came ? { turn, says: came.trim(), stopped: true } : { turn, says: STOPPED });
+    // The Stop ends the turn at once, though a thinker that is slow to hear it goes on for a while.
+    const pressed = new Promise<null>((r) => stop.signal.addEventListener("abort", () => r(null), { once: true }));
     let thought: Thought;
     try {
-      thought = await think(a, stop.signal);
+      thought = await Promise.race([by(a, stop.signal, live), pressed]);
     } catch (e) {
       thinking.delete(turn);
       endTurn(turn);
-      if (stop.signal.aborted) return { turn, says: STOPPED };
+      if (stop.signal.aborted) return cut();
       return { turn, outcome: { outcome: "refused", why: how.failed ?? (e instanceof Error && e.message.trim() ? e.message : how.unread) } };
     }
     thinking.delete(turn);
     if (stop.signal.aborted) {
       endTurn(turn);
-      return { turn, says: STOPPED };
+      return cut();
     }
     if (!thought) {
       endTurn(turn);
@@ -118,7 +159,14 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
       endTurn(turn);
       return { turn, outcome: { outcome: "refused", why: how.unread } };
     }
-    const outcome = await seam.act({ request: made, caller: a.caller, ...(how.generated ? { generated: true as const } : {}) });
+    let outcome: Outcome;
+    try {
+      outcome = await seam.act({ request: made, caller: a.caller, ...(how.generated ? { generated: true as const } : {}) });
+    } catch {
+      // Step 2.23: the turn stayed at work for good, and the page said nothing. What the app did, nobody knows.
+      endTurn(turn);
+      return { turn, outcome: { outcome: "refused", why: ACT_LOST } };
+    }
     if (outcome.outcome === "asks") {
       asks = [...asks, { kind: "yes-no", id: `ask-${turn}`, turn, ...inOf(a.caller), proposal: outcome.proposal }];
       setStatus({ turn, stage: "needs-you", ...inOf(a.caller) });
@@ -127,17 +175,37 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
     return { turn, outcome };
   };
 
+  // A turn goes in the queue, and its end is held for a while.
+  const start = (turn: string, ask: PortAsk, by: Think): Promise<PortTurn> => {
+    waiting.add(turn);
+    const end = line.then(() => run(turn, ask, by));
+    line = end.catch(() => undefined);
+    const held = { ask, end, over: false };
+    turns.set(turn, held);
+    void line.then(() => {
+      held.over = true;
+      for (const [t, h] of turns) {
+        if (turns.size <= HOLDS) break;
+        if (h.over) turns.delete(t);
+      }
+    });
+    return end;
+  };
+
   return {
     plug: how.plug,
     generated: how.generated,
     send(ask): Promise<PortTurn> {
       const a = PortAsk.parse(ask);
-      turns += 1;
-      const turn = `turn-${turns}`;
-      waiting.add(turn);
-      const t = line.then(() => run(turn, a));
-      line = t.catch(() => undefined);
-      return t;
+      return start(a.turn && !turns.has(a.turn) ? a.turn : newTurn(), a, think);
+    },
+    async pickUp(asking: Asking, turn: string): Promise<PortTurn | null> {
+      const held = turns.get(turn);
+      if (held) return askedBy(held.ask.caller, asking) ? held.end : null;
+      const kept = await how.pickUp?.(asking, turn);
+      if (!kept || !askedBy(kept.ask.caller, asking)) return null;
+      // Two pages may ask for one turn at once: the first of them started it.
+      return turns.get(turn)?.end ?? start(turn, kept.ask, kept.think);
     },
     status: () => status,
     open: () => asks,
@@ -153,7 +221,7 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
       else tell();
       return { asked: { ...open, proposal: r.proposal }, outcome: r.outcome };
     },
-    // The Stop. A turn that is working stops, and one that still waits its turn never starts. What waits for a yes is
+    // The Stop. A turn that is working stops, with the words it had, and one that still waits its turn never starts. What waits for a yes is
     // declined, and nothing happens, row A4. A run that already acts goes on: the seam has no way to stop one.
     async cancel(asking: Asking, turn: string): Promise<boolean> {
       const working = thinking.get(turn);
@@ -173,8 +241,8 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
       else tell();
       return true;
     },
-    // What still waits, as the plug holds it. Row S8: what a reload brings back is step 2.3's, so after a reload a new
-    // page's plug holds nothing.
+    // What still waits, as this page holds it. After a reload a new page holds nothing, so an agent on a server, which does, answers
+    // resume itself. Step 2.24: the page asks it once as it opens, and shows the draft that waited again.
     resume: async () => asks,
     watch(f: () => void) {
       heard.add(f);

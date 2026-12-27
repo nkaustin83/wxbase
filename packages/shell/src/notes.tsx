@@ -162,6 +162,7 @@ export function NoteBody({
         <textarea
           id={`${id}-words`}
           data-note-words=""
+          data-wx-words={`${draft}.note`}
           // A new note starts where you type.
           autoFocus={!kept}
           value={note.words}
@@ -187,6 +188,7 @@ export function NoteBody({
             <input
               aria-label="Add a comment"
               data-note-comment-box=""
+              data-wx-words={draft}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               onKeyDown={enter}

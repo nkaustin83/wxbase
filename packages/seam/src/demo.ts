@@ -10,6 +10,7 @@ import {
   asksFirst,
   type Card,
   type Change,
+  type Changed,
   type Consequence,
   type EffectState,
   type EntityView,
@@ -40,6 +41,7 @@ import laneLines from "./demo-lane/lines.json";
 import laneQuestions from "./demo-lane/questions.json";
 import { demoTalk, type Sayable, type TalkStore } from "./demo-talk";
 import { actions as ACTIONS, type ExampleData, type Item } from "./example";
+import { isList, madeOrder, ORDERS, orderRows, SHIPPED, shippedRows } from "./demo-rows";
 import { type Reader, request, type Seam } from "./seam";
 
 export const conditions = ["normal", "stale", "interrupted", "partly-failed"] as const;
@@ -65,6 +67,11 @@ export type DemoOptions = {
    * and makes one more output, whose finish links it. None unless the lab asks.
    */
   linkOut?: { label: string; address: string };
+  /**
+   * Step 2.20: orders of the long list, made up, beside the example's few items. The Brief and the short lists do not count them. With
+   * them the demo app answers a page of rows. Without them it has no such call, as an app that leaves it out.
+   */
+  backlog?: readonly Item[];
   /** Step 1.66, Lines' door 23: the id of the person who owns the app, who may remove any line they see. None unless asked. */
   owner?: string;
 };
@@ -86,6 +93,8 @@ const LISTS: Record<string, List> = {
 
 /** When each example item was opened. */
 const OPENED_AT = "2026-11-29T09:00:00-06:00";
+/** With a long list, the demo app stops counting what it finds here, and says at least so many. */
+const STOPS_COUNTING = 100;
 /** When the list was last synced, in the stale condition. */
 const STALE_AT = "2026-12-01T09:00:00-06:00";
 const DAY_MS = 86_400_000;
@@ -105,8 +114,11 @@ const listRef: Ref = { app: APP, type: "list", id: "items", label: "Every item" 
 const ownerRef = (i: Item): Ref => ({ app: APP, type: "person", id: i.owner || "nobody", label: i.owner || "Nobody named" });
 /** Row S21: a sentence that says items' names, each one a mention of its item. */
 const naming = (text: string, ...named: readonly Item[]): Sentence => said(text, ...named.map(ref));
+/** The names of a few, and how many more, so a line about two hundred is still a line. */
+const NAMED = 3;
+const namesOf = (all: readonly Item[]): string => (all.length > NAMED + 1 ? `${all.slice(0, NAMED).map((i) => i.title).join(", ")} and ${whole.format(all.length - NAMED)} more` : all.map((i) => i.title).join(", "));
 /** What a run did to its items, like "Close it: The March order, The welcome note". */
-const doneTo = (a: Action, targets: readonly Item[]): Sentence => naming(`${a.verb}: ${targets.map((i) => i.title).join(", ")}`, ...targets);
+const doneTo = (a: Action, targets: readonly Item[]): Sentence => naming(`${a.verb}: ${namesOf(targets)}`, ...(targets.length > NAMED + 1 ? targets.slice(0, NAMED) : targets));
 
 const action = (id: string): Action => {
   const a = ACTIONS.find((x) => x.id === id);
@@ -122,8 +134,9 @@ const statusOf = (i: Item) => (i.open ? "Open" : shut(i));
  * landed. Without it, a run's result said its items went from Closed, which they were only once it was done.
  */
 function change(a: Action, i: Item, was?: string): Change {
-  if (a.id === "send-reminder") return { record: ref(i), field: "Reminders sent", from: "0", to: "1" };
-  return { record: ref(i), field: "Status", from: was ?? statusOf(i), to: a.id === "archive-item" ? "Archived" : "Closed" };
+  const record = i.line ? { ...ref(i), label: `${i.title}, ${i.line.replace(/^Order/, "order").replace(/,.*$/, "")}` } : ref(i);
+  if (a.id === "send-reminder") return { record, field: "Reminders sent", from: "0", to: "1" };
+  return { record, field: "Status", from: was ?? statusOf(i), to: a.id === "archive-item" ? "Archived" : "Closed" };
 }
 
 /**
@@ -133,7 +146,11 @@ function change(a: Action, i: Item, was?: string): Change {
 function causes(a: Action, items: readonly Item[]): Consequence[] {
   const touches = items.map(ref);
   const out: Consequence[] = [];
-  if (a.effect.reach === "outside") out.push({ level: "warn", says: `${a.effect.what}. It cannot be taken back.`, touches });
+  // For many at once: how many emails, to how many people, and what becomes of one that nobody is named on.
+  const [named, nobody] = [items.filter((i) => i.owner), items.filter((i) => !i.owner)];
+  const people = new Set(named.map((i) => i.owner)).size;
+  const emails = `${whole.format(named.length)} emails, to ${whole.format(people)} ${people === 1 ? "person" : "people"}. They cannot be taken back.${nobody.length ? ` ${whole.format(nobody.length)} of the ${whole.format(items.length)} ${nobody.length === 1 ? "has" : "have"} nobody named, so no email goes for ${nobody.length === 1 ? "it" : "them"}.` : ""}`;
+  if (a.effect.reach === "outside") out.push({ level: "warn", says: items.length > NAMED + 1 ? emails : `${a.effect.what}. It cannot be taken back.`, touches });
   if (a.takeBack.way === "compensate") out.push({ level: "info", says: `It cannot be undone. ${a.takeBack.how}`, touches });
   const blocking = a.id === "archive-item" ? items.filter((i) => i.blocks > 0) : [];
   for (const i of blocking) out.push({ level: "block", says: naming(`${things(i.blocks)} ${i.blocks === 1 ? "waits" : "wait"} on ${i.title}.`, i), touches: [ref(i)], clears: "Finish or move what waits on it first." });
@@ -148,7 +165,7 @@ function effectOf(a: Action, done: number, total: number): EffectState {
 
 /** What a run made: one output, its start and its finish. Row W1. */
 function outputOf(id: string, a: Action, done: readonly Item[], at: string, act?: Act): Output {
-  const title = `${a.verb}: ${done.map((i) => i.title).join(", ")}`;
+  const title = `${a.verb}: ${namesOf(done)}`;
   // Step 1.47: a reminder a person accepted from a draft says its own words.
   const own = act?.request.inputs.words;
   if (a.id === "send-reminder") {
@@ -191,10 +208,16 @@ type Held = {
 };
 
 /** What the demo engine is: the seam, its reader, its lane, and which things have a channel. */
-export type DemoEngine = Seam & { read: Reader; lane: Lane; channels: (p: Pointer) => boolean };
+export type DemoEngine = Seam & { read: Reader; lane: Lane; channels: (p: Pointer) => boolean; /** Step 2.20: orders that come in while a person looks at the list, and ones someone else closed. The app then says the list changed. */ backlog?: { comes: (count: number) => void; closes: (ids: readonly string[]) => void } };
 
 export function demoEngine(o: DemoOptions): DemoEngine {
-  const items = new Map(o.data.items.map((i) => [i.id, { ...i }]));
+  const items = new Map([...o.data.items, ...(o.backlog ?? [])].map((i) => [i.id, { ...i }]));
+  /** Step 2.20: the example's own few items. The long list's orders are found, opened and acted on, and the Brief does not count them. */
+  const few = new Set(o.data.items.map((i) => i.id));
+  const own = () => [...items.values()].filter((i) => few.has(i.id));
+  const orders = () => [...items.values()].filter((i) => !few.has(i.id));
+  const listeners = new Set<(what: Changed) => void>();
+  const listChanged = () => listeners.forEach((tell) => tell({ list: ORDERS }));
   // Row S7b: a person has an id. The example names each one.
   const personNamed = (name: string) => ({ kind: "person" as const, id: o.data.people.find((p) => p.name === name)?.id ?? name, name });
   // Row S7e: each item has a channel, found by its item. Nobody makes one by hand.
@@ -240,7 +263,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
   };
 
   // Each item starts with the line that opened it, so a Record has a history from the first look.
-  for (const i of items.values()) {
+  for (const i of own()) {
     line({ at: OPENED_AT, who: i.owner ? personNamed(i.owner) : { kind: "system", name: "The demo app" }, did: naming(`Opened ${i.title}`, i), takeBack: { way: "none" } }, [i]);
   }
 
@@ -259,6 +282,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       i.open = false;
       i.archived = a.id === "archive-item";
     }
+    if (done.some((i) => !few.has(i.id))) listChanged();
   };
 
   const resultOf = (h: Held): Result => ({
@@ -285,9 +309,11 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     const stopAt = o.condition === "interrupted" ? Math.floor(total / 2) : total;
     const failing = o.condition === "partly-failed" ? 1 : 0;
     const done: Item[] = [];
+    const every = Math.max(1, Math.ceil(total / 12));
     targets.slice(0, stopAt).forEach((item, i) => {
       if (i < total - failing) done.push(item);
-      say("working", doneTo(a, [item]), done.length, i + 1 - done.length);
+      // A run on many says how far it is now and then, and not once for each.
+      if ((i + 1) % every === 0 || i + 1 === stopAt) say("working", doneTo(a, [item]), done.length, i + 1 - done.length);
     });
     const failed = stopAt - done.length;
     let trouble: RunTrouble = { trouble: "none" };
@@ -319,7 +345,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
 
   // Step 1.101, row J3: what a rule closed before this visit has its own line in the trail, so Undo on its filed card takes
   // it back. Before, the card said Closed it, and nothing in the history had.
-  for (const i of items.values()) {
+  for (const i of own()) {
     if (i.open) continue;
     const at = o.now();
     const a = action("close-item");
@@ -358,7 +384,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
 
   const heldBy = (id: string) => {
     const h = held.get(id);
-    if (!h) throw new Error(`No run called ${id}.`);
+    if (!h) throw new Gone(`No run called ${id}.`);
     return h;
   };
 
@@ -371,7 +397,37 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     seen: talk.seen,
     heard: talk.heard,
     landed: talk.landed,
-    changed: () => () => undefined,
+    changed(_asking, tell) {
+      listeners.add(tell);
+      return () => void listeners.delete(tell);
+    },
+    ...(o.backlog
+      ? {
+          async rows(_asking, ask, signal) {
+            await Promise.resolve();
+            if (signal.aborted) throw new DOMException("A newer ask replaced this one.", "AbortError");
+            // It answers a page only for its two long lists. Its short ones are read whole.
+            return isList(ask.list, ORDERS) ? orderRows(orders(), ask) : isList(ask.list, SHIPPED) ? shippedRows(ask) : null;
+          },
+          backlog: {
+            comes(count) {
+              const from = orders().length;
+              for (let k = 1; k <= count; k++) {
+                const made = { ...madeOrder(9_000 + from + k, o.now()), open: true, stage: "queued" as const, waitingDays: 0, since: new Date(Date.parse(o.now()) + k * 1000).toISOString() };
+                items.set(made.id, made);
+              }
+              listChanged();
+            },
+            closes(ids) {
+              for (const id of ids) {
+                const i = items.get(id);
+                if (i) i.open = false;
+              }
+              listChanged();
+            },
+          },
+        } satisfies Partial<DemoEngine>
+      : {}),
 
     async resolve(_asking, p) {
       // Row S7e: the top record, the season the whole app is about. Its rows are the lists in it.
@@ -382,14 +438,17 @@ export function demoEngine(o: DemoOptions): DemoEngine {
           title: o.data.top.title,
           crumb: [],
           badges: [],
-          sections: [{ label: "Lists", rows: Object.entries(LISTS).map(([id, l]) => ({ label: l.title, value: things([...items.values()].filter(l.keep).length), opens: { app: APP, type: "list", id, label: l.title } })) }],
+          sections: [{ label: "Lists", rows: Object.entries(LISTS).map(([id, l]) => ({ label: l.title, value: things(own().filter(l.keep).length), opens: { app: APP, type: "list", id, label: l.title } })) }],
           actions: [],
           evidence: evidence(),
         } satisfies EntityView;
       }
       // Row S5: every row and figure opens something. So every kind of thing a row can name resolves: items, lists, people.
       if (p.type === "list" || p.type === "person") {
-        const all = [...items.values()];
+        // Step 2.20: a long list, opened by itself, says what it is. Its rows are on its own place.
+        const long = [ORDERS, SHIPPED].find((l) => o.backlog && isList(p, l));
+        if (long) return { ref: long, title: long.label, crumb: [], badges: [], says: isList(p, ORDERS) ? `${whole.format(orders().length)} orders. The list is a place of its own.` : "Each one leads to its parcel's page, on another site.", sections: [], history: false, actions: [], evidence: evidence() } satisfies EntityView;
+        const all = p.type === "person" ? [...items.values()] : own();
         const list: List | undefined = p.type === "list" ? LISTS[p.id] : { title: p.id === "nobody" ? "Nobody named" : p.id, keep: (i: Item) => i.open && (i.owner || "nobody") === p.id };
         if (!list) throw new Gone(`The demo app has no list called ${p.id}.`);
         const shown = all.filter(list.keep);
@@ -407,11 +466,12 @@ export function demoEngine(o: DemoOptions): DemoEngine {
         } satisfies EntityView;
       }
       const i = items.get(p.id);
-      if (!i || p.type !== "item") throw new Gone("That is not an item in the demo app.");
+      if (!i || p.type !== "item") throw new Gone();
       return {
         ref: ref(i),
         title: i.title,
-        crumb: [listRef],
+        crumb: [few.has(i.id) ? listRef : ORDERS],
+        ...(i.line ? { says: `${i.line}.` } : {}),
         work: i.open ? "ready" : "finished",
         badges: i.open ? (i.waitingDays >= 5 ? [{ label: "Waiting", tone: "caution" }] : []) : [{ label: shut(i), tone: "good" }],
         sections: [
@@ -420,7 +480,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
             rows: [
               { label: "Waiting on", value: i.owner || "Nobody named", opens: ownerRef(i) },
               { label: "Waiting", value: days(i.waitingDays), opens: ref(i) },
-              { label: "Blocks", value: things(i.blocks), opens: listRef },
+              { label: "Blocks", value: things(i.blocks), opens: few.has(i.id) ? listRef : ORDERS },
             ],
           },
         ],
@@ -443,17 +503,21 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       const targets = found.filter((i): i is Item => i !== undefined);
       const at = o.now();
       const caused = causes(act, targets);
+      // Step 2.30: a reminder goes only where someone is named. The work said each of 50 gets one, and then that two do not.
+      const named = act.id === "send-reminder" ? targets.filter((i) => i.owner) : targets;
+      const changing = named.length ? named : targets;
 
       // Row J4: a person's click is a yes. A rule, the agent, or a bulk edit asks first for anything outside, or with no Undo.
       // Row A3: a block asks first for anyone, and the verb waits until it is cleared.
       if (asksFirst(act, a.caller, a.generated === true) || caused.some((c) => c.level === "block")) {
         const proposal = Proposal.parse({
           id: next("p"),
-          says: doneTo(act, targets),
-          changes: targets.map((i) => change(act, i)),
+          says: doneTo(act, changing),
+          changes: changing.map((i) => change(act, i)),
           causes: caused,
           action: act,
-          review: { state: "waiting", draftedBy: a.caller.who, at },
+          // Row S7c: nobody reviews their own draft. What a person pressed on many things is drawn up by the app, so the yes is theirs.
+          review: { state: "waiting", draftedBy: a.caller.who.kind === "person" ? { kind: "system", name: "The demo app" } : a.caller.who, at },
         });
         proposals.set(proposal.id, proposal);
         return Outcome.parse({ outcome: "asks", proposal });
@@ -544,7 +608,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
 
     async glance() {
       // Row S5: each figure is counted from the list it opens, so the number and what it opens always agree.
-      const all = [...items.values()];
+      const all = own();
       const shown = (id: string) => all.filter((LISTS[id] as List).keep);
       const open = shown("open");
       const due = shown("due");
@@ -561,7 +625,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     },
 
     async feed() {
-      const all = [...items.values()];
+      const all = own();
       // Step 1.101, row J3: what a rule filed, and what a person took back. That one asks now, and has no other card.
       const filed = [...held.values()].filter((h) => h.filed);
       const back = new Set(filed.filter((h) => h.undone).flatMap((h) => h.done.map((i) => i.id)));
@@ -632,9 +696,9 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       const people = [...new Map(all.map((i) => [i.owner || "nobody", ownerRef(i)])).values()];
       // Row S27 from step 1.18: a line is found by its words alone, so its words are what the matcher reads first. Its
       // hit names its channel's record, and shows who said it before its words. A tie goes to the newer line.
-      const lines = talk.sayable(who).map((l) => ({ label: l.words, ref: l.on, said: l, at: Date.parse(l.at) }));
-      const groups: { kind: string; words: string; things: { label: string; line?: string; ref: Ref; said?: Sayable; at?: number }[] }[] = [
-        { kind: "item", words: "Items", things: all.map((i) => ({ label: i.title, line: `Waiting on ${i.owner || "nobody named"}`, ref: ref(i) })) },
+      const lines = talk.sayable(who).map((l) => ({ label: l.words, ref: l.on, said: l, at: Date.parse(l.at), day: l.at.slice(0, 10) }));
+      const groups: { kind: string; words: string; things: { label: string; line?: string; ref: Ref; said?: Sayable; at?: number; day?: string }[] }[] = [
+        { kind: "item", words: "Items", things: all.map((i) => ({ label: i.title, line: `${i.line ? `${i.line}. ` : ""}Waiting on ${i.owner || "nobody named"}`, ref: ref(i), day: since(i).slice(0, 10) })) },
         { kind: "person", words: "People", things: people.map((r) => ({ label: r.label, ref: r })) },
         { kind: "list", words: "Lists", things: Object.entries(LISTS).map(([id, l]) => ({ label: l.title, ref: { app: APP, type: "list", id, label: l.title } satisfies Ref })) },
         { kind: "line", words: "Said in channels", things: lines },
@@ -643,12 +707,14 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       const kinds: Found["kinds"] = [];
       const hits: Found["hits"] = [];
       for (const g of asked) {
-        const found = findIn(prepare(g.things), ask.words, (t) => t.at ?? 0);
+        // Step 2.20: kept to days, only what has a day is in it.
+        const things = ask.from || ask.to ? g.things.filter((t) => t.day !== undefined && (!ask.from || t.day >= ask.from) && (!ask.to || t.day <= ask.to)) : g.things;
+        const found = findIn(prepare(things), ask.words, (t) => t.at ?? 0);
         if (!found.length) continue;
         const from = ask.after ? Number(ask.after.cursor) : 0;
         const sent = found.slice(from, from + ask.per);
         const next = from + sent.length;
-        kinds.push({ kind: g.kind, words: g.words, count: found.length, ...(from > 0 ? { before: from } : {}), ...(next < found.length ? { cursor: String(next) } : {}) });
+        kinds.push({ kind: g.kind, words: g.words, count: o.backlog && next < found.length && found.length > STOPS_COUNTING ? { atLeast: STOPS_COUNTING } : found.length, ...(from > 0 ? { before: from } : {}), ...(next < found.length ? { cursor: String(next) } : {}) });
         for (const f of sent) {
           const s = f.thing.said;
           if (!s) {
@@ -661,7 +727,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
           hits.push({ ref: s.on, kind: g.kind, line: before + s.words, matched, when: s.at, said: s.id });
         }
       }
-      return Found.parse({ kinds, hits });
+      return Found.parse({ kinds, hits, ...(o.backlog ? { dated: true } : {}) });
     },
   };
   return engine;

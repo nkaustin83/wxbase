@@ -11,6 +11,8 @@ export type DragHandlers = {
 export type FloatFrameProps = {
   /** Where it came from, like "Reminders". */
   crumb?: string;
+  /** Step 2.25, row S17: too narrow for a title beside its buttons, so the title goes under them, whole. */
+  narrow?: boolean;
   title: string;
   onClose: () => void;
   /** Buttons beside the close, like Pin and Snap. */
@@ -33,7 +35,7 @@ export type FloatFrameProps = {
  * The frame every float uses: where it came from, its title, its controls, a close, its body, and its actions.
  * Opening one never leaves the layout, row S2.
  */
-export function FloatFrame({ crumb, title, onClose, controls, drag, footer, grows = true, lasts, className, children }: FloatFrameProps) {
+export function FloatFrame({ narrow = false, crumb, title, onClose, controls, drag, footer, grows = true, lasts, className, children }: FloatFrameProps) {
   const titleId = useId();
   return (
     <section
@@ -53,7 +55,7 @@ export function FloatFrame({ crumb, title, onClose, controls, drag, footer, grow
         {/* Step 1.103, row S17: a long title runs around the buttons, so its second line has the float's full width. It kept
             to the room beside them, and took three lines in half the head. */}
         <div data-float-head="" className="flow-root">
-          <div className="float-right ml-2 flex items-start gap-2">
+          <div className="float-right ml-2 flex items-center gap-2">
             {controls}
             <button type="button" onClick={onClose} aria-label="Close" className="wx-btn grid size-6 shrink-0 place-items-center rounded-sm text-text-2 hover:text-text">
               ×
@@ -61,7 +63,7 @@ export function FloatFrame({ crumb, title, onClose, controls, drag, footer, grow
           </div>
           <div>
             {crumb ? <span className="block font-num text-xs text-text-2">{crumb}</span> : null}
-            <h2 id={titleId} className="m-0 font-display text-md font-label text-pretty">
+            <h2 id={titleId} className={cx("m-0 font-display text-md font-label text-pretty", narrow && "clear-right")}>
               {title}
             </h2>
           </div>
@@ -74,7 +76,8 @@ export function FloatFrame({ crumb, title, onClose, controls, drag, footer, grow
           </span>
         ) : null}
       </header>
-      <div className="overflow-auto px-3 py-2 text-sm">{children}</div>
+      {/* Step 2.25: a shade at the end that holds more. A sheet dragged small ended after a whole row, and looked complete. */}
+      <div data-float-body="" className="wx-more overflow-auto px-3 py-2 text-sm">{children}</div>
       {footer ? <footer className="flex flex-wrap gap-2 border-t border-border px-3 py-2">{footer}</footer> : null}
     </section>
   );

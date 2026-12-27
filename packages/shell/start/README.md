@@ -1,0 +1,131 @@
+# Start here
+
+This folder is the smallest app on the base. It draws the whole workspace, with three made-up jobs. Get it on your screen first, then swap its answers for your own.
+
+It has two files to copy: `engine.ts`, which answers the page, and `workspace.tsx`, which draws it. The base's own checks build and draw them at every release.
+
+Do these after the pull and its link, which the base's own README has.
+
+## 1. Name the packages
+
+Your app names four: `@wxbase/contracts`, `@wxbase/shell`, `@wxbase/tokens` and `@wxbase/ui`. They bring the others.
+
+It also needs `react` and `react-dom` from 19.2 on, and Tailwind 4: `tailwindcss` with `@tailwindcss/vite`, or `@tailwindcss/postcss` for Next.js. Tailwind 3 does not work.
+
+## 2. Leave the copy out of your type check
+
+In your app's `tsconfig.json`, add `wxbase` to `exclude`:
+
+```json
+"exclude": ["node_modules", "wxbase"]
+```
+
+What you import from it is still checked. Without this, the type check asks for `@playwright/test`, which only the base's test kit uses.
+
+## 3. Your CSS
+
+These two lines are the whole of it. Your own rules come after them.
+
+```css
+@import "tailwindcss";
+@import "@wxbase/shell/all.css";
+```
+
+`all.css` brings the fonts and every sheet in its order, and tells Tailwind where the parts are.
+
+## 4. The page
+
+Copy `engine.ts` and `workspace.tsx` into your app, and draw `Workspace`. The pull makes its files read only, and a copy may stay so. Make yours writable first: `chmod u+w engine.ts workspace.tsx`, or `attrib -r` on each in Windows.
+
+`Workspace` puts `tokensCss()` on the page in a `<style>`. **Keep that line.** Without it the page draws with no look, and nothing fails.
+
+It draws in a browser only, since it reads the address and what the device keeps. In Next.js, load it with server drawing off:
+
+```tsx
+"use client";
+import dynamic from "next/dynamic";
+
+const Workspace = dynamic(() => import("./workspace").then((m) => m.Workspace), { ssr: false });
+
+export default function Page() {
+  return <Workspace />;
+}
+```
+
+Your page's head needs this viewport tag. In Next.js, give the same four parts to the `viewport` export.
+
+```html
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+```
+
+**You should see** a rail with Needs you and Jobs, three cards, the first saying "Finish it by Friday.", and the line "3 open jobs." Press Finish it on a card, and the card says "Done by you." Open Work, at the right, and Undo brings the card back.
+
+## 5. The look a person kept, from the first moment
+
+Without this, a page kept in dark draws light first and turns dark when its code has run. The base gives a small script that puts the kept look on the page before anything is drawn. It goes in the head, before your styles, and `data-app` is the `id` you give `AppMount`.
+
+Copy `wxbase/packages/tokens/first-look.js` to where your app serves files from, like `public`, and name it in the head:
+
+```html
+<script src="/first-look.js" data-app="start"></script>
+```
+
+`data-look`, `data-mode` and `data-spacing` on the tag say where a new person starts. Give them when you give `defaults`, with the same words.
+
+In Next.js, do it in `app/layout.tsx`. Put the colors in the head too, so they are there before the code is, and tell React that the script changes the first tag:
+
+```tsx
+<html lang="en" suppressHydrationWarning>
+  <head>
+    <style dangerouslySetInnerHTML={{ __html: tokensCss() }} />
+    <script src="/first-look.js" data-app="start" />
+  </head>
+  <body>{children}</body>
+</html>
+```
+
+**If your app has a content policy,** the file works under `script-src 'self'`. To write the script into the page and save a request, use the words `firstLook` from `@wxbase/tokens`, and put `firstLookHash` in the policy. A policy that takes neither refuses the script. The page then works as before, light first.
+
+## 6. The React compiler
+
+It is not required. The base is written for it, so turn it on if you can. In Next.js, set `reactCompiler: true` and install `babel-plugin-react-compiler`. For Vite, the copy's README has the versions.
+
+## Swap in your own
+
+`Seam`, in `packages/seam/src/seam.ts`, says what each call is for. `AppMountProps`, in `packages/shell/src/app-mount.tsx`, says what the page takes. Five are required: `app`, `me`, `seam`, `agent` and `places`.
+
+**Who is asking.** Every call gives `asking` first. That is what the page says, and it is never proof. Your server decides who it is by its own session.
+
+**What the page does with your words:**
+
+| You give | How it is read |
+| --- | --- |
+| An action's `verb` | It is the button. Name what it does in your app. Each card has a Done button of the page's own too, which is only the person's own mark, so "Mark it done" would read as the same thing. |
+| A card's `title` | Leave the last full stop off. The page adds it. |
+| A figure's `label` | It is read after its number: "3 open jobs". So write "Open jobs", not "Every job". |
+| A plain fact with nothing to open | Put it in the record's `says`, in words under the title. A row is only for what opens something. |
+| What a row, a card or a figure `opens` | `resolve` has to answer it, lists too. Throw `Gone` for what is not there. Any other error says it could not be read, with Try again. |
+| A picture in a report | Its address comes from your server. Never pass on an address an agent wrote: the page would ask that host for it, and tell it that a person is reading. Hold the picture back in your own words, or fetch it yourself first. |
+| A place's `list` | A short one is resolved like a record, and the rows of its first section are the Collection. For a long one, give the seam `rows`. |
+| `rows`, a page of a long list | Your server filters, sorts, groups and counts. Send what you used in `used`, not what was asked. Leave out what you can't do, and the page says it was not used. Give `next` as the place of the last row in your order, so a row that comes or goes moves nothing. |
+| `many` on a page of rows | Each row gets a box to tick. The press comes to `act` with every ticked thing and `how: "bulk"`. |
+| `asks`, for a press on many things | Name a few in its words, and how many more. Put your app's name or a rule's on the draft, never the person's own. Nobody reviews their own draft, so with their name on it they could never say yes. |
+| `changed` | Say `{ list }` when a list has changed. The page reads it again and moves no row under the person. |
+| A row that leads out | `opens: { address }`, https only. Any other address fails the whole page of rows. |
+| What an act, a run or a history line `says` | A whole sentence, with its full stop. The page puts "Done by you." before an act's. |
+| Undo | The Work pane shows it beside a history line that has its `act` and a `takeBack` of undo. Once it is undone, answer that line with a `takeBack` of none. |
+| `refused` from an act | The page says why. The card stays, with no tick. |
+| A throw from `act`, `decide`, `undo` or `resume` | The page says the app did not answer. To say no in your own words, give `refused`. |
+| `notRead` on the feed | What you could not read this time, by how its cards' ids begin. Fill it. A card left out of a feed with no `notRead` is taken for finished, and what a person marked on it goes. |
+
+**With no agent.** Leave out `plug`. There is no chat then, any name will do for `agent`, and `noAgent` is what the ask box answers.
+
+**The two looks.** The base ships `vanilla` and `seshm-classic`, each light and dark. A person picks in Settings, in the rail, and the device keeps it. `defaults` sets where a new person starts, like `defaults={{ look: "seshm-classic" }}`.
+
+**Where a person left off.** A reload brings back the place, the open pane, the run they followed, the chat and the cursor. A new tab opens clean and offers the last place. You do nothing for it, but three things help:
+
+- Keep a run's `id` the same after a reload. One that `run` no longer answers is let go.
+- If your agent still holds a draft that waits for a yes, answer it from `resume`. The page shows it again.
+- Give a run a `line`, for what it works on, and `heard`, for when you last heard from it. The page says how long ago that is.
+
+**What a person keeps.** Done, Later, pins, notes, settings and where they were last stay on their device. To have them follow the person, give `kept`. Before you do, see that your feed fills `notRead`. Without it, one feed that could not be read takes a person's marks away on every device.

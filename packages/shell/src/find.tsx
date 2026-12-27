@@ -1,6 +1,8 @@
-import { Found, findIn, type Hit, type Matched, prepare, type Ref, type Search, wordsOf } from "@wxbase/contracts";
+import { Found, findIn, type Hit, type KindFound, type Matched, prepare, type Ref, type Search, wordsOf } from "@wxbase/contracts";
 import { Button, cx } from "@wxbase/ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useNow } from "./ago";
+import { phoneNow } from "./phone";
 
 // Find anything, row S27. Built at step 1.16 from Nate's picks on the scoping report, Dec 5: "Build it as proposed",
 // "Planning's three, plus Alt Enter to add to the tray", and "Required. An app with nothing to search answers an empty
@@ -14,7 +16,14 @@ export type Kept = { ref: Ref; where: string; line?: string };
 /** A place Find goes to. also: hidden words that find it too, never shown, like the Channels place's, row S27. */
 export type FindPlace = { id: string; label: string; go: () => void; also?: readonly string[] };
 
+/** Step 2.24: a place the person was on last. `says`: on which device, and how long ago. */
+export type FindLast = { id: string; label: string; says: (now: number) => string };
+
 export type FindProps = {
+  /** Step 2.24, Nate's pick on place-other-device: "The last place, and the last 20". They show before a word is typed. */
+  last?: readonly FindLast[] | undefined;
+  /** Goes to one of them, by its id. */
+  onLast?: ((id: string) => void) | undefined;
   /** The app's name, for the line that says where Find is looking. */
   app: string;
   kept: readonly Kept[];
@@ -72,6 +81,13 @@ const keepWords = (w: string) => {
   }
 };
 
+/** Step 2.20: what the app's half is kept to: one kind of thing, and days. Nothing is, until a person picks. */
+type Narrow = { kind: string | null; from: string; to: string };
+const EVERYTHING: Narrow = { kind: null, from: "", to: "" };
+const isNarrow = (n: Narrow) => n.kind !== null || !!n.from || !!n.to;
+const daysOf = (n: Narrow) => ({ ...(n.from ? { from: n.from } : {}), ...(n.to ? { to: n.to } : {}) });
+const askKey = (words: string, n: Narrow) => JSON.stringify([words, n.kind, n.from, n.to]);
+
 /** The app's half waits this long after the last key. Shorter than every app's own search. */
 const WAIT = 120;
 /** Past this, the line says Find is still looking. */
@@ -80,13 +96,16 @@ const SLOW = 300;
 const QUESTION = /^(what|why|how|when|who|whom|whose|which|where|can|could|should|would|is|are|was|were|do|does|did|will|has|have)\b/i;
 const asking = (w: string) => /\?\s*$/.test(w) || QUESTION.test(w.trim());
 
+/** On a phone the two days stand one under the other, so their boxes start in one line. */
+const DAY_WORD = "max-desk:min-w-[calc(var(--wx-space-6)+var(--wx-space-1))]";
+const DAY_BOX = "rounded-sm border border-border-2 bg-surface px-1 py-px text-sm text-text";
 const keyOf = (r: Ref) => `${r.app}/${r.type}/${r.id}`;
 
 /** line: a line someone said, under its channel's record or its thread. It opens its channel at that line. */
 type Does = { kind: "open"; ref: Ref } | { kind: "line"; ref: Ref; line: string } | { kind: "go"; go: () => void } | { kind: "ask" };
 type Row = { key: string; label: string; line?: string | undefined; marks: readonly Matched[]; tag?: string | undefined; does: Does };
 /** stale: the app's answer to earlier words, in view until the answer to these lands. Nothing can act on it. */
-type Group = { id: string; words: string; rows: Row[]; more?: { count: number | "many"; kind: string; cursor: string }; stale?: boolean };
+type Group = { id: string; words: string; rows: Row[]; more?: { count: KindFound["count"]; kind: string; cursor: string }; stale?: boolean };
 
 /** Words with the stretches that matched marked, as written. */
 function Marked({ text, at }: { text: string; at: readonly (readonly [number, number])[] | undefined }) {
@@ -137,6 +156,7 @@ export function FindButton() {
  */
 export function FindAnything(props: FindProps) {
   const open = useSyncExternalStore(watch, () => box.open, () => false);
+  const now = useNow();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const titleId = useId();
@@ -144,6 +164,9 @@ export function FindAnything(props: FindProps) {
   const [words, setWords] = useState(readWords);
   const [active, setActive] = useState<string | null>(null);
   // The app's answer, for the words it answered. It stays in view while the next one is on its way, so nothing vanishes.
+  const [narrow, setNarrow] = useState<Narrow>(EVERYTHING);
+  // What there is to pick from: the kinds the app named when it was asked for everything, and whether it can keep to days.
+  const [offer, setOffer] = useState<{ kinds: readonly { kind: string; words: string }[]; dated: boolean }>({ kinds: [], dated: false });
   const [app, setApp] = useState<{ words: string; found: Found | null; state: "idle" | "looking" | "slow" | "broken" }>({ words: "", found: null, state: "idle" });
   // What Show all brought, by kind, for the words it was asked with.
   const [more, setMore] = useState<{ words: string; by: Record<string, { hits: Hit[]; cursor?: string | undefined }> }>({ words: "", by: {} });
@@ -188,19 +211,26 @@ export function FindAnything(props: FindProps) {
 
   // The app's half: a moment after the last key, and a newer ask aborts the older one, so a late answer never lands last.
   const typed = words.trim().slice(0, 200);
+  const { kind, from, to } = narrow;
+  const asked = askKey(typed, narrow);
   useEffect(() => {
     if (!open || !wordsOf(typed).length) return;
     const stop = new AbortController();
     const { search, per } = latest.current;
     const begin = window.setTimeout(() => {
       setApp((a) => ({ ...a, state: "looking" }));
-      search({ words: typed, per }, stop.signal)
+      const only = { kind, from, to };
+      const key = askKey(typed, only);
+      search({ words: typed, per, ...(kind === null ? {} : { kinds: [kind] }), ...daysOf(only) }, stop.signal)
         .then((answer) => {
           // Row S27: the answer is checked by its contract. One that is not in it is refused, and the line says so.
-          if (!stop.signal.aborted) setApp({ words: typed, found: Found.parse(answer), state: "idle" });
+          if (stop.signal.aborted) return;
+          const found = Found.parse(answer);
+          setApp({ words: key, found, state: "idle" });
+          if (!isNarrow(only)) setOffer({ kinds: found.kinds.map((k) => ({ kind: k.kind, words: k.words })), dated: !!found.dated });
         })
         .catch(() => {
-          if (!stop.signal.aborted) setApp({ words: typed, found: null, state: "broken" });
+          if (!stop.signal.aborted) setApp({ words: key, found: null, state: "broken" });
         });
     }, WAIT);
     const slow = window.setTimeout(() => setApp((a) => (a.state === "looking" ? { ...a, state: "slow" } : a)), WAIT + SLOW);
@@ -209,7 +239,7 @@ export function FindAnything(props: FindProps) {
       window.clearTimeout(begin);
       window.clearTimeout(slow);
     };
-  }, [open, typed]);
+  }, [open, typed, kind, from, to]);
 
   const kept = useMemo(() => {
     // One row per thing, however many places keep it.
@@ -229,9 +259,13 @@ export function FindAnything(props: FindProps) {
 
   const use = props.use;
   const groups: Group[] = [];
+  // Kept to a kind or to days, the list is the app's alone: what a person kept and the places have neither.
+  const only = isNarrow(narrow);
+  const last = props.last ?? [];
+  if (!typed && last.length) groups.push({ id: "last", words: "Where you were last", rows: last.map((p) => ({ key: `last:${p.id}`, label: p.label, line: p.says(now), marks: [], does: { kind: "go", go: () => props.onLast?.(p.id) } })) });
   if (wordsOf(typed).length) {
-    const mine = findIn(kept, typed, use ? (t) => use(t.ref) : undefined);
-    const go = findIn(places, typed);
+    const mine = only ? [] : findIn(kept, typed, use ? (t) => use(t.ref) : undefined);
+    const go = only ? [] : findIn(places, typed);
     // What you kept and the places, the better match first, so a place named exactly beats a kept thing one letter off.
     // A tie goes to what you kept.
     const local: { best: number; group: Group }[] = [];
@@ -247,7 +281,7 @@ export function FindAnything(props: FindProps) {
     if (go.length) local.push({ best: go[0]?.match.score ?? 0, group: { id: "places", words: "Places", rows: go.map(({ thing, match }) => ({ key: `place:${thing.id}`, label: thing.label, marks: match.matched, does: { kind: "go", go: thing.go } })) } });
     for (const l of local.sort((x, y) => y.best - x.best)) groups.push(l.group);
     const found = app.found;
-    const stale = app.words !== typed;
+    const stale = app.words !== asked;
     if (found) {
       const extra = more.words === app.words ? more.by : {};
       for (const k of found.kinds) {
@@ -271,6 +305,8 @@ export function FindAnything(props: FindProps) {
   // New words start again at the first row.
   const change = (next: string) => {
     setWords(next);
+    // An empty box starts again, on everything.
+    if (!next.trim()) setNarrow(EVERYTHING);
     keepWords(next);
     setActive(null);
   };
@@ -305,17 +341,18 @@ export function FindAnything(props: FindProps) {
   const showAll = (g: Group) => {
     const m = g.more;
     if (!m) return;
-    const asked = app.words;
     const { search } = latest.current;
-    void search({ words: asked, per: 200, after: { kind: m.kind, cursor: m.cursor } }, new AbortController().signal).then((answer) => {
+    void search({ words: typed, per: 200, after: { kind: m.kind, cursor: m.cursor }, ...daysOf(narrow) }, new AbortController().signal).then((answer) => {
       const f = Found.parse(answer);
       const k = f.kinds.find((x) => x.kind === m.kind);
       setMore((was) => {
         const by = was.words === asked ? was.by : {};
         const had = by[m.kind]?.hits ?? [];
-        return { words: asked, by: { ...by, [m.kind]: { hits: [...had, ...f.hits.filter((h) => h.kind === m.kind)], cursor: k?.cursor } } };
+        // Pressed twice, it asks twice for the same ones. Each shows once.
+        const seen = new Set(had.map((h) => rowOf(h, false).key));
+        return { words: asked, by: { ...by, [m.kind]: { hits: [...had, ...f.hits.filter((h) => h.kind === m.kind && !seen.has(rowOf(h, false).key))], cursor: k?.cursor } } };
       });
-    });
+    }).catch(() => setApp((a) => (a.words === asked ? { ...a, state: "broken" } : a)));
   };
 
   const key = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -345,7 +382,14 @@ export function FindAnything(props: FindProps) {
   };
 
   const looking = app.state === "looking" ? `Looking in ${props.app}` : app.state === "slow" ? `Still looking in ${props.app}` : app.state === "broken" ? `${props.app} could not be searched just now.` : null;
-  const none = wordsOf(typed).length > 0 && !rows.length && app.state === "idle" && app.words === typed;
+  const none = wordsOf(typed).length > 0 && !rows.length && app.state === "idle" && app.words === asked;
+  const picks = wordsOf(typed).length > 0 && (offer.kinds.length > 1 || offer.dated || only);
+  // An app that was asked for days and does not say it kept to them is not shown as if it had.
+  const anyDay = app.found !== null && app.words === asked && (!!from || !!to) && !app.found.dated;
+  const set = (next: Partial<Narrow>) => {
+    setNarrow((n) => ({ ...n, ...next }));
+    setActive(null);
+  };
 
   return (
     <dialog
@@ -356,7 +400,7 @@ export function FindAnything(props: FindProps) {
       onCancel={hideFind}
       onKeyDown={escape}
       // It may sit inside a layer that lets the pointer through, as the floats' does. The box takes the pointer itself.
-      className="pointer-events-auto mx-auto mt-[calc(var(--wx-space-7)*2)] mb-auto w-[min(calc(100%-var(--wx-space-4)*2),var(--wx-reading))] max-h-[min(calc(100%-var(--wx-space-7)*4),calc(var(--wx-space-7)*14))] grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden rounded-lg border border-border-2 bg-surface p-0 text-text shadow-lifted open:grid backdrop:bg-[color-mix(in_srgb,var(--wx-text)_24%,transparent)]"
+      className="pointer-events-auto mx-auto mt-[calc(var(--wx-space-7)*2)] mb-auto w-[min(calc(100%-var(--wx-space-4)*2),var(--wx-reading))] max-h-[min(calc(100%-var(--wx-space-7)*4),calc(var(--wx-space-7)*14))] overflow-hidden rounded-lg border border-border-2 bg-surface p-0 text-text shadow-lifted open:flex open:flex-col backdrop:bg-[color-mix(in_srgb,var(--wx-text)_24%,transparent)]"
     >
       <h2 id={titleId} className="sr-only">
         Find anything
@@ -378,17 +422,46 @@ export function FindAnything(props: FindProps) {
           value={words}
           onChange={(e) => change(e.target.value)}
           onKeyDown={key}
-          placeholder="A record, something said, something you kept, or a place"
+          placeholder={phoneNow() ? "A record, a place, or words said" : "A record, something said, something you kept, or a place"}
           className="min-w-0 flex-1 bg-transparent py-1 text-md text-text outline-none placeholder:text-text-2"
         />
         <button type="button" onClick={hideFind} aria-label="Close" className="wx-btn grid size-6 shrink-0 place-items-center rounded-sm text-text-2 hover:text-text">
           ×
         </button>
       </div>
+      {picks ? (
+        <div data-find-picks="" className="flex flex-wrap items-center gap-x-1 gap-y-3 px-3 py-2 text-sm pointer-coarse:gap-x-2">
+          {offer.kinds.length > 1 || kind !== null
+            ? [{ kind: null, words: "Everything" }, ...offer.kinds].map((k) => (
+                <button key={k.kind ?? ""} type="button" data-find-kind={k.kind ?? ""} aria-pressed={k.kind === kind} onClick={() => set({ kind: k.kind })} className={cx("wx-btn rounded-full border px-2 py-px pointer-coarse:px-3 pointer-coarse:py-2", k.kind === kind ? "border-text bg-text text-bg" : "border-border-2 bg-surface text-text hover:bg-bg-2")}>
+                  {k.words}
+                </button>
+              ))
+            : null}
+          {offer.dated || from || to ? (
+            <span role="group" aria-label="Days" className="flex flex-wrap items-center gap-2 text-text-2 @wide:ml-auto">
+              <label className="flex items-center gap-2">
+                <span className={DAY_WORD}>From</span>
+                <input type="date" data-find-from="" value={from} max={to || undefined} onChange={(e) => set({ from: e.currentTarget.value })} className={DAY_BOX} />
+              </label>
+              <label className="flex items-center gap-2">
+                <span className={DAY_WORD}>to</span>
+                <input type="date" data-find-to="" value={to} min={from || undefined} onChange={(e) => set({ to: e.currentTarget.value })} className={DAY_BOX} />
+              </label>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <p data-find-status="" aria-live="polite" className={cx("m-0 px-3 text-xs text-text-2", looking || none ? "py-1" : "h-0 overflow-hidden")}>
-        {looking ?? (none ? `Nothing found for ${typed}. Typos are forgiven, so try fewer words.` : "")}
+        {looking ?? (none ? `Nothing found for ${typed}${only ? ", with what is set above" : ""}. Typos are forgiven, so try fewer words.` : "")}
       </p>
-      <div id={listId} role="listbox" aria-label="What Find found" className="grid content-start gap-2 overflow-y-auto px-2 pb-2">
+      {(from || to) && offer.dated ? <p className="m-0 px-3 pb-1 text-xs text-text-2">What has no date is left out.</p> : null}
+      {anyDay ? (
+        <p role="status" data-find-any-day="" className="m-0 px-3 pb-1 text-xs text-attn">
+          {props.app} did not keep to these days, so these are of any day.
+        </p>
+      ) : null}
+      <div id={listId} role="listbox" aria-label="What Find found" className="grid min-h-0 content-start gap-2 overflow-y-auto px-2 pb-2">
         {groups.map((g) => (
           <section key={g.id} data-find-group={g.id} data-find-stale={g.stale ? "" : undefined} aria-label={g.words} aria-hidden={g.stale ? true : undefined} className={cx("grid gap-px", g.stale && "pointer-events-none text-text-2")}>
             <header className="flex items-baseline gap-2 px-2 pt-1">
@@ -396,7 +469,7 @@ export function FindAnything(props: FindProps) {
               {g.more && !g.stale ? (
                 <>
                   <span data-find-count="" className="font-num text-xs text-text-2">
-                    {g.rows.length} of {g.more.count === "many" ? "many" : g.more.count}
+                    {g.rows.length} of {typeof g.more.count === "object" ? `at least ${g.more.count.atLeast}` : g.more.count}
                   </span>
                   <button type="button" data-find-more="" onClick={() => showAll(g)} className="wx-btn rounded-sm px-1 text-xs text-text-2 hover:text-text">
                     Show all

@@ -3,6 +3,7 @@
 // says so. One round at a time. When one fails, what is owed stays on the device, the rail says so in words, and it is tried
 // again, a little later each time.
 import type { Asking, KeptAnswer, KeptEntry } from "@wxbase/contracts";
+import { listens } from "./listens";
 import type { KeptBook } from "./kept-book";
 
 /** The door an app gives to its server, for what a person keeps. With none, it all stays on the device. */
@@ -38,7 +39,11 @@ export function keptSync({ door, asking, book, others = () => [] }: Desk & { doo
   let more = false;
   let failed = 0;
   let over = false;
+  /** Counts the forgettings, so an answer to something asked before one is known when it lands. */
+  let forgettings = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** When the next round is due, so a change that can wait never puts one off that cannot. */
+  let due = Number.POSITIVE_INFINITY;
   const heard = new Set<() => void>();
   const say = (next: KeptState) => {
     if (next === state) return;
@@ -47,12 +52,20 @@ export function keptSync({ door, asking, book, others = () => [] }: Desk & { doo
   };
   const later = (ms: number) => {
     clearTimeout(timer);
+    due = over ? Number.POSITIVE_INFINITY : Date.now() + ms;
     if (!over) timer = setTimeout(() => void round(), ms);
   };
   /** Sends what one project owes, or reads it, and takes the answer. One that answers, and does not keep what it was sent, has failed too: else the page would ask it again at once, for good. */
   async function exchange(d: Desk): Promise<void> {
     const sent = d.book.waiting();
+    const before = forgettings;
     const answer = sent?.length ? await door.write(d.asking, sent) : await door.read(d.asking);
+    // Step 2.24: the person forgot it all while this was out. What it brings is what they forgot, so it is not taken, and the
+    // server is read again. Before, it all came back on the page and stood there until the page was looked at again.
+    if (before !== forgettings) {
+      more = true;
+      return;
+    }
     if (!d.book.take(answer, sent ?? [])) throw new Error("The app's server did not keep what it was sent.");
   }
   async function round(): Promise<void> {
@@ -62,6 +75,7 @@ export function keptSync({ door, asking, book, others = () => [] }: Desk & { doo
       return;
     }
     clearTimeout(timer);
+    due = Number.POSITIVE_INFINITY;
     busy = true;
     more = false;
     try {
@@ -96,7 +110,7 @@ export function keptSync({ door, asking, book, others = () => [] }: Desk & { doo
       document.addEventListener("visibilitychange", look);
       window.addEventListener("online", back);
       window.addEventListener("focus", look);
-      const stop = door.watch?.(asking, back);
+      const stop = listens("what was kept elsewhere", () => door.watch?.(asking, back));
       return () => {
         over = true;
         clearTimeout(timer);
@@ -105,15 +119,19 @@ export function keptSync({ door, asking, book, others = () => [] }: Desk & { doo
         document.removeEventListener("visibilitychange", look);
         window.removeEventListener("online", back);
         window.removeEventListener("focus", look);
-        stop?.();
+        stop();
       };
     },
-    /** Something changed here. It goes in a moment, with what else changes in it. */
-    soon: () => later(SOON_MS),
+    /** Something changed here. It goes in a moment, with what else changes in it. One that can wait never holds up another. */
+    soon: (ms: number = SOON_MS) => {
+      if (Date.now() + ms < due) later(ms);
+    },
     /** Forgets it all, on the server and here. Null when it is done, or why not, in words. */
     async forget(): Promise<string | null> {
       try {
-        book.forget(await door.forget(asking));
+        const answer = await door.forget(asking);
+        forgettings += 1;
+        book.forget(answer);
         say("kept");
         return null;
       } catch {

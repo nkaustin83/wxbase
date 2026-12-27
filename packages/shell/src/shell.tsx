@@ -1,6 +1,7 @@
 import { frameWidths } from "@wxbase/tokens";
 import { Count, cx } from "@wxbase/ui";
 import { type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { moreRef } from "./more-right";
 import { SwapButton } from "./bars";
 import { Edge } from "./edge";
 import { type Columns, columnLimits, fitColumns } from "./geometry";
@@ -12,7 +13,7 @@ import { FilterMenu } from "./filter-menu";
 import type { MicKeyId, StripWay } from "./settings";
 import { askSheet } from "./ask-sheet";
 import { useHoldToPeek } from "./hold";
-import { FilterDoor, StripSlot, StripWays } from "./strip";
+import { FilterDoor, StageScrolls, StripSlot, StripWays } from "./strip";
 
 /** The filter icon: three lines, each shorter. */
 const filterIcon = (
@@ -216,7 +217,7 @@ export function ShellPage({ children }: { children: ReactNode }) {
   );
 }
 
-export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, micKey = "none", heading, headed = false, titled = false }: ShellProps) {
+export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, micKey = "none", heading, headed = false, titled = false}: ShellProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const frame = useFrame(frameRef);
   // A phone's frame, Nate's Dec 7 handoff: a top row, the strip, the page, and a bottom row. The rail opens from the
@@ -473,8 +474,12 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
     />
   );
 
+  // Step 2.31, row S14: a phone's record scrolls as one page, by his pick on phone-report. A desktop's does not.
+  const pageScrolls = !chatAt && (layout === "brief" || (phone && layout === "record"));
+
   return (
     <StripSlot value={phone ? strip : null}>
+    <StageScrolls value={pageScrolls}>
     <StripWays value={{ way: way?.way ?? "strip", onWay: way?.onWay }}>
     <FilterDoor value={!phone && filter?.body ? { on: filter.on, opened: menuOn, open: () => setMenuAt(layout), close: () => setMenuAt(null), strip: filter.strip, body: filter.body } : null}>
     <div
@@ -543,7 +548,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
           {phone ? (
             // Its height is set to the tabs', since a row that scrolls sideways is laid out with room for a scrollbar it
             // never draws.
-            <nav aria-label="Places and pins" data-region="tabs" data-scrolls-x="" className="flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
+            <nav ref={moreRef} aria-label="Places and pins" data-region="tabs" data-scrolls-x="" className="flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
               {tabs}
             </nav>
           ) : null}
@@ -585,9 +590,9 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
             id={pageId}
             tabIndex={-1}
             data-region="stage"
-            data-scrolls={layout === "brief" && !chatAt ? "" : undefined}
+            data-scrolls={pageScrolls ? "" : undefined}
             data-chat-at={chatAt ?? undefined}
-            className={cx(layout === "brief" && !chatAt ? "h-full min-h-0 overflow-y-auto overscroll-contain p-4 max-desk:p-3" : cx("h-full min-h-0 overflow-hidden p-4 max-desk:p-3", phone && (drawnTitle ? "grid grid-rows-[auto_auto_minmax(0,1fr)]" : "grid grid-rows-[auto_minmax(0,1fr)]")), "outline-none")}
+            className={cx(pageScrolls ? "h-full min-h-0 overflow-y-auto overscroll-contain p-4 max-desk:p-3" : cx("h-full min-h-0 overflow-hidden p-4 max-desk:p-3", phone && (drawnTitle ? "grid grid-rows-[auto_auto_minmax(0,1fr)]" : "grid grid-rows-[auto_minmax(0,1fr)]")), "outline-none")}
           >
             {drawnTitle ? null : pageHeading}
             {/* On a phone the glance is the page's first line, and scrolls away with it. It still folds and opens, row S4. */}
@@ -681,6 +686,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
     </div>
     </FilterDoor>
     </StripWays>
+    </StageScrolls>
     </StripSlot>
   );
 }

@@ -19,6 +19,8 @@ type MentionProps = {
   children: ReactNode;
   /** Step 1.103, row 32 of Lines' door list: a comma or a period right after it. It stays on the mention's last line. */
   mark?: string | undefined;
+  /** Step 2.22: it and its mark are a whole sentence, with nothing beside them. */
+  alone?: boolean | undefined;
 } & Omit<ComponentProps<"button">, "type" | "onClick" | "ref">;
 
 /**
@@ -32,8 +34,15 @@ const HELD: CSSProperties = { userSelect: "none", WebkitUserSelect: "none", Webk
 const HOLDS: CSSProperties = { whiteSpace: "nowrap" };
 const HELD_IN: CSSProperties = { whiteSpace: "normal", maxWidth: "calc(100% - var(--wx-space-2) - var(--wx-marks-room, 0px))" };
 
+/**
+ * Step 2.22: a sentence that is only a mention and its mark is as wide as the two of them, so room taken from that width broke the
+ * mention in two with a whole line free. There the mark stands beside it, and the mention breaks only when the line is full.
+ */
+const ALONE: CSSProperties = { display: "inline-flex", maxWidth: "100%", alignItems: "last baseline" };
+const BESIDE: CSSProperties = { flexShrink: 0, whiteSpace: "nowrap" };
+
 /** A sentence's piece, with the mark that must stay beside it when it is a mention. */
-export type SaidPiece = Piece & { mark?: string };
+export type SaidPiece = Piece & { mark?: string; alone?: boolean };
 
 /** A sentence's pieces, each mark right after a mention moved onto it. `then` is what the sentence ends with. Step 1.103. */
 export function saidPieces(s: Sentence, then = ""): SaidPiece[] {
@@ -84,48 +93,59 @@ export function saidSentences(pieces: readonly SaidPiece[]): SaidPiece[][] {
   return ended.filter((s) => s.length);
 }
 
+/** A sentence's pieces, saying so when it is only a mention and its mark. */
+export const markedAlone = (s: readonly SaidPiece[]): SaidPiece[] => s.map((p) => (s.length === 1 && p.to && p.mark ? { ...p, alone: true } : p));
+
 /** Words that may hold a link, each sentence whole where it fits. One sentence is drawn in the line it stands in. */
 export function InSentences({ pieces, draw }: { pieces: readonly SaidPiece[]; draw: (p: SaidPiece, at: number) => ReactNode }) {
   const said = saidSentences(pieces);
-  if (said.length < 2) return pieces.map(draw);
+  if (said.length < 2) return markedAlone(pieces).map(draw);
   // A text's sentences never change order, so where each one sits is its key.
   return said.map((s, i) => (
     <Fragment key={i}>
       {i ? " " : null}
-      <Whole>{s.map(draw)}</Whole>
+      <Whole>{markedAlone(s).map(draw)}</Whole>
     </Fragment>
   ));
 }
 
 /** A record named in a sentence. It wears the mark of everything that opens a record: a dotted line, solid when pointed at. */
-export function Mention({ to, children, mark, className, style, ...rest }: MentionProps) {
+export function Mention({ to, children, mark, alone, className, style, ...rest }: MentionProps) {
   const open = use(OpenContext);
   if (!open) throw new Error("A mention is drawn inside Mentions, which opens its float.");
   // Row S28: a mentioned record with a note wears the folded corner after its words. Row S7e: one with talk, the speech mark.
-  const drawn = (
-    <>
+  const press = (
       <button
         {...rest}
         type="button"
         data-mention=""
-        style={{ ...HELD, ...(mark ? HELD_IN : null), ...style }}
+        style={{ ...HELD, ...(mark && !alone ? HELD_IN : null), ...style }}
         ref={opensRef(to)}
         onClick={(e) => open(to, e.currentTarget.getBoundingClientRect())}
         className={cx("wx-btn wx-opens inline p-0 text-left text-[length:inherit] text-[color:inherit]", className)}
       >
         {children}
       </button>
+  );
+  const after = (
+    <>
       <NoteMark of={to} inline />
       <TalkMark of={to} />
       {mark}
     </>
   );
-  return mark ? (
-    <span data-held="" style={HOLDS}>
-      {drawn}
+  if (!mark)
+    return (
+      <>
+        {press}
+        {after}
+      </>
+    );
+  return (
+    <span data-held="" style={alone ? ALONE : HOLDS}>
+      {press}
+      {alone ? <span style={BESIDE}>{after}</span> : after}
     </span>
-  ) : (
-    drawn
   );
 }
 
@@ -137,7 +157,7 @@ export function Said({ s, then }: { s: Sentence; then?: string }) {
       pieces={saidPieces(s, then)}
       draw={(p, i) =>
         p.to ? (
-          <Mention key={i} to={p.to} mark={p.mark}>
+          <Mention key={i} to={p.to} mark={p.mark} alone={p.alone}>
             {p.text}
           </Mention>
         ) : (

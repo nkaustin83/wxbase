@@ -1,5 +1,5 @@
 // The seam: the one way the shell talks to an app's engine. Every caller goes through act. Row A2.
-import { type Act, type Action, type Asking, type Channel, type Context, type EntityView, type Found, type Heard, type Output, type Post, type Posted, type Proposal, type Feed, type Glance, type HistoryEntry, type Landed, type Outcome, type Pointer, type ProgressEvent, Request, type Run, type Search, type Surface } from "@wxbase/contracts";
+import { type Act, type Action, type Asking, type Changed, type Channel, type Context, type EntityView, type Found, type Heard, type Output, type Post, type Posted, type Proposal, type Feed, type Glance, type HistoryEntry, type Landed, type Outcome, type Pointer, type ProgressEvent, Request, type RowsAsk, type RowsPage, type Run, type Search, type Surface } from "@wxbase/contracts";
 
 /**
  * Step 2.11, row A2, Nate's pick on reads-name-who: "Yes, reads and changes both". Every call says who is asking first, and the
@@ -11,9 +11,19 @@ import { type Act, type Action, type Asking, type Channel, type Context, type En
 export interface Seam {
   /** What a pointer points at, as a view a float or the Record layout can show. Throw `Gone` for what is gone. */
   resolve(asking: Asking, ref: Pointer): Promise<EntityView>;
-  /** What can be done to these things. */
+  /**
+   * Step 2.20, row S5: one page of a long list, as the person set it. The app does the filtering, the sorting and the grouping, and
+   * says what it really used. The answer is checked by its contract. A newer ask aborts the older one. An app may leave this out, and
+   * its lists are then read whole, through resolve. It may answer null for a list it would rather have read so.
+   */
+  rows?(asking: Asking, ask: RowsAsk, signal: AbortSignal): Promise<RowsPage | null>;
+  /** What can be done to these things. Step 2.20: to many at once, when a person ticks rows in a list. */
   actions(asking: Asking, targets: readonly Pointer[]): Promise<Action[]>;
-  /** Do it. The caller rides beside the request and is never optional, row A2. The act reads it for row J4. */
+  /**
+   * Do it. The caller rides beside the request and is never optional, row A2. The act reads it for row J4. Step 2.20: when a person's
+   * own press asks first, as on many things at once, the draft is the app's own: `draftedBy` names the system or a rule, never that
+   * person. Row S7c: nobody reviews their own draft, so with their name on it they could never say yes.
+   */
   act(act: Act): Promise<Outcome>;
   /** A run's events, numbered from 0, in the one list of stages, row A14. From the start, so a late listener misses nothing. */
   events(asking: Asking, run: string, listen: (e: ProgressEvent) => void): () => void;
@@ -59,9 +69,10 @@ export interface Seam {
   landed(asking: Asking, tell: (l: Landed) => void): () => void;
   /**
    * Step 2.13: tells the shell that the feed or the glance is not what it was, so the page reads it again. Required: an app
-   * with nothing to tell never calls. It returns the way to stop listening.
+   * with nothing to tell never calls. It returns the way to stop listening. Step 2.20: `{ list }` names a list that changed. The page
+   * reads it again, and moves no row under the person: it says how many are new, with a press that shows them.
    */
-  changed(asking: Asking, tell: (what: "feed" | "glance") => void): () => void;
+  changed(asking: Asking, tell: (what: Changed) => void): () => void;
 }
 
 const key = (p: Pointer) => `${p.app}/${p.type}/${p.id}`;
@@ -78,8 +89,8 @@ export function request(action: string, targets: readonly Pointer[], inputs: Rec
 /** A click: a person pressing an action on one thing. Row J4: a person's click is a yes. */
 export const byClick = (asking: Asking, action: string, target: Pointer, where: Surface): Act => ({ request: request(action, [target], {}), caller: { ...asking, how: "click", where } });
 
-/** A bulk edit: a person acting on many things at once. Bulk asks first, as Nate answered caller-bulk. */
-export const byBulk = (asking: Asking, action: string, targets: readonly Pointer[], where: Surface): Act => ({ request: request(action, targets, {}), caller: { ...asking, how: "bulk", where } });
+/** A bulk edit: a person acting on many things at once. Bulk asks first, as Nate answered caller-bulk. Step 2.20: `inputs` is what they filled in. */
+export const byBulk = (asking: Asking, action: string, targets: readonly Pointer[], where: Surface, inputs: Record<string, unknown> = {}): Act => ({ request: request(action, targets, inputs), caller: { ...asking, how: "bulk", where } });
 
 /** What an app reads out of plain English: an action and its targets, or nothing when it cannot tell. No model, row J10. */
 export type Reader = (text: string, context?: Context) => { action: string; targets: Pointer[] } | null;

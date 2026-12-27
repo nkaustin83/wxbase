@@ -5,13 +5,15 @@
 // An icon is ink: it takes the color of the words around it, so it follows the look like text, and a theme sets nothing
 // for it, row L2. Its size is a token. It is never the only name for what it is on: the control it sits in names it in
 // words, for a screen reader and a tip.
-import { Mic01Icon } from "@hugeicons/core-free-icons";
+import { Mic01Icon, MicOff01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cx } from "./cx";
 
 /** The icons the base uses, by its own names. Swapping the set means changing this list and the two imports above. */
 const SET = {
   mic: Mic01Icon,
+  /** Step 2.25: talking does not work here. */
+  "mic-off": MicOff01Icon,
 } as const;
 
 export type IconName = keyof typeof SET;

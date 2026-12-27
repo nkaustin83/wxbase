@@ -1,9 +1,10 @@
 // Step 2.13, rows F5, S14 and J5. The Brief stays current. The app says that its feed or its glance changed, through the seam's
 // own changed(), and the page reads that one again. What is on the screen stays until the new one is here, and stays if it
 // cannot be read. calm.ts says which cards stay where they are.
-import type { Asking, Feed, Glance } from "@wxbase/contracts";
+import type { Asking, Feed, Glance, Pointer } from "@wxbase/contracts";
 import type { Seam } from "@wxbase/seam";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { listens } from "./listens";
 import type { BriefMarks } from "./brief";
 import { settledByFeed, unfiledAsDecisions } from "./brief-marks";
 import { type Calm, holdOf, inSight, keepSpot, type Spot } from "./calm";
@@ -111,8 +112,11 @@ type Shows = {
   glanceFailed: () => void;
 };
 
+/** Step 2.20: who hears that a list changed. `away` says that nobody is there to move a row under. */
+export type HearsLists = { changed: (list: Pointer, away: () => boolean) => void; left: () => void };
+
 /** The readers of the feed and of the glance, for one person in one project, until they end. */
-function readers(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Asking, kept: Kept, show: Shows) {
+function readers(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Asking, kept: Kept, show: Shows, lists: HearsLists) {
   let now: FeedNow | null = null;
   const put = (next: FeedNow) => {
     now = next;
@@ -125,7 +129,10 @@ function readers(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Aski
   };
   const person = watchPerson({
     stopped: () => (now?.calm?.ids.length ? hold(now, now.feed, person.away()) : undefined),
-    left: () => (now?.calm?.ids.length ? hold(now, now.feed, true) : undefined),
+    left: () => {
+      if (now?.calm?.ids.length) hold(now, now.feed, true);
+      lists.left();
+    },
   });
   const feed = reader(
     () => {
@@ -143,7 +150,7 @@ function readers(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Aski
   );
   const glance = reader(() => engine.glance(asking), show.figures, show.glanceFailed);
   const ends = [
-    engine.changed(asking, (what) => (what === "feed" ? feed : glance).now(true)),
+    listens("what changed", () => engine.changed(asking, (what) => (typeof what === "object" ? lists.changed(what.list, person.away) : (what === "feed" ? feed : glance).now(true)))),
     // Step 2.12: marks that came from another device may be of a feed newer than the one here. A feed asked for before this device
     // held a mark does not count against it.
     kept.follow?.listen(() => feed.now(true)),
@@ -163,7 +170,7 @@ function readers(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Aski
 }
 
 /** What the Brief and the glance show, read again when the app says it changed. The page itself asks for the figures: `ask.count`. */
-export function useStaysCurrent(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Asking, kept: Kept, setMarks: Shows["marks"]) {
+export function useStaysCurrent(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Asking, kept: Kept, setMarks: Shows["marks"], lists: HearsLists) {
   const [feed, setFeed] = useState<FeedNow | null>(null);
   const [feedFailed, setFeedFailed] = useState(false);
   const [figures, setFigures] = useState<Glance[] | null>(null);
@@ -184,11 +191,11 @@ export function useStaysCurrent(engine: Pick<Seam, "feed" | "glance" | "changed"
       marks: setMarks,
       feedFailed: () => setFeedFailed(true),
       glanceFailed: () => setGlanceFailed(true),
-    });
+    }, lists);
     run.current = r;
     r.feed();
     return r.end;
-  }, [engine, asking, kept, setMarks]);
+  }, [engine, asking, kept, setMarks, lists]);
   useLayoutEffect(() => {
     keepSpot(spot.current);
     spot.current = null;
