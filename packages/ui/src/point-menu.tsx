@@ -46,7 +46,7 @@ export function PointMenu({ at, label, items, onClose, back }: PointMenuProps) {
                   disabled={it.disabled ?? false}
                   onClick={it.onSelect}
                   data-wx-menu-item=""
-                  className="cursor-default px-3 py-1 outline-none select-none data-disabled:text-text-2 data-highlighted:bg-bg-2"
+                  className="cursor-default px-3 py-1 outline-none select-none data-disabled:text-text-2 wx-at-row"
                 >
                   {it.label}
                 </Menu.Item>

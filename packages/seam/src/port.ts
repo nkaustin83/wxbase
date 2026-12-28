@@ -46,11 +46,14 @@ const askingOf = ({ who, project }: Caller): Asking => (project === undefined ? 
 /** The project a thing was asked in, for the dock to show it there. */
 const inOf = ({ project }: { project?: string | undefined }) => (project === undefined ? {} : { project });
 
-/** Whether an ask was made for this person, in this project. A turn is picked up by the one who asked, and by nobody else. */
+/**
+ * Whether an ask was made for this person, in this project. A turn is picked up by the one who asked, and by nobody else. Step 2.32: by
+ * their id alone. Two people can share a name, so a turn whose caller carried no id is picked up by nobody.
+ */
 const askedBy = ({ who, project }: Caller, asking: Asking): boolean =>
-  project === asking.project && who.kind === "agent" && asking.who.kind === "person" && (who.actingForId === undefined ? who.actingFor === asking.who.name : who.actingForId === asking.who.id);
+  project === asking.project && who.kind === "agent" && asking.who.kind === "person" && who.actingForId === asking.who.id;
 /** A turn's own name, when the page gave it none. */
-const newTurn = () => `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+export const newTurn = () => `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 /** How many ended turns a port still holds, for a page that comes back to one. */
 const HOLDS = 20;
 
@@ -63,7 +66,7 @@ export const STOPPED = "Stopped. Nothing was done.";
 /**
  * A port answered by the seam and a thinker. `plug` names it. `generated` says whether the thinker is a generative
  * model: if so, every pick it makes waits for a yes. `unread` is what it says when the thinker cannot tell what an ask
- * asks for. `failed` is what it says when the thinker could not be reached or broke. `pickUp`, step 2.23, is for an agent that
+ * asks for. `failed` is what it says when the thinker could not be reached or broke: under the words that came, when any did. `pickUp`, step 2.23, is for an agent that
  * goes on while the page is loaded again.
  */
 export function thinkingPort(seam: Seam, think: Think, how: { plug: string; generated: boolean; unread: string; failed?: string; pickUp?: PickUp }): AgentPort {
@@ -131,7 +134,9 @@ export function thinkingPort(seam: Seam, think: Think, how: { plug: string; gene
       thinking.delete(turn);
       endTurn(turn);
       if (stop.signal.aborted) return cut();
-      return { turn, outcome: { outcome: "refused", why: how.failed ?? (e instanceof Error && e.message.trim() ? e.message : how.unread) } };
+      const why = how.failed ?? (e instanceof Error && e.message.trim() ? e.message : how.unread);
+      // Step 2.32: an agent that breaks part way keeps the words that came. It had not come to an act, so nothing was done.
+      return came ? { turn, says: came.trim(), broke: why } : { turn, outcome: { outcome: "refused", why } };
     }
     thinking.delete(turn);
     if (stop.signal.aborted) {

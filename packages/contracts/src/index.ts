@@ -26,6 +26,7 @@ export {
   Surface,
   TakeBack,
 } from "./action";
+export { FromHost, HostEnd, type HostShow, HostWho, type ToHost, Used, type WxHost } from "./host";
 export { Band, Call, Card, decisionCount, Feed, Glance, needsYou } from "./feed";
 export { type Findable, Found, findIn, Hit, KindFound, type Match, Matched, type Prepared, prepare, Search, wordsOf } from "./find";
 export { type Changed, DayRange, ListFilter, ListPart, ListRow, ListSet, RowsAsk, RowsPage } from "./list";

@@ -632,7 +632,7 @@ function keepInSight(ol: HTMLOListElement | null) {
 const IN_VIEW = 0.4;
 const seenNow = (e: IntersectionObserverEntry): boolean => e.isIntersecting && (e.intersectionRatio >= IN_VIEW || (!!e.rootBounds && e.intersectionRect.height >= e.rootBounds.height * IN_VIEW));
 /** Row F11: what a line that names you is called in the list. */
-const lineTitle = (l: Line, thread: string | null): string => `${saidBy(l.by)} named you${"record" in l.to ? `, on ${l.to.record.label}` : thread ? `, in the thread ${thread}` : ""}`;
+export const lineTitle = (l: Line, thread: string | null): string => `${saidBy(l.by)} named you${"record" in l.to ? `, on ${l.to.record.label}` : thread ? `, in the thread ${thread}` : ""}`;
 
 /** The Brief: the feed and its index. Rows F1 to F10. */
 export function Brief(props: BriefProps) {
@@ -847,8 +847,8 @@ export function Brief(props: BriefProps) {
             // the later here, so on a desktop no line was ever darker.
             seen ? "text-text" : "text-text-2",
             pills
-              ? "@max-wide:flex @max-wide:w-auto @max-wide:max-w-full @max-wide:items-center @max-wide:rounded-full @max-wide:border @max-wide:px-3 @max-wide:py-px @max-wide:whitespace-nowrap"
-              : "@max-wide:size-6 @max-wide:shrink-0 @max-wide:grid-cols-1 @max-wide:place-items-center @max-wide:rounded-full @max-wide:border @max-wide:p-0",
+              ? "@max-wide:flex @max-wide:w-auto @max-wide:max-w-full @max-wide:items-center @max-wide:rounded-full @max-wide:border @max-wide:px-3 @max-wide:py-px @max-wide:whitespace-nowrap max-desk:min-h-[var(--wx-press-area)]"
+              : "@max-wide:size-6 max-desk:size-[var(--wx-press-area)] @max-wide:shrink-0 @max-wide:grid-cols-1 @max-wide:place-items-center @max-wide:rounded-full @max-wide:border @max-wide:p-0",
             seen ? "@max-wide:border-text" : start && !pills ? "@max-wide:border-accent" : "@max-wide:border-border-2",
             start && !pills && "@max-wide:bg-accent @max-wide:text-on-accent",
             id === hereAt && "wx-show-focus",
@@ -857,8 +857,9 @@ export function Brief(props: BriefProps) {
         >
           {/* A pill leads with Start here, or Next, in ink, in the number's place. */}
           <span className={cx("font-num text-xs @max-wide:shrink-0", pills && start && "@max-wide:hidden")}>{done ? "✓" : n}</span>
-          {/* Step 2.26: the line is through its words, and not through the tick beside them. */}
-          <span className={cx("min-w-0 truncate", !pills && "@max-wide:hidden", (done || off) && "line-through")}>{title}</span>
+          {/* Step 2.26: the line is through its words, and not through the tick beside them. Step 2.33, his pick on small-older: beside the
+              cards a long title goes on for three lines. It was cut after one, and a narrow window left a word or two. */}
+          <span className={cx("min-w-0 @max-wide:truncate @wide:line-clamp-3 @wide:wrap-anywhere", !pills && "@max-wide:hidden", (done || off) && "line-through")}>{title}</span>
           {start ? <span className={cx("text-xs font-label", pills ? "@max-wide:order-first @max-wide:shrink-0 @max-wide:text-text" : "@max-wide:hidden")}>{moved ? "Next" : "Start here"}</span> : null}
         </button>
       </li>
@@ -866,7 +867,7 @@ export function Brief(props: BriefProps) {
   };
   // A fold's pill: it opens the fold and goes to it. Dashed, since what it opens needs nothing from you now. Later's is
   // solid: what was set aside still counts.
-  const pillOf = "wx-btn @max-wide:rounded-full @max-wide:border @max-wide:border-border-2 @max-wide:px-3 @max-wide:py-px @max-wide:whitespace-nowrap";
+  const pillOf = "wx-btn @max-wide:rounded-full @max-wide:border @max-wide:border-border-2 @max-wide:px-3 @max-wide:py-px @max-wide:whitespace-nowrap max-desk:min-h-[var(--wx-press-area)]";
   const foldPill = cx(pillOf, "@max-wide:border-dashed");
   const laterAt = mainShown;
   const nothingAt = mainShown + (laterIsOpen ? laterShown : 0);

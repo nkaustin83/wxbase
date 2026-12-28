@@ -100,7 +100,7 @@ export function ChannelsPlace({
               aria-pressed={filter === f.id}
               data-talk-filter={f.id}
               onClick={() => setFilter(f.id)}
-              className={cx("wx-btn shrink-0 rounded-full border px-3 py-px text-sm whitespace-nowrap", filter === f.id ? "border-text bg-text text-bg" : "border-border-2 text-text-2 hover:text-text")}
+              className={cx("wx-btn shrink-0 rounded-full border px-3 py-px text-sm whitespace-nowrap max-desk:min-h-[var(--wx-press-area)]", filter === f.id ? "border-text bg-text text-bg" : "border-border-2 text-text-2 hover:text-text")}
             >
               {f.words}
             </button>

@@ -123,7 +123,8 @@ function FoldedGlance({ figures, reading, again, rooms }: Omit<GlanceParts, "onO
       {figures.map((f, i) => (
         <span key={f.label}>
           <Mention to={f.opens} mark={i < figures.length - 1 ? "," : "."} data-figure="" aria-label={sayOf(f)} className="relative max-desk:before:absolute max-desk:before:inset-x-0 max-desk:before:top-1/2 max-desk:before:h-[var(--wx-press-area)] max-desk:before:-translate-y-1/2 max-desk:before:content-['']">
-            <b className="font-num font-normal tabular-nums">{valueOf(f)}</b> {nameInSentence(f.label)}
+            {/* Step 2.33: the number font spaces words too wide, so a figure with words in it, like 3 of 6, takes the words' own. */}
+            <b className={cx("font-normal tabular-nums", !/\p{L}/u.test(valueOf(f)) && "font-num")}>{valueOf(f)}</b> {nameInSentence(f.label)}
           </Mention>
           {i < figures.length - 1 ? " " : null}
         </span>

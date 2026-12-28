@@ -187,6 +187,8 @@ export function ProposalCard({ proposal, busy, onDecide, onOpen }: { proposal: P
 
 export type WorkPaneProps = {
   proposal: Proposal | null;
+  /** Release 0.11.0: what the last answer on the person's own plan used, in words, while no other work is here. */
+  plan?: string | undefined;
   /** Step 2.23: an answer is being written, so the pane does not say that nothing goes on. */
   writing?: boolean | undefined;
   busy: boolean;
@@ -209,10 +211,19 @@ export type WorkPaneProps = {
 };
 
 /** Where the work is, said apart from what really happened. Row A4. */
-function workOf(proposal: Proposal | null, run: Run | null): WorkState {
+export function workOf(proposal: Proposal | null, run: Run | null): WorkState {
   if (!run) return proposal?.review.state === "waiting" ? "draft" : "ready";
   return run.stage === "done" || run.stage === "failed" || run.stage === "cancelled" ? "finished" : "ready";
 }
+
+/**
+ * And in words. Step 2.32: while a run goes on, the run's own stage, in the base's one list of words, row A14. The pane said "Ready" of a
+ * run that waited for the person, and of one that was stuck.
+ */
+export const workSaid = (proposal: Proposal | null, run: Run | null): string => {
+  const work = workOf(proposal, run);
+  return run && work === "ready" ? stageWords[run.stage] : workWords[work];
+};
 
 export function WorkPane(p: WorkPaneProps) {
   // Step 1.90, Lines' door 28, and row J5: "Unset is its own state. Never a zero and never a default." What happened, and
@@ -231,7 +242,7 @@ export function WorkPane(p: WorkPaneProps) {
       <p className="m-0 grid gap-px text-sm" data-work={work} data-effect={p.effect ?? undefined}>
         <span>
           <b className="font-label">Work. </b>
-          {workWords[work]}.
+          {workSaid(p.proposal, p.run)}.
         </span>
         {p.effect ? (
           <span>
@@ -316,6 +327,7 @@ export function WorkPane(p: WorkPaneProps) {
 
       {used ? (
         <Section title="Used">
+          {p.plan ? <p data-plan-used="" className="m-0 text-sm">{p.plan}</p> : null}
           {used.length ? (
             <ul className="m-0 grid list-none gap-1 p-0 text-sm" data-used="">
               {used.map((e, i) => (
@@ -337,7 +349,7 @@ export function WorkPane(p: WorkPaneProps) {
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : p.plan ? null : (
             <p className="m-0 text-sm text-text-2">Nothing used yet.</p>
           )}
         </Section>

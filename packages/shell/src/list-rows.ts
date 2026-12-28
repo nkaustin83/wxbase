@@ -1,7 +1,7 @@
 // Step 2.20, rows S5, S20 and J4: a long list as the page holds it. It reads one page at a time, keeps what a person ticked, and when
 // the app says the list changed it reads again and moves no row: it says what is new, with a press that shows it. Planning's change C1.
 // This is all of its rules, with no React in it. long-list.tsx draws it.
-import { type Asking, type Count, type EntityView, ListRow, ListSet, type Opens, type Pointer, type Ref, type Result, RowsPage, type Sentence } from "@wxbase/contracts";
+import { type Asking, type Count, type EntityView, type ListPart, ListRow, ListSet, type Opens, type Pointer, type Ref, type Result, RowsPage, type Sentence } from "@wxbase/contracts";
 import type { Seam } from "@wxbase/seam";
 import { partsOf, sameSet } from "./list-set";
 
@@ -12,6 +12,8 @@ const MOST = 500;
 export const MOST_TICKED = 200;
 /** A read with no answer for this long is given up. */
 const GIVEN_UP_MS = 20_000;
+/** Step 2.32: the rest after a read the app asked for. A person reads a row or two in it, and a list that never stops is read 12 times a minute at most. */
+export const REST_MS = 5_000;
 
 /** A run of rows: the whole list, or one group of it. */
 export type Stretch = { rows: readonly ListRow[]; next: string | undefined; count: Count; state: "here" | "reading" | "failed" };
@@ -19,16 +21,22 @@ export type Stretch = { rows: readonly ListRow[]; next: string | undefined; coun
 export type News = { added: number; gone: number; groups: number; moved: boolean };
 /** How far a person had read: how many rows, and how many of each open group. */
 type Reach = { shown: number; parts: Readonly<Record<string, number>> };
+/** Step 2.33: the groups a person opened, true, or closed, false, by their own press. Each is named by what the list is grouped by, and its id. */
+type Folds = Readonly<Record<string, boolean>>;
 /** A list as it was left, so its place comes back so, through a reload too: its set, how far it was read, and what was ticked. */
-export type KeptRows = Reach & { set?: ListSet | undefined; scroll: number; ticked: readonly ListRow[] };
+export type KeptRows = Reach & { set?: ListSet | undefined; scroll: number; ticked: readonly ListRow[]; folds?: Folds | undefined };
+/** Step 2.32: a person came back to more rows than are here: how many they had read, how many are here, and whether a read failed. */
+export type Short = { had: number; here: number; failed: boolean };
 /** Reads one back. What is not one is left out. */
 export function keptRows(v: unknown): KeptRows | undefined {
   if (!v || typeof v !== "object") return undefined;
-  const k = v as { set?: unknown; shown?: unknown; parts?: unknown; scroll?: unknown; ticked?: unknown };
+  const k = v as { set?: unknown; shown?: unknown; parts?: unknown; scroll?: unknown; ticked?: unknown; folds?: unknown };
   const set = ListSet.safeParse(k.set);
   const parts = k.parts && typeof k.parts === "object" ? Object.entries(k.parts).filter((p): p is [string, number] => typeof p[1] === "number") : [];
+  const folds = k.folds && typeof k.folds === "object" ? Object.entries(k.folds).filter((p): p is [string, boolean] => typeof p[1] === "boolean") : [];
   return {
     ...(set.success ? { set: set.data } : {}),
+    ...(folds.length ? { folds: Object.fromEntries(folds) } : {}),
     shown: typeof k.shown === "number" ? k.shown : 0,
     parts: Object.fromEntries(parts),
     scroll: typeof k.scroll === "number" ? k.scroll : 0,
@@ -56,11 +64,13 @@ export type ListNow = {
   /** Rows on the screen that are no longer in the list. */
   gone: ReadonlySet<string>;
   news: News | null;
+  /** Fewer rows are here than the person had read when they left. */
+  short: Short | null;
   ticked: ReadonlyMap<string, ListRow>;
   /** What the last act on ticked rows did, until a person ticks again. */
   did: { says: Sentence; part: boolean } | null;
 };
-export const NO_LIST: ListNow = { of: "", asked: undefined, page: null, whole: null, parts: {}, open: [], busy: false, failed: false, long: false, gone: new Set(), news: null, ticked: new Map(), did: null };
+export const NO_LIST: ListNow = { of: "", asked: undefined, page: null, whole: null, parts: {}, open: [], busy: false, failed: false, long: false, gone: new Set(), news: null, short: null, ticked: new Map(), did: null };
 
 export const listKey = (p: Pointer): string => `${p.app}/${p.type}/${p.id}`;
 export const isRef = (o: Opens): o is Ref => !("address" in o);
@@ -79,21 +89,59 @@ export function wholeAsPage(view: EntityView): RowsPage {
   return { rows, used: {}, count: rows.length };
 }
 
-type Fresh = { page: RowsPage; long: boolean; whole: Stretch; parts: Record<string, Stretch> };
-const stretchOf = (p: RowsPage): Stretch => ({ rows: p.rows, next: p.next, count: p.count, state: "here" });
+type Fresh = { page: RowsPage; long: boolean; whole: Stretch; parts: Record<string, Stretch>; short: Short | null };
+type Sent = Pick<RowsPage, "rows" | "next" | "count">;
+const stretchOf = (p: Sent): Stretch => ({ rows: p.rows, next: p.next, count: p.count, state: "here" });
+
+/**
+ * Step 2.33: whether every row of every group fits on one page, so the groups start open. A list that starts grouped showed no row at
+ * all, however short it was. A count of "at least" may be any number, so it does not fit.
+ */
+export function fitsOnePage(p: Pick<RowsPage, "count" | "parts">): boolean {
+  const inGroups = (p.parts ?? []).reduce((n, g) => n + (typeof g.count === "number" ? g.count : Infinity), 0);
+  return typeof p.count === "number" && Math.max(p.count, inGroups) <= PER;
+}
+/** A group's rows, when the page of the whole list has every one of them already. Then the app is not asked for them again. */
+function carried(page: RowsPage, group: ListPart, most: number): Sent | null {
+  const rows = page.rows.filter((r) => r.under?.id === group.id);
+  return rows.length === group.count && rows.length <= most ? { rows, count: group.count, next: undefined } : null;
+}
+
+/** Step 2.32: a read that ends before the rows on the screen do. One ask brings `MOST` rows, and a person may have read on past them. */
+const cutShort = (was: Stretch, fresh: Stretch): boolean => fresh.next !== undefined && fresh.rows.length < was.rows.length;
+/**
+ * The last row on the screen that such a read reached. It is the middle one of the read's last three known rows, since one of them may
+ * have come from far below, or gone down from the top.
+ */
+function reachedTo(was: Stretch, fresh: Stretch): number {
+  const at = new Map(was.rows.map((r, i) => [r.id, i]));
+  const last = fresh.rows.flatMap((r) => at.get(r.id) ?? []).slice(-3).sort((a, b) => a - b);
+  return last[Math.floor((last.length - 1) / 2)] ?? -1;
+}
+/** An answer to be put in place, with the rows it did not reach under it, as they were. They would have gone from under a person. */
+export function withRowsBelow(was: Stretch | undefined, fresh: Stretch): Stretch {
+  if (!was || !cutShort(was, fresh)) return fresh;
+  const by = new Set(fresh.rows.map((r) => r.id));
+  const to = reachedTo(was, fresh);
+  // With no row of the old ones in it, the two do not meet, so nobody can say what stands between them.
+  const below = to < 0 ? [] : was.rows.slice(to + 1).filter((r) => !by.has(r.id));
+  return below.length ? { ...fresh, rows: [...fresh.rows, ...below], next: was.next } : fresh;
+}
 
 /**
  * A stretch as it stands on the screen, against the same one read again. Every row stays in its place, with its new words. A row that
  * is not in the answer has left only when the answer reaches past where it stood: new rows at the top push the last ones off its end. A
  * row that follows the last one here came up from the page below, into the room that one left. It is not new, and the next page brings it.
+ * Step 2.32: an answer that was cut short says nothing of the rows past its end.
  */
 export function heldAgainst(was: Stretch, fresh: Stretch): { now: Stretch; added: readonly string[]; gone: readonly string[]; moved: boolean } {
   const by = new Map(fresh.rows.map((r) => [r.id, r]));
   const had = new Set(was.rows.map((r) => r.id));
   const end = was.next === undefined ? fresh.rows.length : fresh.rows.findLastIndex((r) => had.has(r.id));
-  const cameUp = was.next !== undefined && end >= 0 && end + 1 < fresh.rows.length;
+  const cut = cutShort(was, fresh);
+  const cameUp = !cut && was.next !== undefined && end >= 0 && end + 1 < fresh.rows.length;
   const added = fresh.rows.filter((r, i) => !had.has(r.id) && (i <= end || !cameUp)).map((r) => r.id);
-  const reaches = fresh.next === undefined || cameUp ? was.rows.length : was.rows.findLastIndex((r) => by.has(r.id));
+  const reaches = cut ? reachedTo(was, fresh) : fresh.next === undefined || cameUp ? was.rows.length : was.rows.findLastIndex((r) => by.has(r.id));
   const gone = was.rows.filter((r, i) => !by.has(r.id) && i <= reaches).map((r) => r.id);
   const stay = was.rows.filter((r) => by.has(r.id)).map((r) => r.id);
   const order = fresh.rows.filter((r) => had.has(r.id)).map((r) => r.id);
@@ -104,8 +152,16 @@ export function heldAgainst(was: Stretch, fresh: Stretch): { now: Stretch; added
 
 /** The rows on the screen: every row of the list, or those of the groups that are open. */
 export const rowsShown = (n: ListNow): readonly ListRow[] => (n.page?.parts ? n.open.flatMap((id) => n.parts[id]?.rows ?? []) : (n.whole?.rows ?? []));
+/** Which group this is, for a person's own press on it: what the list is grouped by, and its id. */
+const foldKey = (page: RowsPage, id: string): string => `${page.used.group ?? ""}/${id}`;
 /** The records that are ticked, as an act names them. */
 export const tickedRefs = (n: ListNow): Ref[] => [...n.ticked.values()].flatMap((r) => (isRef(r.opens) ? [r.opens] : []));
+
+/**
+ * A read of what is on the screen. `calm` moves no row under a person. `own` is for what the person did, which does not wait. `onward`
+ * reads past what one ask brings.
+ */
+type Reread = { calm: () => boolean; own: boolean; onward: boolean };
 
 export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking) {
   let now: ListNow = NO_LIST;
@@ -115,7 +171,13 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
   let stop: AbortController | null = null;
   let waiting: Fresh | null = null;
   let rereading = false;
-  let again: (() => boolean) | null = null;
+  /** The one read that waits: for the one that is out, or for the end of the rest. */
+  let again: Reread | null = null;
+  /** Runs while the list rests. */
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  /** What the last new read asked for, so Try again asks the same. */
+  let wanted: { reach: Reach; back: boolean } = { reach: { shown: 0, parts: {} }, back: false };
+  let folds = new Map<string, boolean>();
   /** Where the list is to be scrolled to, once its rows are here. */
   let scrollTo = 0;
   const ticks = new Map<string, ReadonlyMap<string, ListRow>>();
@@ -142,12 +204,48 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
       signal?.removeEventListener("abort", end);
     }
   };
-  const read = async (of: Pointer, set: ListSet | undefined, want: Reach, signal: AbortSignal | undefined): Promise<Fresh> => {
-    const upTo = (n: number) => Math.min(MOST, Math.max(PER, n));
+  const upTo = (n: number) => Math.min(MOST, Math.max(PER, n));
+  /** Reads on from a first page, ask by ask, until as many rows are here as are wanted, the list ends, or an ask fails. Step 2.32. */
+  const readOn = async (of: Pointer, first: Sent, want: number, more: { set: ListSet; within?: string | undefined }, signal: AbortSignal | undefined): Promise<Stretch> => {
+    let s = stretchOf(first);
+    while (s.next !== undefined && s.rows.length < want) {
+      try {
+        const { page } = await ask(of, { ...more, per: Math.min(MOST, want - s.rows.length), after: s.next }, signal);
+        const had = new Set(s.rows.map((r) => r.id));
+        const came = page.rows.filter((r) => !had.has(r.id));
+        // An app that says there is more, and sends nothing new, would be asked for ever.
+        if (page.next !== undefined && !came.length) return { ...s, state: "failed" };
+        s = { rows: [...s.rows, ...came], next: page.next, count: page.count, state: "here" };
+      } catch {
+        return { ...s, state: "failed" };
+      }
+    }
+    return s;
+  };
+  const read = async (of: Pointer, set: ListSet | undefined, want: Reach, how: { onward: boolean; opens: (page: RowsPage, id: string) => boolean }, signal: AbortSignal | undefined): Promise<Fresh> => {
     const { page, long } = await ask(of, { per: upTo(want.shown), set }, signal);
-    const there = Object.entries(want.parts).filter(([id]) => page.parts?.some((p) => p.id === id));
-    const parts = await Promise.all(there.map(async ([id, n]) => [id, stretchOf((await ask(of, { per: upTo(n), set: page.used, within: id }, signal)).page)] as const));
-    return { page, long, whole: stretchOf(page), parts: Object.fromEntries(parts) };
+    const asFar = (first: Sent, n: number, within?: string) => (how.onward ? readOn(of, first, n, { set: page.used, within }, signal) : stretchOf(first));
+    const parts = await Promise.all(
+      (page.parts ?? [])
+        .filter((p) => how.opens(page, p.id))
+        .map(async (p) => {
+          const n = want.parts[p.id] ?? 0;
+          const first = carried(page, p, upTo(n)) ?? (await ask(of, { per: upTo(n), set: page.used, within: p.id }, signal)).page;
+          return [p.id, await asFar(first, n, p.id)] as const;
+        }),
+    );
+    const whole = page.parts ? stretchOf(page) : await asFar(page, want.shown);
+    // Step 2.32: only one who had read past what one ask brings can miss the place they were at.
+    const all = [{ s: whole, n: page.parts ? 0 : want.shown }, ...parts.map(([id, s]) => ({ s, n: want.parts[id] ?? 0 }))];
+    const short = how.onward ? all.filter(({ s, n }) => n > MOST && s.rows.length < n) : [];
+    const sum = (ns: number[]) => ns.reduce((x, y) => x + y, 0);
+    return {
+      page,
+      long,
+      whole,
+      parts: Object.fromEntries(parts),
+      short: short.length ? { had: sum(short.map((x) => x.n)), here: sum(short.map((x) => x.s.rows.length)), failed: short.some((x) => x.s.state === "failed") } : null,
+    };
   };
   /** What is ticked keeps the newest words of its row. */
   const freshTicks = (f: Fresh): ReadonlyMap<string, ListRow> => {
@@ -158,11 +256,32 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
   const land = (f: Fresh) => {
     turn++;
     waiting = null;
-    put({ page: f.page, long: f.long, whole: f.whole, parts: f.parts, open: Object.keys(f.parts), busy: false, failed: false, gone: new Set(), news: null, ticked: freshTicks(f) });
+    put({ page: f.page, long: f.long, whole: f.whole, parts: f.parts, open: (f.page.parts ?? []).flatMap((p) => (f.parts[p.id] ? [p.id] : [])), busy: false, failed: false, gone: new Set(), news: null, short: f.short, ticked: freshTicks(f) });
+  };
+  /** Puts a newer answer in place of what is on the screen. The rows it did not reach stay, and so does each group as the person has it. */
+  const renew = (f: Fresh) => {
+    const { page, whole, parts, open } = now;
+    if (!page || !whole || !page.parts !== !f.page.parts) return land(f);
+    const isNew = (id: string) => !page.parts?.some((p) => p.id === id);
+    const stay = (f.page.parts ?? []).map((p) => p.id).filter((id) => open.includes(id) || (f.parts[id] && isNew(id) && folds.get(foldKey(f.page, id)) !== false));
+    const next = Object.fromEntries(
+      stay.flatMap((id) => {
+        const s = f.parts[id] ? withRowsBelow(parts[id], f.parts[id]) : parts[id];
+        return s ? [[id, s] as const] : [];
+      }),
+    );
+    // A press for more rows that was out is asked again, since its answer was for the rows from before.
+    const asked = [...(whole.state === "reading" ? [undefined] : []), ...stay.filter((id) => parts[id]?.state === "reading")];
+    const here = (s: Stretch): Stretch => (s.state === "reading" ? { ...s, state: "here" } : s);
+    land({ ...f, whole: withRowsBelow(whole, f.whole), parts: Object.fromEntries(Object.entries(next).map(([id, s]) => [id, here(s)])), short: null });
+    for (const id of asked) {
+      const s = id === undefined ? now.whole : now.parts[id];
+      if (s && (s.next !== undefined || !s.rows.length)) void more(id);
+    }
   };
   /** Puts new words where they are, and counts what a press would show. */
   const hold = (f: Fresh) => {
-    if (!now.page || !now.whole || !!now.page.parts !== !!f.page.parts) return land(f);
+    if (!now.page || !now.whole || !now.page.parts !== !f.page.parts) return land(f);
     const whole = heldAgainst(now.whole, f.whole);
     const parts = Object.entries(now.parts).flatMap(([id, was]) => (f.parts[id] ? [[id, heldAgainst(was, f.parts[id])] as const] : []));
     const all = f.page.parts ? parts.map(([, h]) => h) : [whole];
@@ -183,42 +302,80 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
   };
   const shownNow = (): Reach => ({ shown: now.whole?.rows.length ?? 0, parts: Object.fromEntries(now.open.map((id) => [id, now.parts[id]?.rows.length ?? 0])) });
 
+  /** Ends the rest, and drops what waited for it. */
+  const wake = () => {
+    clearTimeout(rest);
+    rest = undefined;
+    again = null;
+  };
+  /** Reads for what waited, once no rest is on. What the person did does not wait for the rest. */
+  const readWaiting = () => {
+    if (again && (again.own || rest === undefined)) void reread(again);
+  };
+  /** Step 2.32: a list rests after a read the app asked for. What it says meanwhile is one read at the rest's end, however often it is said. */
+  const startRest = () => {
+    rest = setTimeout(() => {
+      rest = undefined;
+      readWaiting();
+    }, REST_MS);
+  };
   /** Reads the list for a set. What is on the screen stays, marked as old, until the answer is here. */
-  const begin = (of: Pointer, set: ListSet | undefined, want: Reach) => {
+  const begin = (of: Pointer, set: ListSet | undefined, reach: Reach, back: boolean) => {
     const mine = ++turn;
     stop?.abort();
     stop = new AbortController();
     waiting = null;
-    read(of, set, want, stop.signal).then(
-      (f) => (mine === turn ? land(f) : undefined),
-      () => (mine === turn ? fail() : undefined),
+    wanted = { reach, back };
+    wake();
+    // A person's own press on a group stands. With none, a group is as it was left, and one of a list that fits on a page is open.
+    const opens = (page: RowsPage, id: string) => folds.get(foldKey(page, id)) ?? (Object.hasOwn(reach.parts, id) || fitsOnePage(page));
+    read(of, set, reach, { onward: back, opens }, stop.signal).then(
+      (f) => {
+        if (mine !== turn) return;
+        land(f);
+        // It may have been on its way before what was said while it was out.
+        readWaiting();
+      },
+      () => {
+        if (mine !== turn) return;
+        again = null;
+        fail();
+      },
     );
   };
-  /** Reads again what is on the screen. One at a time: what is said while one is out is one more after it. */
-  const reread = async (calm: () => boolean) => {
-    if (!list || !now.page || now.busy) return;
-    if (rereading) {
+  /** Reads again what is on the screen. One at a time, and no sooner than the rest is over, unless the person did something. */
+  const reread = async (how: Reread) => {
+    if (!list || (!now.page && !now.busy)) return;
+    if (rereading || now.busy || (rest !== undefined && !how.own)) {
       // A person's own act wants the app's order at once, whatever was asked before it.
       const before = again;
-      again = () => (before?.() ?? true) && calm();
+      again = before ? { calm: () => before.calm() && how.calm(), own: before.own || how.own, onward: before.onward || how.onward } : how;
       return;
     }
+    // This read is newer than all that waited.
+    again = null;
     rereading = true;
-    const mine = turn;
+    // A press that shows what is new makes no answer old. Only another list, or another set, does.
+    const of = stop;
+    const reach = shownNow();
+    const had = now.page?.parts ?? [];
+    const opens = (page: RowsPage, id: string) => Object.hasOwn(reach.parts, id) || (!had.some((p) => p.id === id) && (folds.get(foldKey(page, id)) ?? fitsOnePage(page)));
+    const here = () => of === stop && !of?.signal.aborted;
     try {
-      const f = await read(list, now.asked, shownNow(), stop?.signal);
-      if (mine === turn) (calm() ? hold : land)(f);
+      const f = await read(list, now.asked, reach, { onward: how.onward, opens }, of?.signal);
+      if (here()) (how.calm() ? hold : renew)(f);
     } catch {
       // What is on the screen stays. The next change reads again.
     } finally {
       rereading = false;
-      const next = again;
-      again = null;
-      if (next) void reread(next);
+      if (here()) {
+        if (!how.own) startRest();
+        readWaiting();
+      }
     }
   };
   /** The next rows of the list, or of one group. */
-  const next = async (within?: string) => {
+  const more = async (within?: string) => {
     const of = list;
     const was = within === undefined ? now.whole : now.parts[within];
     if (!of || !now.page || now.busy || (was && was.state === "reading")) return;
@@ -233,6 +390,8 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
       if (at !== turn || !s) return;
       const had = new Set(s.rows.map((r) => r.id));
       keep({ rows: [...s.rows, ...page.rows.filter((r) => !had.has(r.id))], next: page.next, count: page.count, state: "here" });
+      // The rows here are not as few as was said.
+      if (now.short) put({ short: null });
     } catch {
       const s = here();
       if (at === turn && s) keep({ ...s, state: "failed" });
@@ -257,13 +416,15 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
       list = of;
       if (same) put({ asked: set, busy: true, failed: false });
       else {
+        folds = new Map(Object.entries(kept?.folds ?? {}));
         if (kept && !ticks.has(key)) ticks.set(key, new Map(kept.ticked.map((r) => [r.id, r])));
         put({ ...NO_LIST, of: key, asked: set, busy: true, ticked: ticks.get(key) ?? NO_LIST.ticked });
       }
-      // What was left is of the set it was left with. Another set is read from its start, with the groups that are open.
+      // What was left is of the set it was left with. Another set is read from its start, with the groups that the person opened.
       const as = !same && kept && sameSet(kept.set, set) ? kept : null;
       scrollTo = as?.scroll ?? 0;
-      begin(of, set, as ?? { shown: 0, parts: same ? shownNow().parts : {} });
+      const { page } = now;
+      begin(of, set, as ?? { shown: 0, parts: same && page ? Object.fromEntries(Object.entries(shownNow().parts).filter(([id]) => folds.get(foldKey(page, id)))) : {} }, !!as);
     },
     /** Where to scroll to, once. */
     takeScroll(): number {
@@ -275,6 +436,7 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
     hide() {
       turn++;
       stop?.abort();
+      wake();
       list = null;
       waiting = null;
       put({ ...NO_LIST });
@@ -283,32 +445,33 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
     retry() {
       if (!list) return;
       put({ busy: true, failed: false });
-      begin(list, now.asked, shownNow());
+      begin(list, now.asked, wanted.reach, wanted.back);
     },
-    more: next,
+    more,
     /** Opens or folds a group. One that opens asks for its rows. */
     fold(id: string) {
+      if (now.page) folds.set(foldKey(now.page, id), !now.open.includes(id));
       if (now.open.includes(id)) {
         put({ open: now.open.filter((x) => x !== id), parts: Object.fromEntries(Object.entries(now.parts).filter(([k]) => k !== id)) });
         return;
       }
       put({ open: [...now.open, id] });
-      void next(id);
+      void more(id);
     },
     /** The app says a list changed. With nobody there to move a row under, it takes the app's own order. */
     changed(what: Pointer, away: () => boolean) {
-      if (listKey(what) === now.of) void reread(() => !away());
+      if (listKey(what) === now.of) void reread({ calm: () => !away(), own: false, onward: false });
     },
     /** The person went away, so what waited is put in place. */
     left() {
-      if (waiting) land(waiting);
+      if (waiting) renew(waiting);
     },
     /** Shows what is new. It gives back the first new row, to bring into view. */
     take(): string | null {
       const f = waiting;
       if (!f) return null;
       const had = new Set(rowsShown(now).map((r) => r.id));
-      land(f);
+      renew(f);
       return rowsShown(now).find((r) => !had.has(r.id))?.id ?? null;
     },
     /**
@@ -319,10 +482,12 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
       const part = result.effect === "partly" || result.effect === "failed" || result.effect === "none";
       const did = new Set((part ? result.changes.map((c) => c.record) : on).map(listKey));
       setTicks(new Map([...now.ticked].filter(([, r]) => !did.has(opensKey(r.opens)))), { says, part });
-      void reread(() => false);
+      // A row past what one ask brings would stand there as it was before the act, so this read goes on to it.
+      const onward = [now.whole, ...Object.values(now.parts)].some((s) => s?.rows.slice(MOST).some((r) => did.has(opensKey(r.opens))));
+      void reread({ calm: () => false, own: true, onward });
     },
     /** Something was done elsewhere that may have changed the list, by this person. */
-    refresh: () => void reread(() => false),
+    refresh: () => void reread({ calm: () => false, own: true, onward: false }),
     /** Ticks rows, or takes their ticks off. No more than the most at once, and only what opens a record can be ticked. */
     tick(rows: readonly ListRow[], on: boolean) {
       const t = new Map(now.ticked);
@@ -334,7 +499,7 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
     },
     clear: () => setTicks(new Map()),
     /** How far a person has read, for the place to keep. */
-    kept: (scroll: number): KeptRows | undefined => (now.page ? { ...shownNow(), ...(now.asked ? { set: now.asked } : {}), scroll, ticked: [...now.ticked.values()] } : undefined),
+    kept: (scroll: number): KeptRows | undefined => (now.page ? { ...shownNow(), ...(now.asked ? { set: now.asked } : {}), ...(folds.size ? { folds: Object.fromEntries(folds) } : {}), scroll, ticked: [...now.ticked.values()] } : undefined),
     /** Whether the list can be filtered here, and whether something is on. It is what the filter icon says. */
     door: (): "none" | "off" | "on" => (!now.page || !(now.page.filters?.length || now.page.sorts?.length || now.page.groups?.length) ? "none" : partsOf(now.page.used, now.page).length ? "on" : "off"),
   };

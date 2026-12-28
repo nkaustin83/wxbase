@@ -181,6 +181,9 @@ export function managerOf(app) {
  *
  * Step 2.16: what the app brings, like React, is not in the copy's own devDependencies too. pnpm installs those for each package,
  * so an app on React 19.2.4 got a second React for the base, and two in one page can break it.
+ *
+ * Step 2.41: what an app may bring or not, like better-auth, is not named for pnpm at all. pnpm installs it for the copy even so, and an
+ * app that signs nobody in got 9 packages it never uses. The copy lies inside the app, so it finds the app's own.
  */
 export function resolvePackageJson(text, catalog, file, folders) {
   const pkg = JSON.parse(text);
@@ -195,6 +198,10 @@ export function resolvePackageJson(text, catalog, file, folders) {
     }
   }
   for (const name of Object.keys(pkg.peerDependencies ?? {})) delete pkg.devDependencies?.[name];
+  if (!folders && pkg.peerDependenciesMeta) {
+    for (const [name, m] of Object.entries(pkg.peerDependenciesMeta)) if (m.optional) delete pkg.peerDependencies?.[name];
+    delete pkg.peerDependenciesMeta;
+  }
   for (const field of DEP_FIELDS) {
     for (const [name, range] of Object.entries(pkg[field] ?? {})) {
       if (range !== "catalog:" && range !== "catalog:default") continue;
@@ -221,7 +228,7 @@ const toKnow = (catalog) => {
   return `
 ## What an app has to know, that is not a door
 
-- The CSS: Tailwind 4, and two lines. \`@import "tailwindcss"\`, then \`@import "@wxbase/shell/all.css"\`. That sheet is from release 0.10.0. It brings the fonts and every sheet in its order, and tells Tailwind where the parts' classes are, even when git ignores this folder. An app that imports them one by one may stay so. Their order is \`@wxbase/tokens/tailwind.css\`, \`@wxbase/tokens/fonts.css\`, \`@wxbase/ui/ui.css\`, \`@wxbase/shell/shell.css\`, \`@wxbase/shell/page.css\`, with an \`@source\` for \`${COPY}/packages/shell/src\` and one for \`${COPY}/packages/ui/src\`.
+- The CSS: Tailwind 4, and two lines. \`@import "tailwindcss"\`, then \`@import "@wxbase/shell/all.css"\`. That sheet is from release 0.10.0. It brings the fonts and every sheet in its order, and tells Tailwind where the parts' classes are, even when git ignores this folder. An app that imports them one by one may stay so. Their order is \`@wxbase/tokens/tailwind.css\`, \`@wxbase/tokens/fonts.css\`, \`@wxbase/ui/ui.css\`, \`@wxbase/shell/shell.css\`, \`@wxbase/shell/page.css\`, with an \`@source\` for \`${COPY}/packages/shell/src\` and one for \`${COPY}/packages/ui/src\`. An app that draws the page of \`@wxbase/sign-in\` adds one for \`${COPY}/packages/sign-in/src\`.
 - TypeScript: add \`${COPY}\` to \`exclude\` in the app's tsconfig.json. What the app imports is still checked. The test kit asks for \`@playwright/test\`, which an app may not have.
 - \`AppMount\` draws in a browser only. In Next.js, load it with \`dynamic\` and \`ssr: false\`, from a file that starts with "use client".
 - The React compiler is not required. The base is written for it, so turn it on if you can. In Next.js, set \`reactCompiler: true\` and install \`babel-plugin-react-compiler\`. In Vite, build the way the base's lab builds, with \`@vitejs/plugin-react\` ${v("@vitejs/plugin-react")} and its compiler on, and \`oxc-transform-react\` held at ${v("oxc-transform-react")}.

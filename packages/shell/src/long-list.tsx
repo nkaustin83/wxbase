@@ -6,7 +6,7 @@ import { Button, cx, Fold, Notice } from "@wxbase/ui";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formKey, type Inputs, type Pressed, RecordActions } from "./form";
 import { CollectionFrame, FilterDoorButton } from "./layouts";
-import { isRef, type KeptRows, listKey, type ListNow, type ListStore, MOST_TICKED, type News, PER, rowsShown, type Stretch, tickedRefs } from "./list-rows";
+import { isRef, type KeptRows, listKey, type ListNow, type ListStore, MOST_TICKED, type News, PER, rowsShown, type Short, type Stretch, tickedRefs } from "./list-rows";
 import { notUsed, partsOf, withFilter, withGroup, withSort } from "./list-set";
 import { Said } from "./mention";
 import { NotRead } from "./not-read";
@@ -121,6 +121,9 @@ export function ListMenu({ store, onSet }: { store: ListStore; onSet: (set: List
   const set = setShown(n);
   const on = partsOf(set, page);
   const first = page.sorts?.[0]?.id ?? "";
+  // Step 2.33: the app's own order is a sort too. The line said that nothing was sorted, right under it.
+  const sort = page.sorts?.find((s) => s.id === (set.sort ?? first))?.name;
+  const none = [page.filters?.length || !sort ? "No filter is on." : "", sort ? `Sort: ${sort}.` : ""].filter(Boolean).join(" ");
   return (
     <>
       {(page.filters ?? []).map((f) => {
@@ -134,7 +137,7 @@ export function ListMenu({ store, onSet }: { store: ListStore; onSet: (set: List
       {(page.sorts?.length ?? 0) > 1 ? <SettingsChoice label="Sort" value={set.sort ?? first} options={page.sorts ?? []} onChange={(s) => onSet(withSort(set, s === first ? null : s))} /> : null}
       {page.groups?.length ? <SettingsChoice label="Group" value={set.group ?? ""} options={[{ id: "", name: "No groups" }, ...page.groups]} onChange={(g) => onSet(withGroup(set, g || null))} /> : null}
       <p data-filter-on="" className="m-0 flex items-baseline gap-2 text-sm text-text-2">
-        <span className="min-w-0 flex-1 wrap-anywhere">{on.length ? `On: ${on.map((p) => p.words).join(". ")}.` : "Nothing is filtered or sorted."}</span>
+        <span className="min-w-0 flex-1 wrap-anywhere">{on.length ? `On: ${on.map((p) => p.words).join(". ")}.` : none}</span>
         {on.length ? (
           <button type="button" data-filter-clear="" onClick={() => onSet({})} className="wx-btn text-text underline">
             Clear
@@ -153,8 +156,13 @@ const shownWords = (n: ListNow): string => {
   if (page.parts) return `${amount(page.count)} in ${whole.format(page.parts.length)} ${page.parts.length === 1 ? "group" : "groups"}`;
   const here = n.whole?.rows.length ?? 0;
   if (!here) return "";
-  return here === page.count ? `All ${whole.format(here)} shown` : typeof page.count === "number" ? `${whole.format(here)} of ${whole.format(page.count)} shown` : `${whole.format(here)} shown, of ${amount(page.count)}`;
+  // Step 2.33: with a filter on, the count is of what fits it, and "All 2 shown" read as the whole list.
+  const all = Object.keys(page.used.filters ?? {}).length ? `All ${whole.format(here)} that fit are shown` : `All ${whole.format(here)} shown`;
+  return here === page.count ? all : typeof page.count === "number" ? `${whole.format(here)} of ${whole.format(page.count)} shown` : `${whole.format(here)} shown, of ${amount(page.count)}`;
 };
+/** Step 2.32: a person came back to a place that is not here. It says how far they had read, and what is here now. */
+const shortWords = (s: Short): string =>
+  `You had read ${whole.format(s.had)} rows. ${s.failed ? `${whole.format(s.here)} are here. The rest could not be read.` : `The list is shorter now, and ${whole.format(s.here)} are here.`}`;
 const newsWords = (w: News): string => {
   const parts = [...(w.added ? [`${whole.format(w.added)} new`] : []), ...(w.gone ? [`${whole.format(w.gone)} no longer here`] : []), ...(w.groups ? ["other groups"] : [])];
   return parts.length ? parts.join(", ") : "The order changed";
@@ -214,6 +222,11 @@ function Head({ n, store, onSet }: { n: ListNow; store: ListStore; onSet: (set: 
             </li>
           ))}
         </ul>
+      ) : null}
+      {n.short ? (
+        <p role="status" data-list-short="" className="m-0 text-sm text-attn wrap-anywhere">
+          {shortWords(n.short)}
+        </p>
       ) : null}
       {unused.length ? (
         <p role="status" data-list-unused="" className="m-0 text-sm text-attn wrap-anywhere">

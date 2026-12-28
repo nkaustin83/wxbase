@@ -118,6 +118,13 @@ It is not required. The base is written for it, so turn it on if you can. In Nex
 | A throw from `act`, `decide`, `undo` or `resume` | The page says the app did not answer. To say no in your own words, give `refused`. |
 | `notRead` on the feed | What you could not read this time, by how its cards' ids begin. Fill it. A card left out of a feed with no `notRead` is taken for finished, and what a person marked on it goes. |
 
+**Signing in, in the desktop window.** From release 0.11.0. These four lines are the whole of it:
+
+- A password works, with no work of yours.
+- So does a yes for another service, like a calendar. It opens in the person's own browser. Read again on `focus`, and every few seconds while you wait for it: [how, and why](../../sign-in/README.md#a-yes-for-another-service-read-again).
+- GitHub, Google and any other maker of sign-ins need three steps: [All three ways to sign in, in the window](../../sign-in/README.md).
+- Those steps are for an app on better-auth. Any other app builds its server's half as part 3 of [the note of release 0.11.0](https://github.com/nkaustin83/wxbase/blob/main/releases/0.11.0.md) says.
+
 **With no agent.** Leave out `plug`. There is no chat then, any name will do for `agent`, and `noAgent` is what the ask box answers.
 
 **The two looks.** The base ships `vanilla` and `seshm-classic`, each light and dark. A person picks in Settings, in the rail, and the device keeps it. `defaults` sets where a new person starts, like `defaults={{ look: "seshm-classic" }}`.

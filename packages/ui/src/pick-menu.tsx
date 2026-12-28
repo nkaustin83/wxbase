@@ -56,7 +56,7 @@ export function PickMenu({ children, label, title, options, value, onPick, class
           <Menu.Popup aria-label={title} data-wx-pick-list="" className="max-h-(--available-height) max-w-(--available-width) wx-more min-w-(--anchor-width) overflow-y-auto rounded-lg border border-border-2 bg-surface py-1 text-sm text-text shadow-lifted outline-none">
             <Menu.RadioGroup value={value} onValueChange={(v: string) => onPick(v)}>
               {options.map((o) => (
-                <Menu.RadioItem key={o.id} value={o.id} closeOnClick data-wx-pick-item={o.id} className="grid cursor-default grid-cols-[1rem_minmax(0,1fr)] gap-x-2 px-3 py-1 outline-none select-none data-highlighted:bg-bg-2">
+                <Menu.RadioItem key={o.id} value={o.id} closeOnClick data-wx-pick-item={o.id} className="grid cursor-default grid-cols-[1rem_minmax(0,1fr)] gap-x-2 px-3 py-1 outline-none select-none wx-at-row">
                   <span aria-hidden="true">{o.id === value ? "✓" : ""}</span>
                   <span className="grid min-w-0">
                     <span className={cx("text-pretty wrap-anywhere", o.id === value && "font-label")}>{o.name}</span>

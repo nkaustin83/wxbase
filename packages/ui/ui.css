@@ -121,6 +121,14 @@
 
 /* The fold's own mark, row S21: "The fold gets a mark that says it opens in place." No line, and a small triangle
    that turns down when it opens. */
+/* Step 2.33, his pick on small-older, Dec 27: the row that a key or the pointer is on, in Find and in every menu. Its shade alone hardly
+   showed in a dark look, 1.04 to 1. A line in the words' own ink stands at its left. No color is new, and the words keep their contrast. */
+.wx-at-row[data-highlighted],
+.wx-at-row[aria-selected="true"] {
+  background-color: var(--wx-bg-2);
+  box-shadow: inset var(--wx-focus-width) 0 0 var(--wx-text);
+}
+
 .wx-fold-mark::before {
   content: "▸";
   display: inline-block;

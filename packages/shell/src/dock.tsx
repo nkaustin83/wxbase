@@ -88,7 +88,9 @@ export function Tray({ context, onChange, start, inSheet = false }: TrayProps & 
 
 /** Step 2.25: a box offers the mic only where it can hear. It did beside a mic that could not. */
 const canTalk = (s: Speech): boolean => s.supported && !s.cannot;
-const askWords = (s: Speech): string => (canTalk(s) ? "Ask, or hold the mic and talk" : "Ask for something");
+const askWords = (s: Speech, closed = false): string => (closed ? NO_ONE : canTalk(s) ? "Ask, or hold the mic and talk" : "Ask for something");
+/** Step 2.32: the box's own words where nothing can answer. Short, since a phone's box is about 20 letters wide. */
+const NO_ONE = "No agent to ask yet";
 
 /** Hold to talk, row A8. Step 1.29: on a phone, the bottom row's mic opens the ask sheet as it starts. */
 function Mic({ speech, opens = false, big = false }: { speech: Speech; opens?: boolean; big?: boolean }) {
@@ -111,6 +113,8 @@ function Mic({ speech, opens = false, big = false }: { speech: Speech; opens?: b
       aria-label={!supported ? "Talking is not available in this browser" : cannot ? "Talking does not work here" : "Hold to talk"}
       aria-pressed={listening}
       disabled={!supported}
+      // Release 0.11.0: the computer's own voice typing writes where the cursor is, so the press leaves it in the box.
+      onMouseDown={(e) => speech.writes && e.preventDefault()}
       onPointerDown={(e) => {
         // Keep hearing the release even if the finger slides off the button.
         if (e.currentTarget.hasPointerCapture(e.pointerId) === false) {
@@ -179,6 +183,8 @@ export type AskBoxProps = {
   live?: { live: LiveWords; turn: string } | undefined;
   /** Step 2.23: an answer the line has no room for, or one that did not reach its end. Its first line shows, and a press opens it. */
   answer?: DockAnswer | undefined;
+  /** Release 0.11.0, row A10: in the desktop window, who answers, and a press that opens the window's own menu of it. */
+  who?: Who | undefined;
   /** Step 1.35, row A1: the toggle for the chat, beside Ask. */
   chat?: { open: boolean; onToggle: () => void } | undefined;
   /** Step 1.35: what the app says on the box's line, before its own words, like a chat that waits or a draft that is ready. */
@@ -188,11 +194,24 @@ export type AskBoxProps = {
    * sheet, step 1.29. So the box's own words show the line until the person types, like A draft is ready.
    */
   line?: string | undefined;
+  /**
+   * Step 2.32, rows A1 and A15: nothing here can answer an ask. The box says so where its words would be, on a phone too, and Ask is a
+   * plain button. Words can still be typed: they are kept, row S7a, and an agent may be plugged in later.
+   */
+  closed?: boolean | undefined;
   /** Step 2.23: the chat came back by itself, after a reload, so on a phone its field takes no focus and raises no keyboard. */
   quiet?: boolean | undefined;
   /** Step 1.35, row A1: Esc in the box steps the chat down one size, while it is open. */
   onEscape?: (() => void) | undefined;
 };
+
+export type Who = { says: string; onChoose: () => void };
+/** Row A10: who answers, before each ask. The menu is the window's, in a layer over the page, so no page can pick. */
+const WhoAnswers = ({ says, onChoose }: Who) => (
+  <Button data-ask-who="" aria-haspopup="menu" aria-label={`Who answers: ${says}`} onClick={onChoose} className="min-w-0 shrink-0 max-desk:justify-self-start">
+    <span className="truncate">{says}</span>
+  </Button>
+);
 
 /** Row A1: while the agent works, the line says so, with the Stop. */
 function Working({ onStop }: { onStop: () => void }) {
@@ -206,7 +225,7 @@ function Working({ onStop }: { onStop: () => void }) {
   );
 }
 
-export type DockAnswer = { words: string; cut?: Cut | undefined; onRead: () => void; onAgain?: () => void };
+export type DockAnswer = { words: string; cut?: Cut | undefined; why?: string | undefined; onRead: () => void; onAgain?: () => void };
 const LINE_BUTTON = "wx-btn shrink-0 max-desk:px-2 max-desk:py-1 rounded-sm bg-[color-mix(in_srgb,currentColor_7%,transparent)] px-1 text-text hover:bg-[color-mix(in_srgb,currentColor_14%,transparent)]";
 
 /** The newest words of an answer, at the end of one line. A screen reader hears the answer once, when it is whole. */
@@ -223,12 +242,12 @@ function NewestWords({ live, turn }: { live: LiveWords; turn: string }) {
  * An answer that waits in the chat. One that is whole shows how it starts, and a press reads all of it. One that did not reach its end
  * says so, and a press reads what came. On a phone it is a few words and its buttons, in one run.
  */
-function Answer({ words, cut, onRead, onAgain }: DockAnswer) {
+function Answer({ words, cut, why, onRead, onAgain }: DockAnswer) {
   const phone = usePhone();
   const first = firstLine(words, phone ? 80 : 240);
   return (
     <span data-ask-answer="" className="flex min-w-0 items-baseline gap-2 max-desk:block max-desk:[&>*]:mr-2">
-      {cut ? <span className="min-w-0"><Sentences words={cutWords({ words, cut })} /></span> : first ? <span className="min-w-0 truncate text-text max-desk:whitespace-normal">{first}</span> : null}
+      {cut ? <span className="min-w-0"><Sentences words={cutWords({ words, cut, why })} /></span> : first ? <span className="min-w-0 truncate text-text max-desk:whitespace-normal">{first}</span> : null}
       {first ? (
         <button type="button" data-ask-read="" onClick={onRead} className={LINE_BUTTON}>
           {cut ? CHAT_WORDS.readCame : CHAT_WORDS.readAll}
@@ -266,7 +285,7 @@ export function AskBox(props: AskBoxProps) {
     return () => document.removeEventListener("keydown", jump);
   }, []);
 
-  if (phone && props.chat?.open) return <PhoneChatFoot value={value} onChange={onChange} onAsk={onAsk} refused={refused} tray={props.tray} note={props.note} onStop={props.onStop} chat={props.chat} aside={props.aside} speech={speech} onEscape={props.onEscape} quiet={props.quiet} />;
+  if (phone && props.chat?.open) return <PhoneChatFoot value={value} onChange={onChange} onAsk={onAsk} refused={refused} tray={props.tray} who={props.who} note={props.note} onStop={props.onStop} chat={props.chat} aside={props.aside} speech={speech} onEscape={props.onEscape} quiet={props.quiet} />;
   if (phone) return <PhoneAsk {...props} speech={speech} />;
 
   const send = (e: FormEvent) => {
@@ -277,6 +296,7 @@ export function AskBox(props: AskBoxProps) {
     <form data-ask-box="" onSubmit={send} className="grid grid-cols-[minmax(0,1fr)] gap-1" autoComplete="off">
       <div className="flex items-center gap-2">
         <Mic speech={speech} />
+        {props.who ? <WhoAnswers {...props.who} /> : null}
         <input
           ref={(el) => speech.setAskField(el)}
           value={value}
@@ -288,11 +308,11 @@ export function AskBox(props: AskBoxProps) {
           }}
           aria-label="Ask or direct the work"
           data-wx-words={ASK_WORDS}
-          placeholder={askWords(speech)}
+          placeholder={askWords(speech, props.closed)}
           className="min-w-0 flex-1 rounded-sm border border-border-2 bg-surface px-3 py-1 text-text"
         />
         {props.chat ? <ChatToggle open={props.chat.open} onToggle={props.chat.onToggle} /> : null}
-        <Button type="submit" tone="primary">
+        <Button type="submit" tone={props.closed ? "plain" : "primary"}>
           Ask
         </Button>
       </div>
@@ -321,11 +341,11 @@ export function AskBox(props: AskBoxProps) {
  * the sheet: every chip and its x, Start a thread, a field that grows with the words, the mic, and Ask. Holding the
  * mic in the bottom row opens the sheet, and the words land in its field.
  */
-function PhoneAsk({ value, onChange, onAsk, refused = null, about, tray, note, onStop, live, answer, chat, aside, line, speech }: AskBoxProps & { speech: Speech }) {
+function PhoneAsk({ value, onChange, onAsk, refused = null, about, tray, who, note, onStop, live, answer, chat, aside, line, closed, speech }: AskBoxProps & { speech: Speech }) {
   const open = useAskSheet();
   const picked = tray ? tray.context.selection.length + tray.context.attachments.length : 0;
   const words = value.trim();
-  const label = words || line || (about ? `Ask about ${inSentence(about)}` : askWords(speech));
+  const label = words || line || (about && !closed ? `Ask about ${inSentence(about)}` : askWords(speech, closed));
   // A refused ask shows its reason where the words are, so the sheet opens again with them.
   useEffect(() => {
     if (refused) askSheet.show();
@@ -358,18 +378,18 @@ function PhoneAsk({ value, onChange, onAsk, refused = null, about, tray, note, o
         ) : null}
       </button>
       <Mic speech={speech} opens />
-      {open ? <AskSheet value={value} onChange={onChange} onAsk={onAsk} refused={refused} tray={tray} note={note} onStop={onStop} live={live} answer={answer} chat={chat} aside={aside} speech={speech} /> : null}
+      {open ? <AskSheet value={value} onChange={onChange} onAsk={onAsk} refused={refused} tray={tray} who={who} note={note} onStop={onStop} live={live} answer={answer} chat={chat} aside={aside} closed={closed} speech={speech} /> : null}
     </div>
   );
 }
 
-type AskFieldsProps = { value: string; onChange: (v: string) => void; onAsk: (text: string) => void; refused: string | null; tray?: TrayProps | undefined; note?: string | undefined; onStop?: (() => void) | undefined; live?: AskBoxProps["live"]; answer?: AskBoxProps["answer"]; chat?: AskBoxProps["chat"]; aside?: ReactNode; speech: Speech };
+type AskFieldsProps = { value: string; onChange: (v: string) => void; onAsk: (text: string) => void; refused: string | null; tray?: TrayProps | undefined; who?: Who | undefined; note?: string | undefined; onStop?: (() => void) | undefined; live?: AskBoxProps["live"]; answer?: AskBoxProps["answer"]; chat?: AskBoxProps["chat"]; aside?: ReactNode; closed?: boolean | undefined; speech: Speech };
 
 /**
  * What a phone writes an ask in: every chip, the line, the mic, a field that grows with the words, and Ask. Step 1.29's
  * sheet holds it, and so does a phone's chat, at its foot. One set of fields, never two at once.
  */
-function AskFields({ value, onChange, onAsk, refused, tray, note, onStop, live, answer, chat, aside, speech, inChat = false, onSent, onEscape, quiet }: AskFieldsProps & { inChat?: boolean; quiet?: boolean | undefined; onSent?: () => void; onEscape?: (() => void) | undefined }) {
+function AskFields({ value, onChange, onAsk, refused, tray, who, note, onStop, live, answer, chat, aside, closed, speech, inChat = false, onSent, onEscape, quiet }: AskFieldsProps & { inChat?: boolean; quiet?: boolean | undefined; onSent?: () => void; onEscape?: (() => void) | undefined }) {
   const field = useRef<HTMLTextAreaElement | null>(null);
   // It takes focus as it opens, for words typed. Opened by the mic held, it leaves focus on the mic, which must hear its
   // own release: the words come here when the hold ends, and the field takes focus then.
@@ -401,6 +421,7 @@ function AskFields({ value, onChange, onAsk, refused, tray, note, onStop, live, 
   return (
     <>
       {tray ? <Tray {...tray} inSheet /> : null}
+      {who ? <WhoAnswers {...who} /> : null}
       <StatusLine speech={speech} refused={refused}>
         {onStop || live ? (
           <span className="flex min-w-0 items-baseline gap-1">
@@ -429,12 +450,12 @@ function AskFields({ value, onChange, onAsk, refused, tray, note, onStop, live, 
             onEscape();
           }}
           aria-label="Ask or direct the work"
-          placeholder={inChat ? (canTalk(speech) ? CHAT_WORDS.field : CHAT_WORDS.typed) : askWords(speech)}
+          placeholder={inChat ? (canTalk(speech) ? CHAT_WORDS.field : CHAT_WORDS.typed) : askWords(speech, closed)}
           data-ask-field=""
           className="max-h-[calc(var(--wx-space-7)*4)] min-w-0 flex-1 resize-none overflow-y-auto rounded-sm border border-border-2 bg-surface px-3 py-2 text-text"
         />
         {chat && !inChat ? <ChatToggle open={chat.open} onToggle={chat.onToggle} /> : null}
-        <Button type="submit" tone="primary">
+        <Button type="submit" tone={closed ? "plain" : "primary"}>
           Ask
         </Button>
       </form>

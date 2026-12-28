@@ -21,6 +21,7 @@
 import { z } from "zod";
 import { Caller, Context, Proposal } from "./action";
 import { type Asking, Id, Sentence, Words } from "./base";
+import { Used } from "./host";
 import { type EffectState, Outcome, RunStage } from "./work";
 
 /**
@@ -51,8 +52,12 @@ export type PortDraft = z.infer<typeof PortDraft>;
  * that was stopped says so in words too. Or, from step 1.47, a draft with fields, for the app's surface for its shape.
  * Step 2.23: `stopped` when the person stopped it part way. Then `says` is the words that had come by then, and the page adds that it
  * was stopped. One stopped before any words came says so in `says`, and leaves `stopped` off.
+ * Step 2.32: `broke` when the agent broke part way, in the plug's words for why. Then `says` is the words that had come by then, and the
+ * page adds that they were cut off. One that broke before any words came is a refusal, as before.
+ * Release 0.11.0, row A10: `by` names who answered, when that is not the app's own agent, and `used` is what it read and wrote on the
+ * person's own plan. The page shows both under the answer. A plug of an app's own leaves them off.
  */
-export const PortTurn = z.union([z.object({ turn: Id, outcome: Outcome }), z.object({ turn: Id, says: Words, stopped: z.literal(true).optional() }), z.object({ turn: Id, draft: PortDraft })]);
+export const PortTurn = z.union([z.object({ turn: Id, outcome: Outcome }), z.object({ turn: Id, says: Words, stopped: z.literal(true).optional(), broke: Words.optional(), by: Words.optional(), used: Used.optional() }), z.object({ turn: Id, draft: PortDraft })]);
 export type PortTurn = z.infer<typeof PortTurn>;
 
 /**

@@ -57,7 +57,7 @@ export function SettingsChoice<T extends string>({ label, value, options, onChan
             type="button"
             aria-pressed={o.id === value}
             onClick={() => onChange(o.id)}
-            className={cx("wx-btn rounded-full border px-2 py-px text-sm", o.id === value ? "border-text bg-text text-bg" : "border-border-2 bg-surface text-text hover:bg-bg-2")}
+            className={cx("wx-btn rounded-full border px-2 py-px text-sm max-desk:min-h-[var(--wx-press-area)]", o.id === value ? "border-text bg-text text-bg" : "border-border-2 bg-surface text-text hover:bg-bg-2")}
           >
             {o.name}
           </button>
@@ -109,8 +109,8 @@ export function SettingsSwitch({ label, hint, on, onChange }: { label: string; h
  * The rail's Settings. A person's own: a look, light or dark, and spacing, kept on this device for each person, row L1.
  * Then whatever the app passes in.
  */
-/** `looks` are the looks there are: the base's, or a lookSet with the app's own. `hears` is whether this browser can hear: with false, no key to talk is offered. */
-export function SettingsPanel({ settings, onChange, more, looks = baseLooks, hears = true }: { settings: Settings; onChange: (next: Partial<Settings>) => void; more?: ReactNode; looks?: readonly Theme[]; hears?: boolean }) {
+/** `looks` are the looks there are: the base's, or a lookSet with the app's own. `hears` is whether this browser can hear: with false, no key to talk is offered. `inWindow`: in the desktop window, one key for the whole computer does it, and the window's own Settings changes it. */
+export function SettingsPanel({ settings, onChange, more, looks = baseLooks, hears = true, inWindow = false }: { settings: Settings; onChange: (next: Partial<Settings>) => void; more?: ReactNode; looks?: readonly Theme[]; hears?: boolean; inWindow?: boolean }) {
   const phone = usePhone();
   return (
     <div data-settings="" className="grid gap-5">
@@ -123,7 +123,7 @@ export function SettingsPanel({ settings, onChange, more, looks = baseLooks, hea
         <StripWayChoice label="Strip" value={settings.strip} onChange={(strip) => onChange({ strip })} where="Shows on a phone, and when the page is narrow." inRail />
         {/* Step 1.72, row A8: Nate's ruling, Dec 20, "Each person can change it in the settings." A phone has no such key.
             Step 1.78: beside it, who takes the key before this page hears it. */}
-        {phone || !hears ? null : (
+        {phone || !hears || inWindow ? null : (
           <div className="grid gap-1">
             <SettingsChoice label="Key to talk" value={settings.mic} options={micKeyIds.map((id) => ({ id, name: MIC_KEYS[id]?.press.join(" ") ?? "None" }))} onChange={(mic) => onChange({ mic })} />
             <p className="m-0 text-xs text-rail-text-2">

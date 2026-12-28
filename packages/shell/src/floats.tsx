@@ -343,10 +343,14 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
     <div className="grid gap-3">
       {view.crumb.length ? (
         <nav aria-label="Where this is" className="flex flex-wrap gap-1 font-num text-xs text-text-2">
-          {view.crumb.map((c) => (
-            <button key={keyOf(c)} type="button" ref={opensRef(c)} onClick={(e) => onOpen(c, e.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens hover:text-text">
-              {c.label}
-            </button>
+          {/* Step 2.33: a slash parts them, as on the record's own page. */}
+          {view.crumb.map((c, i) => (
+            <span key={keyOf(c)} className="flex max-w-full min-w-0 gap-1">
+              {i ? <span aria-hidden="true">/</span> : null}
+              <button type="button" ref={opensRef(c)} onClick={(e) => onOpen(c, e.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens min-w-0 text-left hover:text-text">
+                {c.label}
+              </button>
+            </span>
           ))}
         </nav>
       ) : null}

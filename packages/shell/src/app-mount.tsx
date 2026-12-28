@@ -4,7 +4,7 @@
 // the error boundaries. An app changes it only through its inputs. The lab's page held all of this until step 1.45, and
 // the lab now mounts it as any app does.
 import { type Act, type Action, type AgentPort, type PortDraft, type PortTurn, type Annotation, around, type Call, type Channel, type Context, type EntityView, type Card as FeedCard, type Feed, type Glance, type Heard, goneSays, type HistoryEntry, isGone, isNote, isPage, isPlace, type Line, noteRef, type Outcome, type Person, type Pointer, type Proposal, Ref, type Sentence, sharedWords, textOf, type UsageEvent } from "@wxbase/contracts";
-import { byBulk, type Reader, request, type Seam, seamPort } from "@wxbase/seam";
+import { byBulk, hostHere, hostPort, type Reader, request, type Seam, seamPort } from "@wxbase/seam";
 import { looks as baseLooks, type Theme } from "@wxbase/tokens";
 import { Button, Card, FoldKeep, foldMemory, Tag } from "@wxbase/ui";
 import { createContext, type ReactNode, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -53,7 +53,8 @@ import { AskBox, Tray } from "./dock";
 import { phoneNow } from "./phone";
 import { article, DraftFrame, type DraftPlace, draftStore, type DraftSurfaces, fitDraft, type PlacedDraft } from "./draft";
 import { FindAnything, FindButton, type FindPlace, type Kept, showFind } from "./find";
-import { askKeeper, asksStore, isLong, liveWords, newTalkId, newTurnId, oneLine, pickedUp as askedAgain, type Pending, steadyStatus } from "./live";
+import { escapeIsTheBars, firstWaits, planOf, showsOf, whoWords } from "./in-window";
+import { askKeeper, asksStore, isLong, liveWords, newTalkId, newTurnId, oneLine, pickedUp as askedAgain, type Pending, steadyStatus, usedWords } from "./live";
 import { FloatLayer, type Floats, floatsInRail, unsentInRail, useFloats, usePhone } from "./floats";
 import { type AppStore, appStore } from "./kept-keys";
 import { type Follow, useKept } from "./kept-state";
@@ -79,7 +80,7 @@ import { SettingsChoice, SettingsPanel } from "./settings-panel";
 import { type LayoutId, layouts, Shell, type ShellProps } from "./shell";
 import { MicKeyListener } from "./mic-key";
 import { NotRead } from "./not-read";
-import { browserRecognizer, type Recognizer, SpeechProvider, useSpeech } from "./speech";
+import { browserRecognizer, type Recognizer, SpeechProvider, useSpeech, windowRecognizer } from "./speech";
 import { GuardsContext, type Region, Stopped, type WayBack } from "./stopped";
 import { useSystemDark } from "./system-mode";
 import { ChannelView, type PersonAsking, StartThread, TalkContext, useTalk } from "./talk";
@@ -317,6 +318,8 @@ export const noAgentWords = (given?: string, reads = true) => (given?.trim() ? g
 /** Step 2.22: what the box says under it with no agent. In an app that reads no ask, the app's own words, or the base's. */
 export const noAgentNote = (given?: string, reads = true) => (reads ? NO_PLUG : noAgentWords(given, false));
 const readNothing: Reader = () => null;
+/** Row A10: who gave an answer and what it used, for its line in the chat, when it came from a plan of the person's own. */
+const signedBy = (t: { by?: string | undefined; used?: ChatLine["used"] | undefined }): Pick<ChatLine, "by" | "used"> => ({ ...(t.by ? { by: t.by } : {}), ...(t.used ? { used: t.used } : {}) });
 
 /** Step 1.56: the kept chats an app with no chat shows. */
 const NO_CHATS: KeptChat[] = [];
@@ -674,6 +677,8 @@ function SettingsHere() {
   const p = use(SettingsValuesContext);
   // Row A8, step 1.72: a browser that cannot hear is offered no key to talk, as the keys page lists none.
   const { supported } = useSpeech();
+  // The window has the key to talk, for the whole computer. An app with a recognizer of its own has it for the mic button only.
+  const [host] = useState(() => hostHere());
   if (!p) return null;
   const more = (
     <>
@@ -681,7 +686,7 @@ function SettingsHere() {
       {p.more ? p.more(p.at) : null}
     </>
   );
-  return <SettingsPanel hears={supported} settings={p.settings} onChange={p.change} looks={p.looks} more={more} />;
+  return <SettingsPanel hears={supported} inWindow={host !== null} settings={p.settings} onChange={p.change} looks={p.looks} more={more} />;
 }
 /** Step 2.14: the rail's foot, from the app. On a phone, a way to a page closes the rail, which is over it. */
 function FootHere() {
@@ -835,7 +840,10 @@ function putBack(el: HTMLElement, to: number): () => void {
  * engine, is a new mount, with a new key, as the lab gives each person a fresh view.
  */
 export function AppMount(props: AppMountProps) {
-  const [recognizer] = useState(() => (props.recognizer === undefined ? browserRecognizer("en-US") : props.recognizer));
+  const [recognizer] = useState(() => {
+    const host = hostHere();
+    return props.recognizer === undefined ? (host ? windowRecognizer(host) : browserRecognizer("en-US")) : props.recognizer;
+  });
   const [device] = useState<KeyStore>(() => props.store ?? window.localStorage);
   // Step 2.11: another project is a new mount too, so nothing of one is ever on screen in the next.
   const project = useProject(props.projects, device, props.app.id, props.me.id, !!props.seam.rows, !!props.pages);
@@ -864,7 +872,9 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const [asking] = useState<PersonAsking>(() => (project ? { who: me, project: project.id } : { who: me }));
   // Step 1.56, Lines' door 17: an app with no chat, or with its own words for it. Step 1.81, row A1: "With no plug, the chat
   // is off and the dock says so in words." So the chat is off too when nothing is plugged in to answer in it.
-  const [noChat] = useState(() => chatOff(chatGiven, plug));
+  // Release 0.11.0, row A10: in the desktop window a plan of the person's own may answer, so there the chat comes and goes with who does.
+  const [host] = useState(() => hostHere());
+  const [neverChat] = useState(() => chatGiven === false || (!host && chatOff(chatGiven, plug)));
   const [chatWords] = useState(() => (chatGiven ? chatGiven : undefined));
   const user = person.id;
   // Step 1.45, row L1: what it keeps names the app, wx.<app>.<what>.<person>. A value under an old key moves by itself.
@@ -899,7 +909,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const [tabHere] = useState(() => hereStore(tab));
   const [leftHere] = useState(() => backAt(tabHere.read(user), addressNow()));
   const [pane, setPane] = useState(() => {
-    const was = noChat ? null : chatTabStore(tab).read(user);
+    const was = neverChat ? null : chatTabStore(tab).read(user);
     if (phoneNow()) return !!leftHere?.pane && !was?.open;
     // A chat that is open at the side needs its pane. Only a reload of this very page knows better: the person had closed it.
     return !!leftHere?.pane || (!leftHere?.at && !!was?.open && was.size === "side");
@@ -920,8 +930,9 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const [middle, setMiddle] = useState(() => tradeKept.read(user));
   const phone = usePhone();
   // Step 1.72, row A8: the key this person holds to talk. A phone has none, nor a browser that cannot hear.
-  const canHear = useSpeech().supported;
-  const micKey = phone || !canHear ? "none" : settings.mic;
+  // Release 0.11.0: in the desktop window one key for the whole computer does it, pressed and not held. The window hears it.
+  const speech = useSpeech();
+  const micKey = phone || !speech.supported || host ? "none" : settings.mic;
   const [widthsKept] = useState(() => widthsStore(local));
   const [widths, setWidths] = useState<Widths | null>(() => widthsKept.read(user));
   // Row S19: this person's rail, open or hidden, kept on this device. Open until they hide it.
@@ -951,7 +962,18 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const firstRecord = oneOf(given.find((p) => p.layout === "record" && p.of)?.of);
   // Step 1.7. The Brief runs on the app's seam, so a verb acts through the seam. Row A2.
   const [engine] = useState(() => seam);
-  const [port] = useState(() => portIn(plug ?? seamPort(engine, engine.read ?? readNothing, { plug: "none", unread: noAgentWords(noAgent, !!engine.read) }), project?.id));
+  const [hosted] = useState(() => {
+    const how = { read: engine.read ?? readNothing, unread: noAgentWords(noAgent, !!engine.read) };
+    const own = plug ?? seamPort(engine, how.read, { plug: "none", unread: how.unread });
+    const inWindow = host ? hostPort(engine, own, host, { ...how, shows: (ask) => showsOf(ask, engine) }) : null;
+    return { inWindow, port: portIn(inWindow ?? own, project?.id) };
+  });
+  const { port, inWindow } = hosted;
+  // Who answers here now. Null in a browser, and where the person left the app's own agent on.
+  const who = useSyncExternalStore(port.watch, () => inWindow?.who() ?? null);
+  const plan = planOf(who);
+  const noAgentHere = !plan && (port.plug === "none" || who === "nobody");
+  const noChat = neverChat || noAgentHere;
   const work = useWork(engine, asking, port, leftHere ?? undefined);
   // Step 1.71, row S8: the Brief's marks, kept on the device for each person, so a reload keeps Done, Later, and first.
   const [marksKept] = useState(() => {
@@ -1029,11 +1051,13 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const answering = pending.find((p) => p.turn === portStatus?.turn);
   // The talk of what is fired while a saved chat is the one at hand: nothing fired from the dock is written into that.
   const [fireTalk] = useState(newTalkId);
+  // What the last answer on the person's own plan used, for the work pane.
+  const [planUsed, setPlanUsed] = useState<string | null>(null);
   // Row A1: an agent that answers in words, and does nothing, answers in one line at the dock.
   const [said, setSaid] = useState<string | null>(null);
   // Step 2.23: an answer to a fired ask that does not fit that one line, or did not reach its end. All of it waits in the chat, so
   // nothing the person does next loses it, and a press opens it.
-  const [dockAnswer, setDockAnswer] = useState<{ ask: string; words: string; cut?: Cut | undefined } | null>(null);
+  const [dockAnswer, setDockAnswer] = useState<{ ask: string; words: string; cut?: Cut | undefined; why?: string | undefined } | null>(null);
   // Asks whose chat the person threw away. What they come to in words goes too.
   const dropped = useRef(new Set<string>());
   /** Step 2.24: the asks of a chat that turned out to be another tab's, as when a person copied the tab. Their answers land there. */
@@ -1044,13 +1068,16 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const [chatKept] = useState(() => chatSizeStore(local));
   // Row S8, step 2.23: and as it was, after a reload of this tab.
   const [chatTab] = useState(() => chatTabStore(tab));
-  const [chat, setChat] = useState<ChatState>(() => (noChat ? null : chatTab.read(user)) ?? freshChat(chatKept.read(user)));
+  const [chatHeld, setChat] = useState<ChatState>(() => (neverChat ? null : chatTab.read(user)) ?? freshChat(chatKept.read(user)));
+  // With nobody left to answer in it, an open chat steps away. It is as it was once someone answers again.
+  const chat = noChat && chatHeld.open ? { ...chatHeld, open: false } : chatHeld;
   // It stands open because it did before a reload, and the person has not touched it since.
   const [cameBack, setCameBack] = useState(chat.open);
   useEffect(() => {
-    chatKept.write(user, chat);
-    if (!noChat) chatTab.write(user, chat);
-  }, [chat, chatKept, chatTab, noChat, user]);
+    if (noChat) return;
+    chatKept.write(user, chatHeld);
+    chatTab.write(user, chatHeld);
+  }, [chatHeld, chatKept, chatTab, noChat, user]);
   // Step 1.42, row S7e: chats saved as chats, on the side pane's Kept tab, for this person, on this device. A kept chat
   // opened again is the chat, and Nate's answer on save-kept-reopen keeps what is added to it as it comes.
   const [chatsKept] = useState(() => keptChatStore(mine));
@@ -1156,14 +1183,18 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     // nothing in the tray, Save as record offers them as the thread's anchor, row S7e.
     const read = p.refs;
     const add = (line: Omit<ChatLine, "id" | "at" | "who" | "turn">) => addLine({ who: "agent", turn: p.turn, ...line }, p.talk);
-    if ("says" in r) return add({ words: r.says, refs: read, ...(r.stopped ? { cut: "stopped" as const } : {}) });
+    if ("says" in r) return add({ words: r.says, refs: read, ...(r.stopped ? { cut: "stopped" as const } : r.broke ? { cut: "lost" as const, why: r.broke } : {}), ...signedBy(r) });
     if ("draft" in r) {
       const said = (words: string) => add({ words, refs: read });
       if (takeDraft(r.draft, p.typed, said)) said(`I drafted this ${draftWhat(r.draft.shape)}. It is on the stage, and it changes nothing until you accept it.`);
       return;
     }
     const out = r.outcome;
-    if (out.outcome === "refused") return add({ words: textOf(out.why), refs: read });
+    if (out.outcome === "refused") {
+      // An ask the person's plan could not take: the words are back in the box, to send once it can.
+      if (p.by) keepAsked(p.typed);
+      return add({ words: textOf(out.why), refs: read });
+    }
     if (out.outcome === "asks") {
       work.ask(out.proposal);
       const changed = [...out.proposal.changes.map((c) => c.record), ...out.proposal.causes.flatMap((c) => c.touches)];
@@ -1181,9 +1212,9 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
       return "";
     });
   // Step 2.23, row A1: the question and its answer, in the chat that waits at the dock.
-  const waitInChat = (p: Pending, words: string, cut?: Cut) => {
+  const waitInChat = (p: Pending, words: string, cut?: Cut, why?: string, by: Pick<ChatLine, "by" | "used"> = {}) => {
     emptyBox(p);
-    const both = [newLine({ who: "you", words: p.words, turn: p.turn }), newLine({ who: "agent", words, refs: p.refs, turn: p.turn, ...(cut ? { cut } : {}) })];
+    const both = [newLine({ who: "you", words: p.words, turn: p.turn }), newLine({ who: "agent", words, refs: p.refs, turn: p.turn, ...(cut ? { cut } : {}), ...(why ? { why } : {}), ...by })];
     // A saved chat that is closed stays as it was saved, on the Kept tab. This is a chat of its own, and it waits.
     setChat((s) => {
       const at = s.kept && !s.open ? { ...emptied(s), talk: p.talk } : s.lines.length || s.open ? s : { ...s, talk: p.talk };
@@ -1191,7 +1222,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     });
     const open = standing.current.chat.open ? keptNow.current : null;
     if (open) setKeptChats((list) => list.map((c) => (c.id === open ? { ...c, lines: [...c.lines, ...both] } : c)));
-    setDockAnswer({ ask: p.words, words, cut });
+    setDockAnswer({ ask: p.words, words, cut, why });
   };
   const endAtDock = (p: Pending, t: PortTurn) => {
     setDockAnswer(null);
@@ -1208,11 +1239,13 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     }
     // Step 1.34: words back, and nothing done. The box empties, as for any ask that went through.
     if ("says" in t) {
-      emptyBox(p);
+      const cut = t.stopped ? ("stopped" as const) : t.broke ? ("lost" as const) : undefined;
+      // Step 2.32: with no chat there is no Ask again, so the words of an ask whose agent broke stay in the box.
+      if (!(noChat && t.broke)) emptyBox(p);
       setRefused(null);
-      if (noChat || !(t.stopped || isLong(t.says))) return setSaid(oneLine(t.stopped ? `${t.says}\n\n${CHAT_WORDS.stopped}` : t.says));
+      if (noChat || !(cut || isLong(t.says))) return setSaid(oneLine([t.says, cutWords({ words: t.says, cut, why: t.broke }), usedWords(t.by, t.used)].filter(Boolean).join("\n\n")));
       setSaid(null);
-      return waitInChat(p, t.says, t.stopped ? "stopped" : undefined);
+      return waitInChat(p, t.says, cut, t.broke, signedBy(t));
     }
     const o = t.outcome;
     setSaid(null);
@@ -1234,9 +1267,29 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     if (notOurs.current.has(p.turn)) return;
     setPending((all) => all.filter((x) => x.turn !== p.turn));
     if (dropped.current.delete(p.turn) && "says" in t) return;
+    if ("says" in t && t.by) setPlanUsed(usedWords(t.by, t.used));
     if (p.chat && !noChat && hasChat(p)) endInChat(p, t);
     else endAtDock(p, t);
   };
+  // Row A8: the key for talking was pressed, from any program. The cursor goes in the ask box, unless it is in a text field, and then
+  // the window presses the computer's own voice typing.
+  const placeCursor = speech.place;
+  useEffect(
+    () =>
+      host?.hear((m) => {
+        if (!m || typeof m !== "object" || !("talk" in m)) return;
+        if (phoneNow()) askSheet.show();
+        void placeCursor().then(() => host.say({ say: "hear" })).catch(() => undefined);
+      }),
+    [host, placeCursor],
+  );
+  useEffect(() => (host ? escapeIsTheBars(host) : undefined), [host]);
+  // Release 0.11.0, row H1: in the desktop window the app's tab says how many things wait on the person, and whether it is at work.
+  const firstOf = host ? firstWaits(feed, marks, namedOf(talk.heard)) : undefined;
+  const atWork = pending.length > 0 || work.run?.stage === "working";
+  useEffect(() => {
+    void host?.say({ say: "tell", waits: decisions, ...(firstOf ? { first: firstOf } : {}), working: atWork }).catch(() => undefined);
+  }, [host, decisions, firstOf, atWork]);
   /** Whether the chat an ask was made in is still there: at hand, or saved. One made into a record, or cleared, is not. */
   const hasChat = (p: Pending) => standing.current.chat.talk === p.talk || standing.current.keptChats.some((c) => c.talk === p.talk);
   /** A chat thrown away takes what was being answered in it along: that is stopped, and its words go nowhere. */
@@ -1254,8 +1307,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     setPending((all) => all.filter((x) => x.turn !== p.turn));
     const came = p.soFar?.trim() ?? "";
     if (noChat) setSaid(oneLine([came, cutWords({ words: came, cut: "lost" })].filter(Boolean).join("\n\n")));
-    else if (p.chat && hasChat(p)) addLine({ who: "agent", words: came, refs: p.refs, cut: "lost", turn: p.turn }, p.talk);
-    else waitInChat(p, came, "lost");
+    else if (p.chat && hasChat(p)) addLine({ who: "agent", words: came, refs: p.refs, cut: "lost", turn: p.turn, ...(p.by ? { by: p.by } : {}) }, p.talk);
+    else waitInChat(p, came, "lost", undefined, p.by ? { by: p.by } : {});
   };
   // Step 1.32: through the port. What comes back is the seam's own outcome, from any plug.
   const send = async (p: Pending) => {
@@ -1266,13 +1319,13 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const sendAsk = async (raw: string) => {
     // Step 1.35, row A1: tagging the agent opens the chat at the last size used. With the chat open, an ask is a line in
     // it. Anything else fires: one line comes back at the dock, and no chat opens.
-    const tag = new RegExp(`^@(${agent.name}|agent)\\b[,:]?\\s*`, "i");
+    const tag = new RegExp(`^@(${[agent.name, ...(plan ? [plan] : []), "agent"].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b[,:]?\\s*`, "i");
     const tagged = tag.test(raw);
     const text = tagged ? raw.replace(tag, "") : raw;
     // Step 1.56, Lines' door 17: with no chat, a tag opens nothing, and its words fire as any ask does.
     if (noChat && !text.trim()) return;
     const inChat = !noChat && (tagged || chat.open);
-    const p: Pending = { turn: newTurnId(), talk: !inChat && chat.kept && !chat.open ? fireTalk : chat.talk, words: text, typed: raw, chat: inChat, refs: [...shown.selection] };
+    const p: Pending = { turn: newTurnId(), talk: !inChat && chat.kept && !chat.open ? fireTalk : chat.talk, words: text, typed: raw, chat: inChat, refs: [...shown.selection], ...(plan ? { by: plan } : {}) };
     setDockAnswer(null);
     if (inChat) {
       if (tagged && !chat.open) chatDo({ type: "open" });
@@ -2200,8 +2253,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
                       setPane(true);
                     }}
                   >
-                    {/* Step 2.24: a reload brings the pane back, so the list says which one it is on. */}
-                    {pane && paneTab === "work" && work.following === r.id ? "In the pane now" : "Show it in the pane"}
+                    {/* Step 2.24: a reload brings the pane back, so the list says which one it is on. Step 2.33: a phone calls the pane Work. */}
+                    {pane && paneTab === "work" && work.following === r.id ? `In ${phone ? "Work" : "the pane"} now` : `Show it in ${phone ? "Work" : "the pane"}`}
                   </Button>
                 </div>
               </Card>
@@ -2302,12 +2355,13 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
       <ChatPanel
         state={chat}
         agent={agent.name}
+        speaker={plan ?? undefined}
         words={chatWords}
         onEvent={chatDo}
         phone={phone}
         onSave={openSave}
         onNew={newChat}
-        arriving={answering?.chat && answering.talk === chat.talk ? { live: arrives, turn: answering.turn } : undefined}
+        arriving={answering?.chat && answering.talk === chat.talk ? { live: arrives, turn: answering.turn, by: answering.by } : undefined}
         waits={(p) => (work.proposal?.id === p.id && work.proposal.review.state === "waiting") || openAsks.some((a) => a.kind === "yes-no" && a.proposal.id === p.id)}
         onAgain={(words) => void sendAsk(words)}
         over={chatOver}
@@ -2483,7 +2537,10 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
             // On a phone the box names what it is about: the place's scope, unless the person took it away.
             about={shown.scope[0]?.label}
             // Step 1.32: with no plug, the box says so in words, row J10.
-            note={saidNow ?? (port.plug === "none" ? noAgentNote(noAgent, !!engine.read) : undefined)}
+            note={saidNow ?? (noAgentHere ? noAgentNote(noAgent, !!engine.read) : undefined)}
+            who={inWindow ? { says: whoWords(who, port.plug !== "none"), onChoose: inWindow.choose } : undefined}
+            // Step 2.32: and with no plug and no reader of the app's own, nothing can answer, so the box is quiet.
+            closed={noAgentHere && !engine.read}
             // Step 2.23: an answer to a fired ask, as its words come, and one that does not fit the line.
             live={answering && !answering.chat ? { live: arrives, turn: answering.turn } : undefined}
             quiet={cameBack}
@@ -2492,6 +2549,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
                 ? {
                     words: answerHere.words,
                     cut: answerHere.cut,
+                    why: answerHere.why,
                     onRead: () => {
                       askSheet.hide();
                       chatDo({ type: "open" });
@@ -2559,6 +2617,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         canUndo={work.canUndo}
         notDone={work.notDone}
         writing={!!answering && portStatus?.stage === "working"}
+        plan={work.shown || work.run ? undefined : (planUsed ?? undefined)}
         onResume={() => void work.resume()}
         onUndo={(line) => void work.undo(line, () => takenBack(line.act))}
         onOpenOutput={work.open}

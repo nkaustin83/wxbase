@@ -50,7 +50,7 @@ export function Fold({ label, openLabel, defaultOpen = false, open: shown, onOpe
   return (
     <Collapsible.Root open={open} onOpenChange={change} className="grid gap-2" data-wx-fold="">
       {/* Row S21, Nate on Dec 5: "The fold gets a mark that says it opens in place." No line: a small triangle that turns. */}
-      <Collapsible.Trigger className="wx-btn wx-fold-mark w-fit text-sm text-text-2 hover:text-text">
+      <Collapsible.Trigger className="wx-btn wx-fold-mark w-fit max-desk:min-h-[var(--wx-press-area)] text-sm text-text-2 hover:text-text">
         {open ? openLabel : label}
       </Collapsible.Trigger>
       <Collapsible.Panel className="wx-fold-panel" data-wx-fold-panel="">

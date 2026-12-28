@@ -146,11 +146,12 @@ export function BriefFrame({ feed, index, onCover, split }: { feed: ReactNode; i
 /**
  * A Collection: a list of things. Its filters and bulk bar sit still. The list scrolls in its own region. Row S5: a
  * filter or a pick that does nothing is a dead end, so an app with none leaves those places out, and nothing is drawn. Step 2.20:
- * what is ticked goes in `foot`, under the list, so ticking the first row moves no row.
+ * what is ticked goes in `foot`, under the list, so ticking the first row moves no row. Step 2.33: its box says that more follows, so every
+ * list fades there, the channels too.
  */
 export function CollectionFrame({ filters, bulk, list, side, foot }: { filters?: ReactNode; bulk?: ReactNode; list: ReactNode; side?: ReactNode; foot?: ReactNode }) {
   const listBox = (
-    <div data-scroll-region="" className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-surface">
+    <div ref={moreRef} data-scroll-region="" className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-surface">
       {list}
     </div>
   );
@@ -434,12 +435,12 @@ export function RecordFrame({
       <OnStrip>
         <nav ref={moreRef} aria-label="Its sections" data-strip-sections="" className="flex h-[calc(var(--wx-space-6)+var(--wx-space-2)+var(--wx-line))] items-center gap-2 overflow-x-auto border-b border-border px-3 [scrollbar-width:none]">
           {view.sections.map((s, i) => (
-            <button key={s.label ?? i} type="button" data-section-pill="" onClick={() => go(`${sectionsId}-${i}`)} className="wx-btn shrink-0 rounded-full border border-border-2 px-3 py-px text-sm whitespace-nowrap text-text-2 hover:text-text">
+            <button key={s.label ?? i} type="button" data-section-pill="" onClick={() => go(`${sectionsId}-${i}`)} className="wx-btn shrink-0 rounded-full border border-border-2 px-3 py-px text-sm whitespace-nowrap text-text-2 hover:text-text max-desk:min-h-[var(--wx-press-area)]">
               {s.label ?? view.title}
             </button>
           ))}
           {keepsOne ? (
-            <button type="button" data-section-pill="" onClick={() => go(`${sectionsId}-history`)} className="wx-btn shrink-0 rounded-full border border-border-2 px-3 py-px text-sm whitespace-nowrap text-text-2 hover:text-text">
+            <button type="button" data-section-pill="" onClick={() => go(`${sectionsId}-history`)} className="wx-btn shrink-0 rounded-full border border-border-2 px-3 py-px text-sm whitespace-nowrap text-text-2 hover:text-text max-desk:min-h-[var(--wx-press-area)]">
               Its history
             </button>
           ) : null}
@@ -448,10 +449,14 @@ export function RecordFrame({
       <header className="grid min-w-0 gap-1">
         {away ? <AwayButton away={away} /> : null}
         <nav aria-label="Where this is" className="flex min-w-0 flex-wrap gap-1 font-num text-xs text-text-2">
-          {view.crumb.map((c) => (
-            <button key={`${c.app}/${c.type}/${c.id}`} type="button" ref={opensRef(c)} onClick={(e) => onOpen(c, e.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens max-w-full truncate hover:text-text">
-              {c.label}
-            </button>
+          {/* Step 2.33: a slash parts them, as in the bar at the top. "Seed orders Session 14" read as one name. */}
+          {view.crumb.map((c, i) => (
+            <span key={`${c.app}/${c.type}/${c.id}`} className="flex max-w-full min-w-0 gap-1">
+              {i ? <span aria-hidden="true">/</span> : null}
+              <button type="button" ref={opensRef(c)} onClick={(e) => onOpen(c, e.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens min-w-0 truncate hover:text-text">
+                {c.label}
+              </button>
+            </span>
           ))}
         </nav>
         {/* Step 1.62, row S14: the record's title is the page's own heading, so the shell draws none. */}

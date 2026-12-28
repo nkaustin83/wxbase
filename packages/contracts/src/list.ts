@@ -61,7 +61,8 @@ const twice = (ids: readonly string[]): string | undefined => ids.find((id, i) =
 /**
  * What the app answers. `used` is what it really used, so the page never shows a filter that did nothing. `next` is where the next
  * page picks up. `filters`, `sorts` and `groups` are what a person may pick from. `parts` is every group of a grouped list, each with
- * its count: they show folded, and one that is opened asks for its rows with `within`. With no `parts`, the page draws the groups of
+ * its count: they show folded, or open when every row of every group fits on one page, and one that is open asks for its rows with
+ * `within`, unless each of them came with the page, by its `under`. With no `parts`, the page draws the groups of
  * the rows it has, and says so. `many` says that something can be done to several rows at once, so a row can be ticked.
  */
 export const RowsPage = z

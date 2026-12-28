@@ -1,15 +1,16 @@
 // Step 2.23, rows A1, J10 and S8: an answer that is still being written. Its words ride on the port's status, Nate's pick on
 // live-words-where. The page reads the status without them, so words that arrive draw one small part again, and nothing else.
 // What was asked and has not ended is kept in the tab, so a reload finds how each turn ended, or says that it was cut off.
-import type { AgentPort, Asking, PortStatus, PortTurn, Ref } from "@wxbase/contracts";
+import type { AgentPort, Asking, PortStatus, PortTurn, Ref, Used } from "@wxbase/contracts";
 import { useSyncExternalStore } from "react";
 import type { KeyStore } from "./settings";
 
 /**
  * One ask this page sent that has not ended. `typed`: as it stood in the box, with the agent's tag. `chat`: asked in the chat, not
  * fired from the dock. `talk`: the chat it was asked in, so its answer lands there and in no other. `soFar`: what had come, for a reload.
+ * `by`, release 0.11.0: the person's own plan it was asked of, by name, in the desktop window.
  */
-export type Pending = { turn: string; talk: string; words: string; typed: string; chat: boolean; refs: Ref[]; soFar?: string | undefined };
+export type Pending = { turn: string; talk: string; words: string; typed: string; chat: boolean; refs: Ref[]; soFar?: string | undefined; by?: string | undefined };
 
 const mark = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 /** The name a page gives a turn, and a chat. No two are the same, in any tab or on any device. */
@@ -186,3 +187,8 @@ export function drawable(words: string): string {
 /** Whether an answer needs more than the dock's one line, row A1. */
 const ONE_LINE = 120;
 export const isLong = (words: string): boolean => words.trim().includes("\n") || words.trim().length > ONE_LINE;
+
+const whole = new Intl.NumberFormat("en-US");
+/** What an answer read and wrote on the person's plan, for the line under it. An answer with no count says so. */
+export const usedWords = (by: string | undefined, used: Used | undefined): string =>
+  !by ? "" : `${by}, your plan. ${used ? `Read ${whole.format(used.read)} ${used.read === 1 ? "token" : "tokens"}. Wrote ${whole.format(used.wrote)}.` : "It gave no count of what it read."}`;

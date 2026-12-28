@@ -7,7 +7,7 @@ export { needsWords } from "./needs";
 export { AskBox, type AskBoxProps, chipsOf, Tray, type TrayProps, withoutChip } from "./dock";
 export { CHAT_WORDS, chatPrompt, chatTitle, type ChatWords, type ChatEvent, ChatFull, type ChatLine, ChatPanel, type ChatPanelProps, chatRecords, ChatSaveAsChat, ChatSaveAsRecord, ChatSaveChoose, ChatSaveFirst, type ChatSize, chatSizes, chatSizesOffered, chatSizeStore, ChatSplit, type ChatState, chatStep, ChatToggle, chatUnsaved, chatWaits, ChatWaits, firstAsk, freshChat, type KeptChat, KeptChats, keptChatStore } from "./chat";
 export { askSheet, toAsk, useAskSheet } from "./ask-sheet";
-export { type BrowserRecognition, browserRecognizer, type Listen, type Recognizer, type Speech, SpeechProvider, standInRecognizer, useSpeech } from "./speech";
+export { type BrowserRecognition, browserRecognizer, type Listen, type Recognizer, type Speech, SpeechProvider, standInRecognizer, useSpeech, windowRecognizer } from "./speech";
 export { EntityBody, type FloatItem, FloatLayer, type Floats, floatsInRail, type FloatUse, KEEP_OPEN, LASTS, unsentInRail, useFloats, usePhone } from "./floats";
 export { ASK_WORDS, floatKeyOf, forgetUnsent, holdsUnsent, keepUnsent, keepUnsentAt, keptElsewhere, unsentKey, unsentOf, type UnsentPlace } from "./unsent";
 export { Mention, Mentions, Said } from "./mention";

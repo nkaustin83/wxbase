@@ -1,7 +1,7 @@
-import type { Person, Proposal, Ref } from "@wxbase/contracts";
+import type { Person, Proposal, Ref, Used } from "@wxbase/contracts";
 import { Button, cx } from "@wxbase/ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { asksKey, drawable, firstLine, type LiveWords, newTalkId, useSoFar } from "./live";
+import { asksKey, drawable, firstLine, type LiveWords, newTalkId, usedWords, useSoFar } from "./live";
 import { hereKey } from "./left-here";
 import { LongWords } from "./long";
 import { Sentences } from "./sentences";
@@ -25,9 +25,10 @@ export const chatSizes: readonly ChatSize[] = ["side", "split", "full"];
  * One line of the chat. Each names who said it, row S7b. A draft that waits for a yes rides with its line. `refs` are the
  * records the agent read or changed for it, step 1.42: with nothing in the tray, Save as record offers them as its anchor.
  * `cut`, step 2.23: an answer that did not reach its end, by the person's Stop, or lost as the page went. Its words are what had come,
- * or none. `turn`: the ask it belongs to, on the question and on its answer. `came`: what the person said to its draft.
+ * or none. `why`, step 2.32: when the agent itself broke, its plug's words for it. `turn`: the ask it belongs to, on the question and on its answer. `came`: what the person said to its draft.
+ * `by`, release 0.11.0: the person's own plan that gave this answer, by name, and `used`, what it read. Without it, the app's agent did.
  */
-export type ChatLine = { id: string; who: "you" | "agent"; words: string; at: string; proposal?: Proposal; refs?: Ref[]; cut?: Cut; turn?: string; came?: "yes" | "no" };
+export type ChatLine = { id: string; who: "you" | "agent"; words: string; at: string; proposal?: Proposal; refs?: Ref[]; cut?: Cut; why?: string; turn?: string; came?: "yes" | "no"; by?: string; used?: Used };
 export type Cut = "stopped" | "lost";
 
 /** A chat saved as a chat, step 1.42: on the side pane's Kept tab, for this person alone, on this device. `talk`: the agent's own thread of it. */
@@ -293,6 +294,9 @@ export type ChatWords = { title?: string | undefined; prompt?: string | undefine
 export const chatTitle = (agent: string, words?: ChatWords) => words?.title?.trim() || CHAT_WORDS.title(agent);
 export const chatPrompt = (agent: string, words?: ChatWords, phone = false) => words?.prompt?.trim() || (phone ? CHAT_WORDS.emptyPhone(agent) : CHAT_WORDS.empty(agent));
 
+/** Whether an element is the chat. What an ask shows leaves it out: the agent has it. */
+export const isChat = (el: Element): boolean => el.hasAttribute("data-chat");
+
 /** Row A1: the toggle beside the ask box. Pressed, the chat is open. */
 export function ChatToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return (
@@ -331,10 +335,11 @@ export function ChatWaits({ about, onOpen, onSave, onClear }: { about: string; o
 }
 
 /** What an answer that did not reach its end says of itself. */
-export const cutWords = (l: { words: string; cut?: Cut | undefined }): string => (l.cut === "stopped" ? CHAT_WORDS.stopped : l.cut ? (l.words ? CHAT_WORDS.cut : CHAT_WORDS.cutUnknown) : "");
+export const cutWords = (l: { words: string; cut?: Cut | undefined; why?: string | undefined }): string =>
+  l.cut === "stopped" ? CHAT_WORDS.stopped : l.cut ? [l.words ? CHAT_WORDS.cut : CHAT_WORDS.cutUnknown, l.why].filter(Boolean).join(" ") : "";
 const cameWords = (came: ChatLine["came"]): string => (came === "yes" ? CHAT_WORDS.saidYes : came === "no" ? CHAT_WORDS.saidNo : "");
-/** A line's words as a record keeps them: an answer that was cut says so there too, and a draft says what came of it. */
-export const lineWords = (l: ChatLine): string => [l.words, cutWords(l), cameWords(l.came)].filter(Boolean).join("\n\n");
+/** A line's words as a record keeps them: an answer that was cut says so there too, a draft says what came of it, and an answer from a plan of the person's own names it. */
+export const lineWords = (l: ChatLine): string => [l.words, cutWords(l), cameWords(l.came), usedWords(l.by, l.used)].filter(Boolean).join("\n\n");
 
 /** What a person typed, line for line. */
 const Typed = ({ words }: { words: string }) =>
@@ -365,6 +370,8 @@ function Arriving({ live, turn, agent, onGrow }: { live: LiveWords; turn: string
 export type ChatPanelProps = {
   state: ChatState;
   agent: string;
+  /** Release 0.11.0: who answers here now, for the title and the empty chat, when that is a plan of the person's own. None: the agent. */
+  speaker?: string | undefined;
   /** Step 1.56, Lines' door 17: the app's own title and prompt. None: the base's. */
   words?: ChatWords | undefined;
   onEvent: (e: ChatEvent) => void;
@@ -377,7 +384,7 @@ export type ChatPanelProps = {
   /** Step 1.42, his answer on save-new-chat: New chat in the chat's head, which asks first when this one is not saved. */
   onNew?: () => void;
   /** Step 2.23: the turn asked here that is being answered now, and where its words come from. */
-  arriving?: { live: LiveWords; turn: string } | undefined;
+  arriving?: { live: LiveWords; turn: string; by?: string | undefined } | undefined;
   /** Step 2.23: whether a draft one of its lines made still waits for a yes. After a reload it may not. */
   waits?: (p: Proposal) => boolean;
   /** Step 2.23: asks a question again, when its answer was lost. */
@@ -404,14 +411,14 @@ export function chatSizesOffered(size: ChatSize, phone = false): ChatSize[] {
 const AT_END_PX = 24;
 
 /** The chat itself: who it is with, its sizes, and its lines, which scroll. Row S12. Esc steps down, row A1. */
-export function ChatPanel({ state, agent, words, onEvent, proposal, waits, phone, onSave, onNew, arriving, onAgain, over, capped }: ChatPanelProps) {
+export function ChatPanel({ state, agent, speaker = agent, words, onEvent, proposal, waits, phone, onSave, onNew, arriving, onAgain, over, capped }: ChatPanelProps) {
   const esc = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;
     e.preventDefault();
     onEvent({ type: "down" });
   };
   const sizes = chatSizesOffered(state.size, phone);
-  const title = chatTitle(agent, words);
+  const title = chatTitle(speaker, words);
   // Step 1.101, row S12: the chat follows its newest line, as a channel does. A person who scrolled back to read stays
   // there, until they say something. A line taller than its room shows from its top.
   const list = useRef<HTMLOListElement>(null);
@@ -447,7 +454,7 @@ export function ChatPanel({ state, agent, words, onEvent, proposal, waits, phone
   const heard = state.lines.findLast((l) => l.who === "agent");
   return (
     <section aria-label={title} data-chat="" data-chat-size={state.size} onKeyDown={esc} className={cx("grid gap-2", capped ? "" : "min-h-0 grid-rows-[auto_minmax(0,1fr)]")}>
-      <p role="status" className="sr-only">{heard && !there.has(heard.id) ? `${agent}: ${[firstLine(heard.words), cutWords(heard)].filter(Boolean).join(" ")}` : ""}</p>
+      <p role="status" className="sr-only">{heard && !there.has(heard.id) ? `${heard.by ?? agent}: ${[firstLine(heard.words), cutWords(heard)].filter(Boolean).join(" ")}` : ""}</p>
       <div className="flex min-w-0 items-baseline gap-1">
         <h2 className="m-0 mr-auto grid text-sm font-label">
           {title}
@@ -487,7 +494,7 @@ export function ChatPanel({ state, agent, words, onEvent, proposal, waits, phone
         {state.lines.length ? (
           state.lines.map((l) => (
             <li key={l.id} data-chat-line={l.who} data-chat-cut={l.cut} className={cx("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 rounded-sm px-3 py-2 wrap-anywhere", l.who === "you" ? "bg-bg-2" : "")}>
-              <span className="text-xs text-text-2">{l.who === "you" ? CHAT_WORDS.you : agent}</span>
+              <span className="text-xs text-text-2">{l.who === "you" ? CHAT_WORDS.you : (l.by ?? agent)}</span>
               <Spoken who={l.who} words={l.words} />
               {l.cut ? (
                 <p className="m-0 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-2">
@@ -499,14 +506,15 @@ export function ChatPanel({ state, agent, words, onEvent, proposal, waits, phone
                   ) : null}
                 </p>
               ) : null}
+              {l.by ? <p data-chat-used="" className="m-0 mt-1 text-xs text-text-2">{usedWords(l.by, l.used)}</p> : null}
               {l.proposal ? <p data-chat-draft="" className="m-0 text-xs text-text-2"><Sentences words={cameWords(l.came) || (waits?.(l.proposal) && l === madeBy(state.lines, l.proposal.id) ? CHAT_WORDS.waitsYes : CHAT_WORDS.noLonger)} /></p> : null}
               {l.proposal && proposal ? proposal(l.proposal) : null}
             </li>
           ))
         ) : (
-          <li className="text-text-2"><Sentences words={chatPrompt(agent, words, phone)} /></li>
+          <li className="text-text-2"><Sentences words={chatPrompt(speaker, words, phone)} /></li>
         )}
-        {arriving ? <Arriving key={arriving.turn} {...arriving} agent={agent} onGrow={grow} /> : null}
+        {arriving ? <Arriving key={arriving.turn} live={arriving.live} turn={arriving.turn} agent={arriving.by ?? agent} onGrow={grow} /> : null}
       </ol>
       )}
     </section>
@@ -710,7 +718,7 @@ export function ChatSaveAsRecord({
         <ol className="m-0 grid list-none gap-1 p-0 text-sm">
           {lines.map((l) => (
             <li key={l.id} data-chat-save-line={l.who} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-px rounded-sm bg-bg-2 px-2 py-1 wrap-anywhere">
-              <span className="text-xs text-text-2">{l.who === "you" ? CHAT_WORDS.you : agent}</span>
+              <span className="text-xs text-text-2">{l.who === "you" ? CHAT_WORDS.you : (l.by ?? agent)}</span>
               <Spoken who={l.who} words={lineWords(l)} />
             </li>
           ))}

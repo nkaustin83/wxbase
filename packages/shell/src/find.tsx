@@ -487,7 +487,7 @@ export function FindAnything(props: FindProps) {
                 onPointerMove={() => setActive(r.key)}
                 // The box's own field holds the keys: these rows are for a pointer.
                 onClick={(e) => run(r, e.ctrlKey || e.metaKey)}
-                className={cx("grid cursor-pointer gap-px rounded-sm px-2 py-1 text-sm", r === current ? "bg-bg-2" : "")}
+                className="wx-at-row grid cursor-pointer gap-px rounded-sm px-2 py-1 text-sm"
               >
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="min-w-0 flex-1 wrap-anywhere">

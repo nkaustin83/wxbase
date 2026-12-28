@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import type { WxHost } from "@wxbase/contracts";
 import { aimedAt } from "./keys";
 
 // Speech to text. Row A8: "Speech fills the ask box and any text field in the first build. Hands-free actions come later."
@@ -16,6 +17,11 @@ export type Listen = {
 export type Recognizer = {
   /** Step 2.25: it calls onOpen once the mic is open, and the page says "Listening." only then. Left out, it says so at once. */
   saysOpen?: true;
+  /**
+   * Release 0.11.0: it writes in the box that has the cursor by itself, as the computer's own voice typing does. So the cursor goes in the
+   * box before it starts, and stays there while the mic is held.
+   */
+  writes?: true;
   start(listen: Listen): void;
   stop(): void;
 };
@@ -87,6 +93,28 @@ export function browserRecognizer(lang: string, make?: new () => BrowserRecognit
   };
 }
 
+/**
+ * Release 0.11.0, row A8, Nate's pick, Dec 26: "Windows own voice typing but also lets plan for a free speech model". In the desktop
+ * window the mic presses the computer's own voice typing: once as it is held, and once more as it is let go. The words come to the box as
+ * typed ones do. This is the door for a model of our own later.
+ */
+export function windowRecognizer(host: WxHost): Recognizer {
+  const press = (m: { say: "hear"; stop?: true }) => void host.say(m).catch(() => undefined);
+  let ending: ((words: string) => void) | null = null;
+  return {
+    writes: true,
+    start(l) {
+      ending = l.onEnd;
+      press({ say: "hear" });
+    },
+    stop() {
+      press({ say: "hear", stop: true });
+      ending?.("");
+      ending = null;
+    },
+  };
+}
+
 /** A stand-in that hears one sentence, a word at a time, and all of it when let go. For the lab's tests. */
 export function standInRecognizer(hears: string, tick: number): Recognizer {
   let timers: ReturnType<typeof setTimeout>[] = [];
@@ -111,6 +139,13 @@ type Field = HTMLInputElement | HTMLTextAreaElement;
 const TEXT_TYPES = new Set(["text", "search", "email", "url", "tel", ""]);
 const isTextField = (t: EventTarget | null): t is Field =>
   (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && TEXT_TYPES.has(t.type))) && !t.readOnly && !t.disabled;
+
+/** The field that has the cursor now, in a Canvas too. */
+const aimedNow = (): Element | null => {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+};
 
 /** Puts words in a field at its caret, the way typing would, so the page's own state hears it. */
 function insert(field: Field, words: string) {
@@ -145,6 +180,10 @@ export type Speech = {
    */
   start(into?: "ask"): void;
   stop(): void;
+  /** Release 0.11.0: what hears writes in the box by itself, so a press on the mic must not take the cursor from it. */
+  writes: boolean;
+  /** Puts the cursor where the words will land: the text field it is in, or the ask box. */
+  place(into?: "ask"): Promise<void>;
   /** The ask box registers itself. Words go to the last text field a person was in, or here. */
   setAskField(el: Field | null): void;
 };
@@ -180,7 +219,16 @@ export function SpeechProvider({ recognizer, children }: { recognizer: Recognize
     };
   }, []);
 
+  const place = async (into?: "ask") => {
+    const at = aimedNow();
+    if (into !== "ask" && isTextField(at)) return;
+    // On a phone's width the ask box is in a sheet, which may only just have opened.
+    for (let i = 0; i < 10 && !askField.current?.isConnected; i++) await new Promise((r) => requestAnimationFrame(r));
+    askField.current?.focus();
+  };
   const speech: Speech = {
+    writes: !!recognizer?.writes,
+    place,
     supported: recognizer !== null,
     listening,
     open,
@@ -194,7 +242,7 @@ export function SpeechProvider({ recognizer, children }: { recognizer: Recognize
       setWords("");
       setListening(true);
       setOpen(!recognizer.saysOpen);
-      recognizer.start({
+      const hears: Listen = {
         onOpen: () => setOpen(true),
         onWords(heard) {
           setOpen(true);
@@ -218,7 +266,9 @@ export function SpeechProvider({ recognizer, children }: { recognizer: Recognize
           setError(why);
           setCannot(never ? why : null);
         },
-      });
+      };
+      if (recognizer.writes) void place(into).then(() => recognizer.start(hears));
+      else recognizer.start(hears);
     },
     stop() {
       if (listening) recognizer?.stop();

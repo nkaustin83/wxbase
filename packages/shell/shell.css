@@ -162,15 +162,28 @@ html:has(.wx-shell) body {
 [data-sheet] > .wx-edge .wx-edge-grip {
   background: var(--wx-text-2);
 }
-/* Step 2.21: a record's page is cards on the page's own ground, so more below fades out, as a float's body is shaded. */
+/* Step 2.21: a record's page is cards on the page's own ground, so more below fades out, as a float's body is shaded. Step 2.33,
+   row S14, his pick on small-older, Dec 27: "All four, in the next release". A list's round box fades out the same way. It closed
+   under half a row, as if the list ended there. */
 [data-record-body],
-[data-record-panel="sections"] {
+[data-record-panel="sections"],
+[data-frame-layout="collection"] [data-scroll-region][data-more-below] {
   /* What is brought into view, by a press or by Tab, stops above the fade and not under it. */
   scroll-padding-bottom: var(--wx-space-6);
 }
 [data-record-body][data-more-below],
-[data-record-panel="sections"][data-more-below] {
+[data-record-panel="sections"][data-more-below],
+[data-frame-layout="collection"] [data-scroll-region][data-more-below] {
   mask-image: linear-gradient(to top, transparent, var(--wx-fade-ink) var(--wx-space-6));
+}
+/* A list's top edge cut a row in half too, once it was scrolled. It is what small-older asked about. */
+[data-frame-layout="collection"] [data-scroll-region][data-more-above] {
+  scroll-padding-top: var(--wx-space-6);
+  mask-image: linear-gradient(to bottom, transparent, var(--wx-fade-ink) var(--wx-space-6));
+}
+[data-frame-layout="collection"] [data-scroll-region][data-more-above][data-more-below] {
+  mask-image: linear-gradient(to top, transparent, var(--wx-fade-ink) var(--wx-space-6)), linear-gradient(to bottom, transparent, var(--wx-fade-ink) var(--wx-space-6));
+  mask-composite: intersect;
 }
 /* Step 2.31, row S14: a record's buttons come again under a long report. A form that was opened there stays, however short the
    record is by then. */

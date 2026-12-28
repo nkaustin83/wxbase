@@ -1,6 +1,6 @@
 # wxbase
 
-wxbase is the WX base: one workspace UI, as seven TypeScript packages, that an app is built on.
+wxbase is the WX base: one workspace UI, as eight TypeScript packages, that an app is built on.
 
 Lines is the first app built on it: [www.p-lines.co](https://www.p-lines.co).
 
@@ -58,6 +58,7 @@ What you take is your own copy. It isn't pinned after it lands, nothing updates 
 
 Each release has a 0.x number and an upgrade note for a build agent, in `releases/`. The second number moves for a change an app has to act on. The third moves for one it need not. Newest first:
 
+- [0.11.0](releases/0.11.0.md), Dec 28, 2026
 - [0.10.0](releases/0.10.0.md), Dec 27, 2026
 - [0.9.0](releases/0.9.0.md), Dec 24, 2026
 - [0.8.2](releases/0.8.2.md), Dec 23, 2026
