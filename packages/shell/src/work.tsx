@@ -200,6 +200,11 @@ export type WorkPaneProps = {
   result: Result | null;
   /** Step 1.90, row A4: what really happened. Null is not known, and then the pane says nothing of it. */
   effect: EffectState | null;
+  /**
+   * Step 2.46: whether the last ask came back in words alone. With no work in the pane, "Nothing has happened yet." read as if the answer
+   * did not count.
+   */
+  answered?: boolean | undefined;
   outputs: readonly Output[];
   trail: readonly HistoryEntry[];
   /** Whether a trail line can still be taken back. */
@@ -239,7 +244,7 @@ export function WorkPane(p: WorkPaneProps) {
       {p.proposal ? <ProposalCard proposal={p.proposal} busy={p.busy} onDecide={p.onDecide} onOpen={p.onOpen} /> : null}
       {p.notDone ? <NotDone says={p.notDone} /> : null}
 
-      <p className="m-0 grid gap-px text-sm" data-work={work} data-effect={p.effect ?? undefined}>
+      <p className="m-0 grid gap-px text-sm text-pretty" data-work={work} data-effect={p.effect ?? undefined}>
         <span>
           <b className="font-label">Work. </b>
           {workSaid(p.proposal, p.run)}.
@@ -247,7 +252,7 @@ export function WorkPane(p: WorkPaneProps) {
         {p.effect ? (
           <span>
             <b className="font-label">What really happened. </b>
-            {effectWords[p.effect]}
+            {p.effect === "none" && p.answered && !p.proposal && !p.run ? "Only an answer. Nothing was changed." : effectWords[p.effect]}
           </span>
         ) : null}
       </p>

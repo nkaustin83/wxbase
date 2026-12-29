@@ -6,7 +6,7 @@ import seshmClassic from "../themes/seshm-classic.json";
 import vanilla from "../themes/vanilla.json";
 import { type Colors, Theme } from "./theme";
 
-export { firstLook, firstLookHash } from "./first-look";
+export { firstLook, firstLookHash, firstLookTag, type FirstLookTag, type OwnMode } from "./first-look";
 export { Colors, FontStack, Hex, Px, Shadow, Theme } from "./theme";
 
 /**

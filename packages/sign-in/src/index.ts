@@ -12,6 +12,7 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthEndpoint, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
+import { constantTimeEqual } from "better-auth/crypto";
 // By the package's own name, so a server that runs on Node alone can load it too. Node finds no file without its ending.
 import { isToken, readTry, SAYS, type Try, wayBack } from "@wxbase/sign-in/try";
 
@@ -125,7 +126,8 @@ export function desktopSignIn({ app, path = "/desktop-sign-in", switchedOff = ()
         const row = await internalAdapter.consumeVerificationValue(CODE + (await sha(code)));
         if (!row) return no();
         const kept = JSON.parse(row.value) as { user: string; challenge: string };
-        if (!isToken(secret) || (await sha(secret)) !== kept.challenge) return no();
+        // Step 2.46: a compare that takes as long for a wrong one as for the right one, so its time says nothing.
+        if (!isToken(secret) || !constantTimeEqual(await sha(secret), kept.challenge)) return no();
 
         const user = await internalAdapter.findUserById(kept.user);
         if (!user || (await switchedOff(kept.user))) return no();

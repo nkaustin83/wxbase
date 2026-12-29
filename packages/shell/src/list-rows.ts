@@ -1,9 +1,10 @@
 // Step 2.20, rows S5, S20 and J4: a long list as the page holds it. It reads one page at a time, keeps what a person ticked, and when
 // the app says the list changed it reads again and moves no row: it says what is new, with a press that shows it. Planning's change C1.
 // This is all of its rules, with no React in it. long-list.tsx draws it.
-import { type Asking, type Count, type EntityView, type ListPart, ListRow, ListSet, type Opens, type Pointer, type Ref, type Result, RowsPage, type Sentence } from "@wxbase/contracts";
+import { type Asking, type Count, type EntityView, type ListPart, ListRow, ListSet, opensRecord, type Pointer, type Ref, type Result, RowsPage, type Sentence } from "@wxbase/contracts";
 import type { Seam } from "@wxbase/seam";
 import { partsOf, sameSet } from "./list-set";
+import { opensKey } from "./opens";
 
 /** How many rows a page is, and the most the page asks for at once. */
 export const PER = 50;
@@ -42,7 +43,7 @@ export function keptRows(v: unknown): KeptRows | undefined {
     scroll: typeof k.scroll === "number" ? k.scroll : 0,
     ticked: (Array.isArray(k.ticked) ? k.ticked : []).flatMap((r) => {
       const row = ListRow.safeParse(r);
-      return row.success && isRef(row.data.opens) ? [row.data] : [];
+      return row.success && opensRecord(row.data.opens) ? [row.data] : [];
     }),
   };
 }
@@ -73,9 +74,6 @@ export type ListNow = {
 export const NO_LIST: ListNow = { of: "", asked: undefined, page: null, whole: null, parts: {}, open: [], busy: false, failed: false, long: false, gone: new Set(), news: null, short: null, ticked: new Map(), did: null };
 
 export const listKey = (p: Pointer): string => `${p.app}/${p.type}/${p.id}`;
-export const isRef = (o: Opens): o is Ref => !("address" in o);
-/** What a row opens, as a key. */
-export const opensKey = (o: Opens): string => (isRef(o) ? listKey(o) : o.address);
 
 /** A list read whole, through resolve, as a page of rows. Its rows may have no ids, so two that open one thing are told apart. */
 export function wholeAsPage(view: EntityView): RowsPage {
@@ -155,7 +153,7 @@ export const rowsShown = (n: ListNow): readonly ListRow[] => (n.page?.parts ? n.
 /** Which group this is, for a person's own press on it: what the list is grouped by, and its id. */
 const foldKey = (page: RowsPage, id: string): string => `${page.used.group ?? ""}/${id}`;
 /** The records that are ticked, as an act names them. */
-export const tickedRefs = (n: ListNow): Ref[] => [...n.ticked.values()].flatMap((r) => (isRef(r.opens) ? [r.opens] : []));
+export const tickedRefs = (n: ListNow): Ref[] => [...n.ticked.values()].flatMap((r) => (opensRecord(r.opens) ? [r.opens] : []));
 
 /**
  * A read of what is on the screen. `calm` moves no row under a person. `own` is for what the person did, which does not wait. `onward`
@@ -493,7 +491,7 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
       const t = new Map(now.ticked);
       for (const r of rows) {
         if (!on) t.delete(r.id);
-        else if (isRef(r.opens) && (t.has(r.id) || t.size < MOST_TICKED)) t.set(r.id, r);
+        else if (opensRecord(r.opens) && (t.has(r.id) || t.size < MOST_TICKED)) t.set(r.id, r);
       }
       setTicks(t);
     },

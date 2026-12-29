@@ -33,6 +33,16 @@ export const auth = betterAuth({
 
 `app` is your app's name, as a person knows it. Two more may be left out: `path`, and `switchedOff: (userId) => …`, for an app that switches accounts off in a way of its own. An account that better-auth's admin plugin has banned is refused already.
 
+**Where it goes in the list:** after your own plugins, and before `nextCookies()` when you have it. better-auth wants that one last.
+
+**Does a plugin or a hook of yours do something each time a person signs in?** Look at how it knows. If it goes by the address, like a `matcher` for `/sign-in`, it does not see a sign-in from the window. Add the address, under better-auth's own:
+
+```ts
+matcher: (ctx) => (ctx.path?.startsWith("/sign-in") ?? false) || ctx.path === "/desktop-sign-in/trade",
+```
+
+better-auth's `databaseHooks.session.create.after` sees every way in, with no address to name. Do not open the matcher to every address and go by `newSession`: that is there also when a person only saves their name.
+
 ## 2. The page that asks
 
 Give it the address `/desktop-sign-in`. In Next.js this is the whole of `app/desktop-sign-in/page.tsx`:

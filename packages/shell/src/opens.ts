@@ -1,4 +1,4 @@
-import type { Ref } from "@wxbase/contracts";
+import { type Opens, opensRecord, type Ref } from "@wxbase/contracts";
 
 // What on the page names a record: a row, a mention, a crumb, a record's name. Row S23: right click on one offers what
 // already exists for that record. Each element is marked as it is drawn, and forgotten with it.
@@ -33,3 +33,5 @@ export function recordOn(path: readonly EventTarget[]): { el: HTMLElement; ref: 
   }
   return null;
 }
+/** What a row opens, as a key: the record's, or the address. */
+export const opensKey = (o: Opens): string => (opensRecord(o) ? `${o.app}/${o.type}/${o.id}` : "page" in o ? o.page : o.address);

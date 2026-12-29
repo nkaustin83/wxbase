@@ -9,7 +9,7 @@ import { ActionForm, ASKED_FIRST, type Inputs, NotDone, type Pressed, usePress }
 import { Mention, Said } from "./mention";
 import { moreRef } from "./more-right";
 import { NoteSpot } from "./notes";
-import { RowLeads, RowName, RowOpens, rowKey } from "./outside";
+import { RowName, RowOpens, RowValue, rowKey } from "./outside";
 import { Sentences, Whole } from "./sentences";
 import { NoteLine, type PlaceNote } from "./settings-pages";
 import { useStripWay } from "./strip";
@@ -157,9 +157,9 @@ function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (
           <ul className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] gap-y-1 p-0">
             {card.rows.map((r) => (
               <li key={rowKey(r)} className="col-span-full grid grid-cols-subgrid">
-                <RowOpens opens={r.opens} says={"address" in r.opens ? `${r.label}: ${r.value}` : undefined} onOpen={onOpen} className="col-span-full grid grid-cols-subgrid hover:text-text">
+                <RowOpens opens={r.opens} says={`${r.label}: ${r.value}`} plain onOpen={onOpen} className="col-span-full grid grid-cols-subgrid hover:text-text">
                   <RowName label={r.label} line={r.line} className="pr-4 text-text-2 wrap-anywhere" />
-                  <span className="wrap-anywhere"><Sentences words={r.value} /><RowLeads opens={r.opens} /></span>
+                  <RowValue words={r.value} opens={r.opens} />
                 </RowOpens>
               </li>
             ))}

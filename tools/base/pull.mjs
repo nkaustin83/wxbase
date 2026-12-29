@@ -39,6 +39,11 @@ const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const COPY = "wxbase";
 const IS_TEST = /\.test\.(ts|tsx|mts|js|mjs)$/;
 const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+/**
+ * Step 2.46: what the npm copy asks for as a range, from the oldest the base is checked on. npm then uses the app's own when it fits.
+ * With one exact version, an app that held another zod got two: 44 KB more for each person, and three type errors.
+ */
+export const RANGES = { zod: "^4.0.17" };
 /** A whole commit id, SHA-1 or SHA-256. A fetch names its commit in full. */
 const FULL = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 /** Files the pull writes itself. Their bytes follow the pull script, not the commit, so a hash check skips them. */
@@ -182,6 +187,8 @@ export function managerOf(app) {
  * Step 2.16: what the app brings, like React, is not in the copy's own devDependencies too. pnpm installs those for each package,
  * so an app on React 19.2.4 got a second React for the base, and two in one page can break it.
  *
+ * Step 2.46: for npm, what RANGES names is asked for as a range, so npm uses the app's own when it fits.
+ *
  * Step 2.41: what an app may bring or not, like better-auth, is not named for pnpm at all. pnpm installs it for the copy even so, and an
  * app that signs nobody in got 9 packages it never uses. The copy lies inside the app, so it finds the app's own.
  */
@@ -206,7 +213,7 @@ export function resolvePackageJson(text, catalog, file, folders) {
     for (const [name, range] of Object.entries(pkg[field] ?? {})) {
       if (range !== "catalog:" && range !== "catalog:default") continue;
       if (!catalog[name]) throw new Error(`${file} asks the catalog for ${name}, and the base's catalog has no ${name}.`);
-      pkg[field][name] = catalog[name];
+      pkg[field][name] = folders && RANGES[name] ? RANGES[name] : catalog[name];
     }
   }
   return JSON.stringify(pkg, null, 2) + "\n";
@@ -229,7 +236,8 @@ const toKnow = (catalog) => {
 ## What an app has to know, that is not a door
 
 - The CSS: Tailwind 4, and two lines. \`@import "tailwindcss"\`, then \`@import "@wxbase/shell/all.css"\`. That sheet is from release 0.10.0. It brings the fonts and every sheet in its order, and tells Tailwind where the parts' classes are, even when git ignores this folder. An app that imports them one by one may stay so. Their order is \`@wxbase/tokens/tailwind.css\`, \`@wxbase/tokens/fonts.css\`, \`@wxbase/ui/ui.css\`, \`@wxbase/shell/shell.css\`, \`@wxbase/shell/page.css\`, with an \`@source\` for \`${COPY}/packages/shell/src\` and one for \`${COPY}/packages/ui/src\`. An app that draws the page of \`@wxbase/sign-in\` adds one for \`${COPY}/packages/sign-in/src\`.
-- TypeScript: add \`${COPY}\` to \`exclude\` in the app's tsconfig.json. What the app imports is still checked. The test kit asks for \`@playwright/test\`, which an app may not have.
+- The app's own tools: keep the copy out of its Tailwind sheet, its type check, its lint and its formatter. The pull says which lines are missing, each time it runs.
+- TypeScript: when the app's tsconfig.json takes in the whole folder, add \`${COPY}\` to its \`exclude\`. One that takes in only \`src\` needs nothing. What the app imports is still checked. The test kit asks for \`@playwright/test\`, which an app may not have.
 - \`AppMount\` draws in a browser only. In Next.js, load it with \`dynamic\` and \`ssr: false\`, from a file that starts with "use client".
 - The React compiler is not required. The base is written for it, so turn it on if you can. In Next.js, set \`reactCompiler: true\` and install \`babel-plugin-react-compiler\`. In Vite, build the way the base's lab builds, with \`@vitejs/plugin-react\` ${v("@vitejs/plugin-react")} and its compiler on, and \`oxc-transform-react\` held at ${v("oxc-transform-react")}.
 - Icons come only through \`Icon\` from \`@wxbase/ui\`, which holds HugeIcons' free set. Do not import HugeIcons yourself.
@@ -243,6 +251,7 @@ const README = (commit, licensed, from, catalog = {}, manager = "pnpm") => `# Th
 This folder is a copy of the WX base's packages, at the base's commit ${commit.slice(0, 7)}.
 The pull script wrote it. Never edit a file here.
 
+- **An app that already has pages starts at [its own guide](packages/shell/start/into-an-app-with-screens.md).** Its old pages stay as they are.
 - **A new app starts at [packages/shell/start](packages/shell/start/README.md).** It is the smallest app that draws the workspace, with two files to copy, and it says how the page reads what an app gives it.
 - Check it: \`node ${COPY}/check.mjs\`. It fails on a changed, added, or missing file.
 - Update it: ${from ? `run the pull script again, \`node <the pull script> --into <this app> --from ${from} --at HEAD\`` : "run the base's pull script again, `node <WX>/tools/base/pull.mjs --into <this app>`"}.
@@ -253,6 +262,106 @@ The pull script wrote it. Never edit a file here.
 - The lane's word for a job: \`createLane({ ..., noun: "rule" })\`.
 - In git, keep the whole copy, or only \`${COPY}/${LOCK}\`. With only the lock, pull before each install, since the app names folders that are not there until then. A copy that holds only its lock is pulled again with no --discard-edits.
 ${licensed ? "- The base is MIT licensed. Its LICENSE is in this folder.\n" : ""}${toKnow(catalog)}`;
+
+// ---------- Step 2.46, item 77: what the app keeps the copy out of ----------
+const readOr = (f, or = "") => {
+  try {
+    return fs.readFileSync(f, "utf8");
+  } catch {
+    return or;
+  }
+};
+const STRING = String.raw`"(?:\\.|[^"\\])*"`;
+/** A tsconfig, which may hold comments and a last comma. Null when it can't be read. */
+const jsonc = (text) => {
+  const bare = text.replace(new RegExp(`(${STRING})|//[^\n]*|/\\*[\\s\\S]*?\\*/`, "g"), "$1").replace(new RegExp(`(${STRING})|,(?=\\s*[}\\]])`, "g"), "$1");
+  try {
+    return JSON.parse(bare);
+  } catch {
+    return null;
+  }
+};
+/** Built, installed or the copy itself: no sheet of the app's own is in there. */
+const NOT_OURS = new Set(["node_modules", COPY, "dist", "build", "out", "coverage"]);
+function sheetsIn(app, rel = "", out = []) {
+  let all = [];
+  try {
+    all = fs.readdirSync(path.join(app, rel), { withFileTypes: true });
+  } catch {}
+  for (const e of all) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) {
+      if (!e.name.startsWith(".") && !NOT_OURS.has(e.name)) sheetsIn(app, r, out);
+    } else if (e.name.endsWith(".css")) out.push(r);
+  }
+  return out;
+}
+
+/**
+ * Four tools of an app read every file it has, and the copy is now one of them: its Tailwind sheet, its type check, its lint and its
+ * formatter. Each is looked for in the app's folder. One that is there, and does not leave the copy out yet, gets the line to add.
+ * Nothing in the app is changed.
+ * @returns {{ file: string, where: string, line: string, why: string }[]}
+ */
+export function keepOut(app) {
+  const out = [];
+  const names = COPY.replace(/\W/g, "\\$&");
+  const says = (text) => new RegExp(`(^|[^\\w-])${names}([^\\w-]|$)`, "m").test(text);
+  const here = (f) => fs.existsSync(path.join(app, f));
+  // Tailwind and Prettier leave out what git ignores, so an app that keeps only the lock in git needs no line for those two.
+  let ignored = false;
+  try {
+    gitIn(app)(["check-ignore", "-q", `${COPY}/packages/shell/package.json`], { stdio: "ignore" });
+    ignored = true;
+  } catch {}
+
+  for (const f of ignored ? [] : sheetsIn(app)) {
+    // Without its comments. A path in quotes may hold /**/, which is none.
+    const css = readOr(path.join(app, f)).replace(/("[^"]*"|'[^']*')|\/\*[\s\S]*?\*\//g, "$1");
+    const own = /@import\s+(?:url\(\s*)?["']tailwindcss["']([^;]*);/.exec(css);
+    // A sheet that brings the base's own draws WX, and has to read the copy.
+    if (!own || /@import\s+["']@wxbase\//.test(css)) continue;
+    const from = path.dirname(path.join(app, f));
+    const base = /source\(\s*(none|["'][^"']*["'])\s*\)/.exec(own[1])?.[1];
+    if (base === "none") continue;
+    if (base && path.relative(path.resolve(from, base.slice(1, -1)), path.join(app, COPY)).startsWith("..")) continue;
+    // A path is read from the sheet's own folder, so a sheet that moved takes its line to another place, and Tailwind says nothing of it.
+    const nots = [...css.matchAll(/@source\s+not\s+["']([^"']*)["']/g)].map((m) => m[1]);
+    const holds = (p) => {
+      const plain = p.replace(/(^|\/)[^/]*[*?{[].*$/, "");
+      return (plain === p || says(p)) && !path.relative(path.resolve(from, plain), path.join(app, COPY)).startsWith("..");
+    };
+    if (nots.some(holds)) continue;
+    const to = path.relative(from, path.join(app, COPY)).split(path.sep).join("/");
+    const astray = nots.find(says);
+    const why = "the pages on this sheet would load WX's classes too";
+    out.push({ file: f, where: astray ? `in place of the one with "${astray}", which leads elsewhere` : "under its tailwindcss import", line: `@source not "${to.startsWith(".") ? to : `./${to}`}";`, why });
+  }
+
+  if (here("tsconfig.json")) {
+    const own = jsonc(readOr(path.join(app, "tsconfig.json"))) ?? {};
+    // A field the app's file does not have comes from the file it extends.
+    const first = [own.extends ?? []].flat().filter((e) => e.startsWith(".")).at(-1);
+    const from = first ? (jsonc(readOr(path.join(app, first.endsWith(".json") ? first : `${first}.json`))) ?? {}) : {};
+    const include = own.include ?? from.include;
+    const exclude = own.exclude ?? from.exclude;
+    const files = own.files ?? from.files;
+    const reaches = include ? include.some((i) => /^(\.\/)?(\*|\.?$)/.test(i) || says(i)) : !files;
+    if (reaches && !(exclude ?? []).some(says)) out.push({ file: "tsconfig.json", where: "in exclude", line: exclude ? `"${COPY}"` : `"exclude": ["node_modules", "${COPY}"]`, why: "what you import from the copy is checked all the same" });
+  }
+
+  const flat = ["js", "mjs", "cjs", "ts", "mts", "cts"].map((e) => `eslint.config.${e}`).find(here);
+  if (flat) {
+    if (!says(readOr(path.join(app, flat)))) out.push({ file: flat, where: "in its list", line: `{ ignores: ["${COPY}/**"] }`, why: "it is the base's code, by the base's rules" });
+  } else if (["", ".js", ".cjs", ".json", ".yml", ".yaml"].some((e) => here(`.eslintrc${e}`)) && !says(readOr(path.join(app, ".eslintignore")))) {
+    out.push({ file: ".eslintignore", where: "on a line of its own", line: COPY, why: "it is the base's code, by the base's rules" });
+  }
+
+  const pkg = jsonc(readOr(path.join(app, "package.json"))) ?? {};
+  const formats = pkg.prettier || pkg.dependencies?.prettier || pkg.devDependencies?.prettier || (fs.existsSync(app) && fs.readdirSync(app).some((f) => /^(\.prettierrc|prettier\.config)(\.|$)/.test(f)));
+  if (formats && !ignored && !says(readOr(path.join(app, ".prettierignore")))) out.push({ file: ".prettierignore", where: "on a line of its own", line: COPY, why: "it would rewrite the copy, and the copy's check would fail" });
+  return out;
+}
 
 /** The copy's README, as the pull writes it. Exported for its check. */
 export const readmeOf = README;
@@ -532,6 +641,11 @@ if (isMain) {
     } else {
       const link = r.manager === "npm" ? `in package.json, name each package you import by its folder, like "@wxbase/shell": "file:${COPY}/packages/shell", run npm install` : `list ${COPY}/packages/* in pnpm-workspace.yaml, run pnpm install`;
       console.log(`First pull. In the app: ${link}, and add node ${COPY}/check.mjs to the app's checks.`);
+    }
+    const keep = keepOut(path.resolve(into));
+    if (keep.length) {
+      console.log(`\nThese tools of the app read the copy too. Add ${keep.length === 1 ? "this line" : `these ${keep.length} lines`}. The pull changes nothing of yours.`);
+      for (const k of keep) console.log(`  ${k.file}, ${k.where}: ${k.why}.\n    ${k.line}`);
     }
     if (!from) {
       const git = gitIn(HERE);

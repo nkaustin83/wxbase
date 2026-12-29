@@ -95,13 +95,17 @@ export const marksPart = {
 };
 
 /** Settings, one entry each. One that is the app's own start is not kept, so taking it away is going back to that. */
-export const settingsPart = (fallback: Settings, parse: (raw: unknown) => Settings) => ({
-  kinds: ["setting"] as readonly KeptKind[],
-  // A look this version of the app does not have reads as the start. It stays in the book, for the device that has it.
-  reads: (b: Bit) => field(parse({ ...fallback, [b.key]: b.value }), b.key) === b.value,
-  split: (s: Settings): Bit[] => (Object.keys(fallback) as (keyof Settings)[]).filter((k) => s[k] !== fallback[k]).map((k) => ({ kind: "setting" as const, key: k, value: s[k] })),
-  join: (bits: readonly Bit[]): Settings => parse({ ...fallback, ...Object.fromEntries(bits.map((b) => [b.key, b.value])) }),
-});
+/** `modeHere`, step 2.45: light or dark is this computer's own, so it is never sent. One the server holds from before is left as it is. */
+export const settingsPart = (fallback: Settings, parse: (raw: unknown) => Settings, modeHere = false) => {
+  const staysHere = (k: string) => modeHere && k === "mode";
+  return {
+    kinds: ["setting"] as readonly KeptKind[],
+    // A look this version of the app does not have reads as the start. It stays in the book, for the device that has it.
+    reads: (b: Bit) => !staysHere(b.key) && field(parse({ ...fallback, [b.key]: b.value }), b.key) === b.value,
+    split: (s: Settings): Bit[] => (Object.keys(fallback) as (keyof Settings)[]).filter((k) => s[k] !== fallback[k] && !staysHere(k)).map((k) => ({ kind: "setting" as const, key: k, value: s[k] })),
+    join: (bits: readonly Bit[]): Settings => parse({ ...fallback, ...Object.fromEntries(bits.map((b) => [b.key, b.value])) }),
+  };
+};
 
 /** The project the person used last, on any device. */
 export const lastProjectPart = {

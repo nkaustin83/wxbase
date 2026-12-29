@@ -1,8 +1,10 @@
 # Start here
 
+**Does your app have pages already?** Then follow [its own guide](into-an-app-with-screens.md). The steps here are for a new app, and step 3 would break every page you have.
+
 This folder is the smallest app on the base. It draws the whole workspace, with three made-up jobs. Get it on your screen first, then swap its answers for your own.
 
-It has two files to copy: `engine.ts`, which answers the page, and `workspace.tsx`, which draws it. The base's own checks build and draw them at every release.
+It has two files to copy: `engine.ts`, which answers the page, and `workspace.tsx`, which draws it. The folder `next` is for an app that has pages already. The base's own checks build and draw them at every release.
 
 Do these after the pull and its link, which the base's own README has.
 
@@ -12,19 +14,19 @@ Your app names four: `@wxbase/contracts`, `@wxbase/shell`, `@wxbase/tokens` and 
 
 It also needs `react` and `react-dom` from 19.2 on, and Tailwind 4: `tailwindcss` with `@tailwindcss/vite`, or `@tailwindcss/postcss` for Next.js. Tailwind 3 does not work.
 
-## 2. Leave the copy out of your type check
+## 2. Leave the copy out of your own tools
 
-In your app's `tsconfig.json`, add `wxbase` to `exclude`:
+Your type check, your lint and your formatter read every file in your app, and the copy is now one of them. From release 0.12.0 the pull prints a line for each one that would read it. When your `tsconfig.json` takes in the whole folder, as a new Next.js app's does, it is `wxbase` in `exclude`:
 
 ```json
 "exclude": ["node_modules", "wxbase"]
 ```
 
-What you import from it is still checked. Without this, the type check asks for `@playwright/test`, which only the base's test kit uses.
+What you import from it is still checked. Without this, the type check asks for `@playwright/test`, which only the base's test kit uses. Your `lib` has to be `esnext`, or `ES2023` or later.
 
 ## 3. Your CSS
 
-These two lines are the whole of it. Your own rules come after them.
+In a new app these two lines are the whole of it. Your own rules come after them. **Not in the sheet of pages you already have:** the base's theme replaces every other one in the same sheet.
 
 ```css
 @import "tailwindcss";
@@ -84,7 +86,27 @@ In Next.js, do it in `app/layout.tsx`. Put the colors in the head too, so they a
 </html>
 ```
 
+**Do pages from before WX keep light or dark in the browser's storage?** From release 0.12.0 one line makes both sides one: their key, and their words for light, dark and the system. Give it to the tag and to `AppMount`:
+
+```tsx
+import { firstLookTag, type OwnMode } from "@wxbase/tokens";
+
+const ownMode: OwnMode = { key: "your.theme", light: "day", dark: "night", system: null };
+
+<script src="/first-look.js" {...firstLookTag({ app: "start", ownMode })} />
+<AppMount ownMode={ownMode} /* and the rest */ />
+```
+
+`system` is `null` when those pages keep nothing for a person who goes by the computer. Copy `first-look.js` again if yours is older than 0.12.0.
+
 **If your app has a content policy,** the file works under `script-src 'self'`. To write the script into the page and save a request, use the words `firstLook` from `@wxbase/tokens`, and put `firstLookHash` in the policy. A policy that takes neither refuses the script. The page then works as before, light first.
+
+**If the policy is strict, with a nonce for each page,** it refuses the colors too, and WX comes up with none. So:
+
+- Give the page's nonce to every tag here: the `<style>` and the `<script>`. In Next.js each of them also gets `suppressHydrationWarning`.
+- Draw every WX page on your server for each visit. In Next.js, reading the nonce with `headers()` does that. A page built ahead has no nonce, and nothing on it runs.
+
+**If your app sends people who are not signed in to a login page,** its guard sends `/first-look.js` there too. Add it to what your guard lets through.
 
 ## 6. The React compiler
 
@@ -112,6 +134,7 @@ It is not required. The base is written for it, so turn it on if you can. In Nex
 | `asks`, for a press on many things | Name a few in its words, and how many more. Put your app's name or a rule's on the draft, never the person's own. Nobody reviews their own draft, so with their name on it they could never say yes. |
 | `changed` | Say `{ list }` when a list has changed. The page reads it again and moves no row under the person. |
 | A row that leads out | `opens: { address }`, https only. Any other address fails the whole page of rows. |
+| A row that opens one of your app's own pages from before WX | `opens: { page: "/boats/12" }`. It begins with one slash and stays on your app's own address. Any other fails the whole page of rows. It opens in the same tab and can't be ticked. Give that page a link back to WX. |
 | What an act, a run or a history line `says` | A whole sentence, with its full stop. The page puts "Done by you." before an act's. |
 | Undo | The Work pane shows it beside a history line that has its `act` and a `takeBack` of undo. Once it is undone, answer that line with a `takeBack` of none. |
 | `refused` from an act | The page says why. The card stays, with no tick. |

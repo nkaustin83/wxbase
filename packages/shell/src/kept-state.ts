@@ -8,7 +8,7 @@ import type { AppStore } from "./kept-keys";
 
 /** How one list tells the server of a change here, and hears of one from there. */
 export type Follow = { changed: (before: unknown, after: unknown) => void; listen: (f: () => void) => () => void };
-export type KeptThing<T> = { key: string; read: () => T; write: (value: T) => void; follow?: Follow | undefined };
+export type KeptThing<T> = { key: string; read: () => T; write: (value: T) => void; follow?: Follow | undefined; /** Step 2.45: a key of the app's own that says a part of it, as the browser names it. */ also?: string | undefined };
 
 /** What is kept, and a way to change it. `kept` is made once for the mount's life. */
 export function useKept<T>(local: AppStore, kept: KeptThing<T>): [T, (change: (now: T) => T) => void] {
@@ -24,12 +24,18 @@ export function useKept<T>(local: AppStore, kept: KeptThing<T>): [T, (change: (n
   useEffect(() => {
     // The key is null when a person clears the browser's storage.
     const on = (e: StorageEvent) => {
-      if (e.key === null || local.own(e.key) === kept.key) setValue(kept.read());
+      if (e.key === null || local.own(e.key) === kept.key || e.key === kept.also) setValue(kept.read());
+    };
+    // Step 2.45: a page the browser brings back whole, as Back does, heard nothing while it was away.
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) setValue(kept.read());
     };
     window.addEventListener("storage", on);
+    window.addEventListener("pageshow", back);
     const stop = kept.follow?.listen(() => setValue(kept.read()));
     return () => {
       window.removeEventListener("storage", on);
+      window.removeEventListener("pageshow", back);
       stop?.();
     };
   }, [local, kept]);

@@ -1,7 +1,8 @@
-import { isOutsideAddress, type Opens, type Ref } from "@wxbase/contracts";
+import { isOutsideAddress, isOwnPage, type Opens, opensRecord, type Ref } from "@wxbase/contracts";
 import { cx } from "@wxbase/ui";
 import { createContext, type MouseEvent, type ReactNode, use } from "react";
-import { opensRef } from "./opens";
+import { opensKey, opensRef } from "./opens";
+import { Sentences } from "./sentences";
 
 /**
  * Step 2.20, planning's change C4: who opens a page outside the app. A browser opens it in a new tab. In a desktop window the
@@ -33,24 +34,47 @@ export const LeadsOut = ({ address, className }: { address: string; className?: 
   </span>
 );
 
+/**
+ * Step 2.44: the mark on a row that opens one of the app's own pages from before WX. The person stays in the app and in this tab, so it is
+ * not the mark of a way out. It stands well clear of the value: "Closed older page" close together reads as one thing.
+ */
+export const OwnPageMark = ({ className }: { className?: string }) => (
+  <span data-own-page-mark="" className={cx("text-xs whitespace-nowrap text-text-2", className)}>
+    older page <span aria-hidden="true">→</span>
+  </span>
+);
+
 const NOTHING = () => undefined;
 
 /**
- * What a row is pressed on: its record, which opens as a float, or a page outside, in a new tab. The address is checked again as it is
- * drawn, so one that is not https is never a link. Rows S5 and A5.
+ * What a row is pressed on: its record, which opens as a float, a page outside, in a new tab, or one of the app's own pages from before WX,
+ * in this tab. An address is checked again as it is drawn, so one that breaks its rule is never a link. Rows S5 and A5.
+ *
+ * `says` is what the row says, for a screen reader. A link's own name takes the place of the words in it, so it always carries them. Step
+ * 2.44: it was left out in a long list, and every row that led outside was read as the same one. `plain`: a button is read by its words.
  */
-export function RowOpens({ opens, says, onOpen, className, children }: { opens: Opens; /** What the row says, for a screen reader. Left out, a button is read by its own words. */ says?: string | undefined; onOpen: (r: Ref, from: DOMRect) => void; className: string; children: ReactNode }) {
+export function RowOpens({ opens, says, plain, onOpen, className, children }: { opens: Opens; says: string; plain?: boolean; onOpen: (r: Ref, from: DOMRect) => void; className?: string; children: ReactNode }) {
   const address = "address" in opens ? opens.address : "";
   const out = useOutside(address);
-  if (!("address" in opens))
+  const row = cx("wx-btn text-left", className);
+  if (opensRecord(opens))
     return (
-      <button type="button" data-row="" ref={opensRef(opens)} onClick={(e) => onOpen(opens, e.currentTarget.getBoundingClientRect())} aria-label={says === undefined ? undefined : `${says}. Opens ${opens.label}.`} className={cx("wx-btn text-left", className)}>
+      <button type="button" data-row="" ref={opensRef(opens)} onClick={(e) => onOpen(opens, e.currentTarget.getBoundingClientRect())} aria-label={plain ? undefined : `${says}. Opens ${opens.label}.`} className={row}>
         {children}
       </button>
     );
+  const link = cx(row, "text-inherit no-underline");
+  if ("page" in opens)
+    return isOwnPage(opens.page) ? (
+      <a href={opens.page} data-row="" data-own-page="" aria-label={`${says}. Opens an older page, in this tab.`} className={link}>
+        {children}
+      </a>
+    ) : (
+      <span className={className}>{children}</span>
+    );
   if (!isOutsideAddress(address)) return <span className={className}>{children}</span>;
   return (
-    <a href={address} target="_blank" rel="noopener noreferrer" data-row="" data-outside="" onClick={out.onClick ?? NOTHING} aria-label={`${says === undefined ? "" : `${says}. `}Leads to ${siteOf(address)}, and ${out.says}.`} className={cx("wx-btn text-left text-inherit no-underline", className)}>
+    <a href={address} target="_blank" rel="noopener noreferrer" data-row="" data-outside="" onClick={out.onClick ?? NOTHING} aria-label={`${says}. Leads to ${siteOf(address)}, and ${out.says}.`} className={link}>
       {children}
     </a>
   );
@@ -63,10 +87,30 @@ export const RowName = ({ label, line, className }: { label: string; line?: stri
     {line ? <span className="block text-xs text-text-2">{line}</span> : null}
   </span>
 );
-/** What stands after a row's value: where it leads, for one that leads out. */
-export const RowLeads = ({ opens }: { opens: Opens }) => ("address" in opens && isOutsideAddress(opens.address) ? <LeadsOut address={opens.address} className="ml-2" /> : null);
+/**
+ * A row's value, and at the row's end where it leads: the site, for one that leads out, or the mark of the app's own older page. Step 2.47:
+ * the mark stood right after the value, so in a list no two were in line, and "B 12. In" with "older page" read as one phrase.
+ */
+export function RowValue({ words, opens, className, ...rest }: { words: string; opens: Opens; className?: string } & Record<`data-${string}`, string>) {
+  const end = "ml-auto shrink-0";
+  const leads = "address" in opens ? isOutsideAddress(opens.address) && <LeadsOut address={opens.address} className={end} /> : "page" in opens && isOwnPage(opens.page) && <OwnPageMark className={end} />;
+  if (!leads)
+    return (
+      <span {...rest} className={cx("wrap-anywhere", className)}>
+        <Sentences words={words} />
+      </span>
+    );
+  return (
+    <span {...rest} className={cx("flex items-baseline gap-4 wrap-anywhere", className)}>
+      <span className="min-w-0">
+        <Sentences words={words} />
+      </span>
+      {leads}
+    </span>
+  );
+}
 
 /** A row's own key: two rows of one name, or two that open one thing, are told apart by the app's id. */
-export const rowKey = (r: { id?: string | undefined; label: string; opens: Opens }): string => r.id ?? `${r.label}${"address" in r.opens ? r.opens.address : `${r.opens.app}/${r.opens.type}/${r.opens.id}`}`;
-/** The record a row opens, or null for one that leads out. */
-export const recordOpened = (o: Opens): Ref | null => ("address" in o ? null : o);
+export const rowKey = (r: { id?: string | undefined; label: string; opens: Opens }): string => r.id ?? `${r.label}${opensKey(r.opens)}`;
+/** The record a row opens, or null for one that opens a page. */
+export const recordOpened = (o: Opens): Ref | null => (opensRecord(o) ? o : null);

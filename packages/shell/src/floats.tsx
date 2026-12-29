@@ -10,7 +10,7 @@ import { TalkMark } from "./talk";
 import { useFitWidth } from "./fit-width";
 import { SectionWords } from "./long";
 import { opensRef } from "./opens";
-import { recordOpened, RowLeads, RowName, RowOpens, rowKey } from "./outside";
+import { recordOpened, RowName, RowOpens, RowValue, rowKey } from "./outside";
 import { Sentences } from "./sentences";
 import { FloatGuard } from "./stopped";
 import type { RailItem } from "./rail";
@@ -377,7 +377,7 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
               <li key={rowKey(r)} className="relative col-span-full grid grid-cols-subgrid items-center border-b border-border last:border-b-0">
                 <RowOpens opens={r.opens} says={`${r.label}: ${r.value}`} onOpen={onOpen} className="col-span-3 grid grid-cols-subgrid py-1 hover:bg-bg-2">
                   <RowName label={r.label} line={r.line} className="pr-4 wrap-anywhere" />
-                  <span className="text-text-2 wrap-anywhere"><Sentences words={r.value} /><RowLeads opens={r.opens} /></span>
+                  <RowValue words={r.value} opens={r.opens} className="text-text-2" />
                 </RowOpens>
                 {/* Row S7e: the speech mark sits beside the row's own button, on a row that names its thing by its name. */}
                 <RowMarks label={r.label} opens={r.opens} />

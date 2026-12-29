@@ -132,7 +132,12 @@ export function startSeam(): MountSeam {
 
     // What happened. Given a pointer, only what happened to that one thing.
     async history(_asking, about) {
-      return trail.filter((h) => !about || h.job === about.id).map(({ job: _job, ...line }) => line);
+      return trail.filter((h) => !about || h.job === about.id).map((h) => {
+        // The job is this file's own word. A line on the page has none.
+        const line: HistoryEntry & { job?: string } = { ...h };
+        delete line.job;
+        return line;
+      });
     },
     async runs() {
       return runs.map((r) => r.run);

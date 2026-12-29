@@ -190,9 +190,31 @@ export type Count = z.infer<typeof Count>;
  */
 export const OutsideAddress = z.url({ protocol: /^https$/, error: "a row leads out to a web page, https only" });
 export const isOutsideAddress = (s: string): boolean => OutsideAddress.safeParse(s).success;
-/** What a row opens: a record, which opens as a float, or a page outside, like a commit on GitHub. It is never nothing, row S5. */
-export const Opens = z.union([Ref, z.strictObject({ address: OutsideAddress })]);
+/** Any site at all. An address that is still on it, once a browser's rules have read it, is on the app's own. */
+const HERE = "https://app.invalid";
+const staysHere = (s: string): boolean => {
+  try {
+    return new URL(s, HERE).origin === HERE;
+  } catch {
+    return false;
+  }
+};
+/**
+ * Step 2.44, row S5, Nate's pick of Dec 28, "Yes, in the same tab": one of the app's own pages from before WX, by its address in the
+ * app, like /boats/12. It begins with one slash and holds no backslash. Those words alone are not enough: a browser drops a tab or a
+ * line break, so a slash, a tab and a slash is a way out of the app. So it is read as a browser reads it, and must still be on the
+ * app's own site.
+ */
+export const OwnPage = z.string().refine((s) => /^\/(?!\/)/.test(s) && !s.includes("\\") && staysHere(s), { error: "a row opens one of the app's own pages by its address in the app, like /boats/12" });
+export const isOwnPage = (s: string): boolean => OwnPage.safeParse(s).success;
+/**
+ * What a row opens: a record, which opens as a float, a page outside, like a commit on GitHub, or one of the app's own pages from
+ * before WX. It is never nothing, row S5.
+ */
+export const Opens = z.union([Ref, z.strictObject({ address: OutsideAddress }), z.strictObject({ page: OwnPage })]);
 export type Opens = z.infer<typeof Opens>;
+/** Whether a row opens a record. Only such a row can be ticked, since an act needs a record. */
+export const opensRecord = (o: Opens): o is Ref => "id" in o;
 
 /**
  * One labeled value, and what it opens. Row S5, as amended Dec 4: every row opens a float.

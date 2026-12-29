@@ -1,18 +1,17 @@
 // Step 2.20, rows S5, S14 and J4: a long list as a person sees it. What is set stands over it and can be taken off there. The rows
 // come a page at a time. What is new waits for a press. Rows can be ticked, and what can be done to them stands under the list, so
 // no row moves when the first is ticked. list-rows.ts holds the rules.
-import type { Action, Count, DayRange, ListFilter, ListPart, ListRow, ListSet, Ref, Sentence } from "@wxbase/contracts";
+import { type Action, type Count, type DayRange, type ListFilter, type ListPart, type ListRow, type ListSet, opensRecord, type Ref, type Sentence } from "@wxbase/contracts";
 import { Button, cx, Fold, Notice } from "@wxbase/ui";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formKey, type Inputs, type Pressed, RecordActions } from "./form";
 import { CollectionFrame, FilterDoorButton } from "./layouts";
-import { isRef, type KeptRows, listKey, type ListNow, type ListStore, MOST_TICKED, type News, PER, rowsShown, type Short, type Stretch, tickedRefs } from "./list-rows";
+import { type KeptRows, listKey, type ListNow, type ListStore, MOST_TICKED, type News, PER, rowsShown, type Short, type Stretch, tickedRefs } from "./list-rows";
 import { notUsed, partsOf, withFilter, withGroup, withSort } from "./list-set";
 import { Said } from "./mention";
 import { NotRead } from "./not-read";
 import { NoteMark } from "./notes";
-import { recordOpened, RowLeads, RowOpens } from "./outside";
-import { Sentences } from "./sentences";
+import { recordOpened, RowOpens, RowValue } from "./outside";
 import { SettingsChoice } from "./settings-panel";
 import { TalkMark } from "./talk";
 import { useUnsentPlaces } from "./unsent";
@@ -171,7 +170,7 @@ const newsWords = (w: News): string => {
 function Head({ n, store, onSet }: { n: ListNow; store: ListStore; onSet: (set: ListSet) => void }) {
   const page = n.page;
   const rows = rowsShown(n);
-  const can = rows.filter((r) => isRef(r.opens));
+  const can = rows.filter((r) => opensRecord(r.opens));
   const every = can.length > 0 && can.slice(0, MOST_TICKED).every((r) => n.ticked.has(r.id));
   const some = !every && can.some((r) => n.ticked.has(r.id));
   const parts = page ? partsOf(setShown(n), page) : [];
@@ -259,17 +258,15 @@ function Row({ r, many, ticked, gone, store, onOpen }: RowProps) {
       ) : (
         <span />
       )}
-      <RowOpens opens={r.opens} onOpen={onOpen} className="wx-ring-in col-span-3 grid grid-cols-subgrid items-baseline py-2 @max-wide:flex @max-wide:flex-wrap @max-wide:gap-x-2">
-        <span className="min-w-0 pr-3 pl-3 @max-wide:basis-full">
+      {/* Step 2.44: on a narrow stage the row holds the space at its left, so words that wrap under the stage start where the name does. */}
+      <RowOpens opens={r.opens} says={`${r.label}${r.line ? `, ${r.line}` : ""}: ${r.value}`} plain onOpen={onOpen} className="wx-ring-in col-span-3 grid grid-cols-subgrid items-baseline py-2 @max-wide:flex @max-wide:flex-wrap @max-wide:gap-x-2 @max-wide:pl-3">
+        <span data-list-name="" className="min-w-0 pr-3 pl-3 @max-wide:basis-full @max-wide:pl-0">
           <span className="line-clamp-2 wrap-anywhere">{r.label}</span>
           {r.line ? <span className="block text-xs text-text-2 wrap-anywhere">{r.line}</span> : null}
           {gone ? <span data-list-gone="" className="block text-xs text-attn">No longer in this list</span> : null}
         </span>
-        <span className={cx("@max-wide:pl-3", r.stage && "pr-3 @max-wide:pr-0", !r.stage && "@max-wide:hidden")}>{r.stage ? <StageTag stage={r.stage} /> : null}</span>
-        <span className={cx("pr-3 text-text-2 wrap-anywhere @max-wide:text-xs", !r.stage && "@max-wide:pl-3")}>
-          <Sentences words={r.value} />
-          <RowLeads opens={r.opens} />
-        </span>
+        <span className={r.stage ? "pr-3 @max-wide:pr-0" : "@max-wide:hidden"}>{r.stage ? <StageTag stage={r.stage} /> : null}</span>
+        <RowValue data-list-value="" words={r.value} opens={r.opens} className="pr-3 text-text-2 @max-wide:grow @max-wide:text-xs" />
       </RowOpens>
       {/* Row S7e: pressing the speech mark opens the row's channel. It sits beside the row's own button. */}
       {of ? (

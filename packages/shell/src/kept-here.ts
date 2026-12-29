@@ -8,6 +8,7 @@ import type { Follow } from "./kept-state";
 import { type Bit, type KeptBook, keptBook, type KeptPart } from "./kept-book";
 import { lastProjectPart, marksPart, notesPart, refsPart, settingsPart } from "./kept-parts";
 import { type KeptDoor, keptSync } from "./kept-sync";
+import { type OwnModeStore, withOwnMode } from "./own-mode";
 import { lastProjectKey, type ProjectNow, projectStore } from "./project";
 import { joinedVisits, type Visits, visitsKey, visitsPart, visitsStore } from "./visits";
 import { notesKey, notesStore, parseSettings, pinsKey, pinsStore, type Settings, settingsKey, settingsStore, trayKey, trayStore } from "./settings";
@@ -26,7 +27,7 @@ export type KeptHereOptions = {
   /** The lab's other data has marks of its own. */
   apart?: string | undefined;
   /** The settings the base keeps. Null when the app keeps them itself. */
-  settings: { ids: readonly string[]; fallback: Settings } | null;
+  settings: { ids: readonly string[]; fallback: Settings; own?: OwnModeStore | null | undefined } | null;
   /** The project the page is in, with the ones this person has now. One the app took away is not sent for. */
   project?: ProjectNow | null | undefined;
   now?: (() => number) | undefined;
@@ -36,6 +37,8 @@ export function keptHere({ door, asking, me, local, mine, apart, settings, proje
   const here = asking.project;
   const storeOf = (project: string | undefined): AppStore => (project === here ? mine : projectStore(local, project, false));
   const no = (key: string, p?: string) => storeOf(p).getItem(key) === null;
+  const settingsHere = settings ? settingsStore(local, settings.ids, settings.fallback) : null;
+  const ownMode = settingsHere && settings?.own ? withOwnMode(settingsHere, settings.own) : null;
   /** One person's lists on this device. Before a sign-in, that is the id the app gave to someone it did not know. */
   const listsOf = (user: string) => ({
     pins: { ...refsPart("pin"), read: (p) => pinsStore(storeOf(p)).read(user), missing: (p) => no(pinsKey(user), p), write: (p, v) => pinsStore(storeOf(p)).write(user, v) } satisfies KeptPart<Ref[]>,
@@ -44,13 +47,13 @@ export function keptHere({ door, asking, me, local, mine, apart, settings, proje
     marks: { ...marksPart, read: (p) => marksStore(storeOf(p)).read(marksKey(user, apart)), write: (p, v) => marksStore(storeOf(p)).write(marksKey(user, apart), v) } satisfies KeptPart<BriefMarks>,
     // Step 2.24: where they were last, on each device. It is the person's, in every project.
     visits: { ...visitsPart, read: () => visitsStore(local).read(user), missing: () => local.getItem(visitsKey(user)) === null, write: (_p, v) => visitsStore(local).write(user, v) } satisfies KeptPart<Visits>,
-    ...(settings
+    ...(settings && settingsHere
       ? {
           settings: {
-            ...settingsPart(settings.fallback, (raw) => parseSettings(raw, settings.ids, settings.fallback)),
-            read: () => settingsStore(local, settings.ids, settings.fallback).read(user),
+            ...settingsPart(settings.fallback, (raw) => parseSettings(raw, settings.ids, settings.fallback), !!ownMode),
+            read: () => (ownMode ?? settingsHere).read(user),
             missing: () => local.getItem(settingsKey(user)) === null,
-            write: (_p, v) => settingsStore(local, settings.ids, settings.fallback).write(user, v),
+            write: (_p, v) => (ownMode ? ownMode.take(user, v) : settingsHere.write(user, v)),
           } satisfies KeptPart<Settings>,
         }
       : {}),

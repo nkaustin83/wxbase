@@ -1,0 +1,5 @@
+/* The WX pages' own sheet. source(none) and the last two lines keep your old pages' class names out of it. */
+@import "tailwindcss" source(none);
+@import "@wxbase/shell/all.css";
+@source "./";
+@source "../app/(wx)";

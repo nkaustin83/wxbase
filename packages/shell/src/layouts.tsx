@@ -8,7 +8,7 @@ import { Sentences } from "./sentences";
 import { SectionWords } from "./long";
 import { moreRef } from "./more-right";
 import { opensRef } from "./opens";
-import { RowLeads, RowName, RowOpens, rowKey } from "./outside";
+import { RowName, RowOpens, RowValue, rowKey } from "./outside";
 import { Stopped, type WayBack } from "./stopped";
 import { OnStrip, StageScrolls, useFilterDoor, useStripSlot, useStripWay } from "./strip";
 import { keepClear } from "./stuck";
@@ -500,7 +500,7 @@ export function RecordFrame({
                   <RowOpens opens={r.opens} says={`${r.label}: ${r.value}`} onOpen={onOpen} className="wx-ring-in col-span-full grid grid-cols-subgrid px-3 py-2 text-sm hover:bg-bg-2">
                     <RowName label={r.label} line={r.line} className="pr-4 text-text-2 wrap-anywhere" />
                     {/* Step 2.21: its value takes the last two columns. In the middle one alone, a long value ran 1 px past its row. */}
-                    <span className="col-span-2 wrap-anywhere"><Sentences words={r.value} /><RowLeads opens={r.opens} /></span>
+                    <RowValue words={r.value} opens={r.opens} className="col-span-2" />
                   </RowOpens>
                 </li>
               ))}

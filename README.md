@@ -8,6 +8,10 @@ Lines is the first app built on it: [www.p-lines.co](https://www.p-lines.co).
 
 An app takes the base as a read-only copy. It keeps one script and one lock in git.
 
+**Does your app have pages already?** Start with [its own guide](packages/shell/start/into-an-app-with-screens.md), not with the steps below. Your old pages stay as they are. It moves them first, and has these steps in its own order.
+
+For a new app:
+
 1. Copy `tools/base/pull.mjs` from this repo into your app, as `tools/pull.mjs`. It runs alone, with only Node and git.
 2. Make your app's `package.json` and its lock file first, if it is new. With neither, the pull writes for pnpm, so an npm app adds `--manager npm`. Then pull the base:
 
@@ -26,7 +30,7 @@ An app takes the base as a read-only copy. It keeps one script and one lock in g
    ```
 
    It fails on a changed, added, or missing file. It needs only Node, so it can run before an install.
-5. **Draw the page.** Follow [packages/shell/start](packages/shell/start/README.md), which is in your copy too. It is the smallest app that draws the whole workspace: two files to copy, two lines of CSS, and how the page reads what you give it.
+5. **Draw the page.** Follow [packages/shell/start](packages/shell/start/README.md), the smallest app that draws the whole workspace: two files to copy, two lines of CSS, and how the page reads what you give it. It is in your copy too.
 
 Never edit the copy. What an app adds comes through a door, and each is a prop of `AppMount`: the engine's adapter (`seam`), its places and layouts (`places`), its own surfaces (`surfaces`), its dock plug (`plug`), its looks (`looks`), and what a person keeps (`kept`). A missing door is added to the base, as a release. Read `wxbase/README.md` after each pull. It says what an app has to know that is not a door.
 
@@ -58,6 +62,7 @@ What you take is your own copy. It isn't pinned after it lands, nothing updates 
 
 Each release has a 0.x number and an upgrade note for a build agent, in `releases/`. The second number moves for a change an app has to act on. The third moves for one it need not. Newest first:
 
+- [0.12.0](releases/0.12.0.md), Dec 28, 2026
 - [0.11.0](releases/0.11.0.md), Dec 28, 2026
 - [0.10.0](releases/0.10.0.md), Dec 27, 2026
 - [0.9.0](releases/0.9.0.md), Dec 24, 2026

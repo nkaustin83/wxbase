@@ -5,7 +5,7 @@
 // the lab now mounts it as any app does.
 import { type Act, type Action, type AgentPort, type PortDraft, type PortTurn, type Annotation, around, type Call, type Channel, type Context, type EntityView, type Card as FeedCard, type Feed, type Glance, type Heard, goneSays, type HistoryEntry, isGone, isNote, isPage, isPlace, type Line, noteRef, type Outcome, type Person, type Pointer, type Proposal, Ref, type Sentence, sharedWords, textOf, type UsageEvent } from "@wxbase/contracts";
 import { byBulk, hostHere, hostPort, type Reader, request, type Seam, seamPort } from "@wxbase/seam";
-import { looks as baseLooks, type Theme } from "@wxbase/tokens";
+import { looks as baseLooks, type OwnMode, type Theme } from "@wxbase/tokens";
 import { Button, Card, FoldKeep, foldMemory, Tag } from "@wxbase/ui";
 import { createContext, type ReactNode, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { agentAnswer } from "./agent-talk";
@@ -58,6 +58,7 @@ import { askKeeper, asksStore, isLong, liveWords, newTalkId, newTurnId, oneLine,
 import { FloatLayer, type Floats, floatsInRail, unsentInRail, useFloats, usePhone } from "./floats";
 import { type AppStore, appStore } from "./kept-keys";
 import { type Follow, useKept } from "./kept-state";
+import { type OwnModeStore, ownModeStore, withOwnMode } from "./own-mode";
 import type { KeptDoor } from "./kept-sync";
 import { useStaysCurrent } from "./stays-current";
 import { followOf, KeptContext, useKeptHere } from "./use-kept-here";
@@ -267,6 +268,12 @@ export type AppMountProps = {
    * for each person on the device, row L1, and puts the look on the page.
    */
   settings?: { value: Settings; onChange: (next: Partial<Settings>) => void } | undefined;
+  /**
+   * Step 2.45: for an app whose pages from before WX keep light or dark of their own, in the browser's storage. Their key then says it for
+   * both sides. WX reads it, a pick in Settings writes it, and it stays on this computer. Give `firstLookTag` the same one, for the first
+   * paint. With `settings`, the page around the mount keeps the mode, and this is not read.
+   */
+  ownMode?: OwnMode | undefined;
   /**
    * A second set of records the seam serves, like the lab's worst-case data. Words not sent and threads being started
    * belong to records, so each set keeps its own, row S7a.
@@ -629,11 +636,13 @@ function applyToPage(s: Settings, systemDark: boolean) {
  * A person's settings: the page's, when it keeps them, or kept by the mount for each person on the device, row L1, and
  * put on the page. A hook of its own: in the mount's one large part, the two React compilers kept these in different ways.
  */
-function useSettings(kept: AppMountProps["settings"], local: AppStore, looks: readonly Theme[], user: string, fallback: Settings, follow: Follow | undefined) {
+function useSettings(kept: AppMountProps["settings"], local: AppStore, looks: readonly Theme[], user: string, fallback: Settings, follow: Follow | undefined, ownMode: OwnModeStore | null) {
   // Step 2.12: a change made in another tab, or on another device, shows here too.
   const [thing] = useState(() => {
-    const s = settingsStore(local, looks.map((l) => l.id), fallback);
-    return { key: settingsKey(user), read: () => s.read(user), write: (v: Settings) => s.write(user, v), follow };
+    const plain = settingsStore(local, looks.map((l) => l.id), fallback);
+    const own = ownMode && withOwnMode(plain, ownMode);
+    const s = own ?? plain;
+    return { key: settingsKey(user), also: ownMode?.key, read: () => s.read(user), write: (v: Settings) => s.write(user, v), follow, keepMode: () => own?.keep(user) };
   });
   const [own, setOwn] = useKept(local, thing);
   const settings = kept ? kept.value : own;
@@ -645,6 +654,14 @@ function useSettings(kept: AppMountProps["settings"], local: AppStore, looks: re
   }, [ownLook, systemDark]);
   // Step 2.24: for the script in the page's head, which puts it on the next page before anything is drawn. first-look.js.
   const { look, mode, spacing } = settings;
+  // Step 2.45: what an older page kept is kept here too, so the last pick stays on the day those pages go.
+  useEffect(() => {
+    try {
+      thing.keepMode();
+    } catch {
+      // No room on the device. The app's own key still says it.
+    }
+  }, [thing, mode]);
   useEffect(() => {
     try {
       local.setItem(FIRST_LOOK, JSON.stringify({ look, mode, spacing }));
@@ -857,7 +874,7 @@ export function AppMount(props: AppMountProps) {
   );
 }
 
-function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent: agentName, chat: chatGiven, noAgent, places: given, pages, recordWaits, foot, surfaces, drafts: draftSurfaces, defaults, looks = baseLooks, store, settings: kept, kept: door, apart, plant, bench }: AppMountProps & { project: ProjectNow | null }) {
+function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent: agentName, chat: chatGiven, noAgent, places: given, pages, recordWaits, foot, surfaces, drafts: draftSurfaces, defaults, looks = baseLooks, store, settings: kept, ownMode, kept: door, apart, plant, bench }: AppMountProps & { project: ProjectNow | null }) {
   // The bench's parts, each read from the props as it is.
   const bar = bench?.bar;
   const benchSettings = bench?.settings;
@@ -892,6 +909,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // The person's settings: the page's, when it keeps them, or kept here for each person on the device, row L1.
   // Step 1.49, Lines' door 8: where a person not seen yet starts, the app's own defaults over the base's.
   const [fallback] = useState<Settings>(() => ({ ...defaultSettings, ...defaults }));
+  // Step 2.45: the older pages write to the browser's own storage, wherever the app has the mount keep things.
+  const [ownModeHere] = useState<OwnModeStore | null>(() => (ownMode && !kept ? ownModeStore(window.localStorage, ownMode, fallback.mode) : null));
   // Step 2.12, rows S7a, S8, S25 and S28: with the app's door, what this person keeps goes to its server too, and comes back.
   const { keep: following, late } = useKeptHere(door, project, () => ({
     asking,
@@ -899,10 +918,10 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     local,
     mine,
     apart,
-    settings: kept ? null : { ids: looks.map((l) => l.id), fallback },
+    settings: kept ? null : { ids: looks.map((l) => l.id), fallback, own: ownModeHere },
     project,
   }));
-  const { settings, change } = useSettings(kept, local, looks, user, fallback, followOf(following, "settings"));
+  const { settings, change } = useSettings(kept, local, looks, user, fallback, followOf(following, "settings"), ownModeHere);
   // Step 2.23: a chat that was open in the side pane is there again after a reload, so its pane is too.
   // Step 2.24: so is the pane by itself, on the tab and the run it was on. One the person had closed stays closed. On a phone an open
   // chat is the whole screen, so the pane stays away from it.
@@ -1053,6 +1072,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const [fireTalk] = useState(newTalkId);
   // What the last answer on the person's own plan used, for the work pane.
   const [planUsed, setPlanUsed] = useState<string | null>(null);
+  // Step 2.46: whether the last ask came back in words alone, whole, for the work pane.
+  const [onlyAnswered, setOnlyAnswered] = useState(false);
   // Row A1: an agent that answers in words, and does nothing, answers in one line at the dock.
   const [said, setSaid] = useState<string | null>(null);
   // Step 2.23: an answer to a fired ask that does not fit that one line, or did not reach its end. All of it waits in the chat, so
@@ -1268,6 +1289,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     setPending((all) => all.filter((x) => x.turn !== p.turn));
     if (dropped.current.delete(p.turn) && "says" in t) return;
     if ("says" in t && t.by) setPlanUsed(usedWords(t.by, t.used));
+    setOnlyAnswered("says" in t && !t.stopped && !t.broke);
     if (p.chat && !noChat && hasChat(p)) endInChat(p, t);
     else endAtDock(p, t);
   };
@@ -2612,6 +2634,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         events={work.events}
         result={work.result}
         effect={work.effect}
+        answered={onlyAnswered}
         outputs={work.outputs}
         trail={work.trail}
         canUndo={work.canUndo}

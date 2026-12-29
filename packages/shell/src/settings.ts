@@ -70,6 +70,17 @@ export function settingsStore(store: KeyStore, ids: readonly string[] = lookIds,
     write(user: string, s: Settings) {
       store.setItem(settingsKey(user), JSON.stringify(parseSettings(s, ids, fallback)));
     },
+    /** Step 2.45: keeps the mode alone. What this person never set stays unset, so the app's own start still holds for it. */
+    keepMode(user: string, mode: ModeSetting) {
+      let kept: Record<string, unknown> = {};
+      try {
+        const raw: unknown = JSON.parse(store.getItem(settingsKey(user)) ?? "{}");
+        if (raw && typeof raw === "object") kept = raw as Record<string, unknown>;
+      } catch {
+        // What is kept can't be read, so nothing of it is lost.
+      }
+      if (kept["mode"] !== mode) store.setItem(settingsKey(user), JSON.stringify({ ...kept, mode }));
+    },
     forget(user: string) {
       store.removeItem(settingsKey(user));
     },
