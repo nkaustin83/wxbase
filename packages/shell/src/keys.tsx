@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { CHAT_WORDS } from "./chat";
-import { MIC_KEY_DOES, MIC_KEYS, takenWords } from "./mic-keys";
+import { MIC_KEY_ALONE, MIC_KEY_DOES, MIC_KEYS, takenWords } from "./mic-keys";
+import { useNoOne } from "./no-one";
 import { Sentences } from "./sentences";
 import type { MicKeyId } from "./settings";
 
@@ -19,10 +20,13 @@ export type KeyRow = {
   in: readonly string[];
   /** Step 1.72: the key that holds the mic. Its press is the person's own pick in Settings, and a phone has none. */
   mic?: true;
+  /** Step 2.55: what it does where nothing can answer an ask, when that is not the same. */
+  alone?: string;
   /** Step 1.56, Lines' door 17: a key of the dock's chat alone. An app that leaves the chat out does not list it. */
   chat?: true;
 };
-export type KeyGroup = { where: string; rows: readonly KeyRow[] };
+/** `flow`, step 2.51: the keys of a Flow. An app that has none does not list them. */
+export type KeyGroup = { where: string; rows: readonly KeyRow[]; flow?: true };
 
 export const KEYS: readonly KeyGroup[] = [
   {
@@ -37,7 +41,7 @@ export const KEYS: readonly KeyGroup[] = [
       // oxlint-disable-next-line wx/no-chat -- a file's name, which the keys check reads, and the page never shows.
       { press: [["Esc"]], does: CHAT_WORDS.esc, codes: ["Escape"], in: ["chat.tsx"], chat: true },
       // Step 1.72, row A8. Handled by its place on the keyboard, not by a key's name, in mic-key.tsx.
-      { press: [], does: MIC_KEY_DOES, codes: [], in: [], mic: true },
+      { press: [], does: MIC_KEY_DOES, alone: MIC_KEY_ALONE, codes: [], in: [], mic: true },
       { press: [["Esc"]], does: "In the form of an action, put it away. Its words are kept.", codes: ["Escape"], in: ["form.tsx"] },
       { press: [["Ctrl", "Enter"]], does: "In the form of an action, send it.", codes: ["Enter"], in: ["form.tsx"] },
       { press: [["Menu"], ["Shift", "F10"]], does: "Open the menu right click opens, for what has focus. The browser sends these keys as a right click. In a box you type in, its own menu.", codes: [], in: [] },
@@ -86,7 +90,7 @@ export const KEYS: readonly KeyGroup[] = [
   },
   {
     where: "In the ask box",
-    rows: [{ press: [["Enter"]], does: "Send what you typed.", codes: ["Enter"], in: [] }],
+    rows: [{ press: [["Enter"]], does: "Send what you typed.", alone: "Says that there is no agent to ask yet. What you typed stays.", codes: ["Enter"], in: [] }],
   },
   {
     where: "On the mic",
@@ -106,6 +110,23 @@ export const KEYS: readonly KeyGroup[] = [
     rows: [
       { press: [["←"], ["→"]], does: "On a side, move it one step.", codes: ["ArrowLeft", "ArrowRight"], in: ["edge.tsx"] },
       { press: [["↑"], ["↓"]], does: "On its bottom, move it one step.", codes: ["ArrowUp", "ArrowDown"], in: ["edge.tsx"] },
+    ],
+  },
+  {
+    where: "In a Flow",
+    flow: true,
+    rows: [
+      { press: [["↑"], ["↓"]], does: "Move between the items of a step.", codes: ["ArrowUp", "ArrowDown"], in: ["flow-hold.ts"] },
+      { press: [["←"], ["→"]], does: "Go to the step before, or the next one.", codes: ["ArrowLeft", "ArrowRight"], in: ["flow-hold.ts", "flow-narrow.tsx"] },
+      { press: [["Home"], ["End"]], does: "Go to the first item of a step, or the last.", codes: [], in: [] },
+    ],
+  },
+  {
+    where: "On the handle that goes back in time",
+    rows: [
+      { press: [["←"], ["↓"]], does: "Go one change earlier.", codes: ["ArrowLeft", "ArrowDown"], in: ["time-handle.tsx"] },
+      { press: [["→"], ["↑"]], does: "Go one change later.", codes: ["ArrowRight", "ArrowUp"], in: ["time-handle.tsx"] },
+      { press: [["Home"], ["End"]], does: "Go as far back as it goes, or to now.", codes: [], in: [] },
     ],
   },
   {
@@ -159,7 +180,9 @@ function Press({ keys }: { keys: readonly string[] }) {
  * leaving every float under it as it was. It is the browser's own dialog, so it holds focus while open and gives it
  * back to where it was when it shuts.
  */
-export function KeysPage({ noChat = false, mic = "none" }: { noChat?: boolean | undefined; mic?: MicKeyId | undefined }) {
+export function KeysPage({ noChat = false, mic = "none", flow = false }: { noChat?: boolean | undefined; mic?: MicKeyId | undefined; flow?: boolean | undefined }) {
+  const noOne = useNoOne();
+  const does = (r: KeyRow) => (noOne && r.alone) || r.does;
   const micPress = MIC_KEYS[mic]?.press ?? null;
   const micTaken = takenWords(mic, "keys");
   const open = useSyncExternalStore(watch, () => page.open, () => false);
@@ -219,7 +242,7 @@ export function KeysPage({ noChat = false, mic = "none" }: { noChat?: boolean | 
         </button>
       </header>
       <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-3 overflow-auto px-3 py-3 text-sm">
-        {KEYS.map((g) => (
+        {KEYS.filter((g) => flow || !g.flow).map((g) => (
           <section key={g.where} data-key-group={g.where} className="col-span-full grid grid-cols-subgrid gap-y-1">
             <h3 className="col-span-full m-0 text-xs font-label text-text-2">{g.where}</h3>
             <dl className="col-span-full m-0 grid grid-cols-subgrid items-baseline gap-y-1">
@@ -234,7 +257,7 @@ export function KeysPage({ noChat = false, mic = "none" }: { noChat?: boolean | 
                     ))}
                   </dt>
                   <dd className="m-0">
-                    <Sentences words={r.mic && micTaken ? `${r.does} ${micTaken}` : r.does} />
+                    <Sentences words={r.mic && micTaken ? `${does(r)} ${micTaken}` : does(r)} />
                   </dd>
                 </div>
               ))}

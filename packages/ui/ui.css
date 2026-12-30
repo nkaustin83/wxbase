@@ -24,6 +24,11 @@
   outline-offset: calc((var(--wx-focus-width) + var(--wx-line)) * -1);
   box-shadow: none;
 }
+/* Step 2.56, row A14: a press took a person to this row. After a touch the browser shows no ring, so the row says it itself. */
+[data-taken] {
+  outline: var(--wx-focus-width) solid var(--wx-focus-ink);
+  outline-offset: calc((var(--wx-focus-width) + var(--wx-line)) * -1);
+}
 
 /* A menu holds focus while it is open, and its highlighted item shows where, so the menu's own box wears no ring. */
 [data-wx-menu]:focus-visible {
@@ -161,15 +166,20 @@
   }
 }
 
-/* Row L6: the reduced motion setting turns every one of these off. */
-@media (prefers-reduced-motion: reduce) {
-  .wx-btn,
-  .wx-fold-panel,
-  .wx-fold-mark::before,
-  .wx-float[data-grows] {
-    animation: none;
-    transition: none;
-  }
+/* Step 2.55, Nate's pick on scrollbar-stripe: "the look's own color and no track". It is written where a look is set, so a part of a
+   page in another look has that look's. */
+:root,
+[data-look] {
+  scrollbar-color: var(--wx-text-3) transparent;
+}
+
+/* Step 2.55, his pick on edge-strength: "Strong", for what a person can press or type in. A tag or a notice is neither, so its edge is
+   quiet, or it would look like a button. In a long list a plain tag has none: a box there says a person is needed, or how it ended. */
+.wx-still-edge {
+  border-color: color-mix(in srgb, var(--wx-text-2) 18%, var(--wx-border));
+}
+[data-list-row] .wx-still-edge {
+  border-color: transparent;
 }
 
 /* An icon, from Icon. Its size is a token, and it takes the ink of the words around it. */

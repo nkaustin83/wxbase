@@ -5,6 +5,7 @@ import { askSheet, useAskSheet } from "./ask-sheet";
 import { showKeys } from "./keys";
 import { CHAT_WORDS, ChatToggle, type Cut, cutWords } from "./chat";
 import { firstLine, lastWords, type LiveWords, useSoFar } from "./live";
+import { NO_ONE, submitOf, useNoAgent, useNoOne } from "./no-one";
 import { NoteSpot } from "./notes";
 import { usePhone } from "./phone";
 import { ASK_WORDS } from "./unsent";
@@ -50,10 +51,11 @@ export type TrayProps = {
  */
 export function Tray({ context, onChange, start, inSheet = false }: TrayProps & { inSheet?: boolean }) {
   const phone = usePhone();
+  const none = useNoAgent();
   const chips = chipsOf(context);
   if (phone && !inSheet) return null;
   return (
-    <ul aria-label="What the agent is looking at" data-tray="" className="m-0 flex min-w-0 list-none flex-wrap gap-2 p-0">
+    <ul aria-label={none ? "The tray" : "What the agent is looking at"} data-tray="" className="m-0 flex min-w-0 list-none flex-wrap gap-2 p-0">
       {chips.map((c) => (
         // Row S23: right click on a chip offers its one button, by the tray's own words. Step 1.30, Nate's note on
         // ask-sheet-rows: "Cut a chip's name with three dots so the chip and its x fit."
@@ -89,21 +91,24 @@ export function Tray({ context, onChange, start, inSheet = false }: TrayProps & 
 /** Step 2.25: a box offers the mic only where it can hear. It did beside a mic that could not. */
 const canTalk = (s: Speech): boolean => s.supported && !s.cannot;
 const askWords = (s: Speech, closed = false): string => (closed ? NO_ONE : canTalk(s) ? "Ask, or hold the mic and talk" : "Ask for something");
-/** Step 2.32: the box's own words where nothing can answer. Short, since a phone's box is about 20 letters wide. */
-const NO_ONE = "No agent to ask yet";
 
 /** Hold to talk, row A8. Step 1.29: on a phone, the bottom row's mic opens the ask sheet as it starts. */
 function Mic({ speech, opens = false, big = false }: { speech: Speech; opens?: boolean; big?: boolean }) {
   const { supported, listening, open, cannot, start, stop } = speech;
   // Step 2.25: filled only while it hears. It was filled from the press, so a person began to talk to a mic not yet open.
   const hears = listening && open && !cannot;
+  // Step 2.50: where nothing can answer, a hold that would fill the ask box says so. One that fills another field still talks into it.
+  const noOne = useNoOne();
+  const begin = (at: Element) => {
+    const into = opens ? "ask" : undefined;
+    if (noOne && speech.landsInAsk(into)) return noOne.tell(at);
+    if (opens) askSheet.show();
+    start(into);
+  };
   const holdKey = (e: KeyboardEvent<HTMLButtonElement>, down: boolean) => {
     if (e.key !== " " && e.key !== "Enter") return;
     e.preventDefault();
-    if (down && !e.repeat) {
-      if (opens) askSheet.show();
-      start(opens ? "ask" : undefined);
-    }
+    if (down && !e.repeat) begin(e.currentTarget);
     if (!down) stop();
   };
   return (
@@ -124,8 +129,7 @@ function Mic({ speech, opens = false, big = false }: { speech: Speech; opens?: b
             // A pointer the browser does not know cannot be captured. Talking still works.
           }
         }
-        if (opens) askSheet.show();
-        start(opens ? "ask" : undefined);
+        begin(e.currentTarget);
       }}
       onPointerUp={() => stop()}
       onPointerCancel={() => stop()}
@@ -273,6 +277,7 @@ export function AskBox(props: AskBoxProps) {
   const { value, onChange, onAsk, refused = null } = props;
   const phone = usePhone();
   const speech = useSpeech();
+  const noOne = useNoOne();
 
   useEffect(() => {
     const jump = (e: globalThis.KeyboardEvent) => {
@@ -288,8 +293,9 @@ export function AskBox(props: AskBoxProps) {
   if (phone && props.chat?.open) return <PhoneChatFoot value={value} onChange={onChange} onAsk={onAsk} refused={refused} tray={props.tray} who={props.who} note={props.note} onStop={props.onStop} chat={props.chat} aside={props.aside} speech={speech} onEscape={props.onEscape} quiet={props.quiet} />;
   if (phone) return <PhoneAsk {...props} speech={speech} />;
 
-  const send = (e: FormEvent) => {
+  const send = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (noOne) return noOne.tell(submitOf(e.currentTarget));
     if (value.trim()) onAsk(value.trim());
   };
   return (
@@ -391,6 +397,7 @@ type AskFieldsProps = { value: string; onChange: (v: string) => void; onAsk: (te
  */
 function AskFields({ value, onChange, onAsk, refused, tray, who, note, onStop, live, answer, chat, aside, closed, speech, inChat = false, onSent, onEscape, quiet }: AskFieldsProps & { inChat?: boolean; quiet?: boolean | undefined; onSent?: () => void; onEscape?: (() => void) | undefined }) {
   const field = useRef<HTMLTextAreaElement | null>(null);
+  const noOne = useNoOne();
   // It takes focus as it opens, for words typed. Opened by the mic held, it leaves focus on the mic, which must hear its
   // own release: the words come here when the hold ends, and the field takes focus then.
   const [openedListening] = useState(() => speech.listening || !!quiet);
@@ -412,8 +419,9 @@ function AskFields({ value, onChange, onAsk, refused, tray, who, note, onStop, l
     askSheet.hide();
     field.current?.focus({ preventScroll: true });
   }, [inChat, sheetAsked]);
-  const send = (e: FormEvent) => {
+  const send = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (noOne) return noOne.tell(submitOf(e.currentTarget));
     if (!value.trim()) return;
     onAsk(value.trim());
     onSent?.();

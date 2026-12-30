@@ -3,6 +3,7 @@ import { Button, cx } from "@wxbase/ui";
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { blocksOf, captionOf, type Cell, cellsOf, FIRST_PART, firstPart, isDrawing, type LongBlock, type LongItem, type Run, sentencesInRuns } from "./long-words";
 import { moreRef } from "./more-right";
+import { readAs, useReads } from "./reads";
 import { Sentences, Whole } from "./sentences";
 
 // Step 2.21, release 0.10.0: a section's long words and its pictures, on a record's page, in its float and in a preview. The
@@ -206,7 +207,7 @@ function Shown({ picture }: { picture: Seen }) {
   };
   if (lost || !isPictureSource(picture.src))
     return (
-      <div data-picture="lost" className="grid justify-items-start gap-1 rounded-sm border border-dashed border-border-2 px-3 py-2 text-text-2">
+      <div data-picture="lost" className="grid basis-full justify-items-start gap-1 rounded-sm border border-dashed border-border-2 px-3 py-2 text-text-2">
         <p className="m-0">
           <Sentences words="The picture did not load. This is what it shows." />
         </p>
@@ -224,7 +225,7 @@ function Shown({ picture }: { picture: Seen }) {
       </div>
     );
   return (
-    <figure data-picture={own ? "own" : "fits"} className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] justify-items-start gap-1">
+    <figure data-picture={own ? "own" : "fits"} className={cx("m-0 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] content-start justify-items-start gap-1", own && "basis-full")}>
       {/* At its own size it scrolls sideways in its box, and down with the page. Two ways down would hold a person in it. */}
       <div ref={moreRef} className={cx("max-w-full rounded-sm border border-border", own && "wx-ring-in w-full overflow-x-auto")} {...(own ? { tabIndex: 0, role: "group", "aria-label": "The picture, at its own size" } : {})}>
         <img
@@ -262,19 +263,25 @@ const keyOf = (p: Picture, i: number) => ("src" in p ? `${i}-${p.src}` : `held-$
 
 /** What a section holds before its rows: its long words, then its pictures. Null when it holds neither. */
 export function SectionWords({ of, className }: { of: Section; className?: string }) {
-  if (!of.text && !of.pictures?.length) return null;
+  const text = readAs(useReads(), of.text, of.detail);
+  if (!text && !of.pictures?.length) return null;
   return (
     <div data-section-words="" className={cx("col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 text-sm", className)}>
-      {of.text ? <LongWords text={of.text} /> : null}
-      {(of.pictures ?? []).map((p, i) =>
-        "src" in p ? (
-          <Shown key={keyOf(p, i)} picture={p} />
-        ) : (
-          <p key={keyOf(p, i)} data-picture="held" className="m-0 rounded-sm border border-dashed border-border-2 px-3 py-2 text-text-2 wrap-anywhere">
-            <Sentences words={p.heldBack} />
-          </p>
-        ),
-      )}
+      {text ? <LongWords text={text} /> : null}
+      {/* Step 2.49: two that fit beside each other stand so, like a before and an after. A wide one has the room to itself, as before. */}
+      {of.pictures?.length ? (
+        <div className="flex min-w-0 flex-wrap gap-3">
+          {of.pictures.map((p, i) =>
+            "src" in p ? (
+              <Shown key={keyOf(p, i)} picture={p} />
+            ) : (
+              <p key={keyOf(p, i)} data-picture="held" className="m-0 basis-full rounded-sm border border-dashed border-border-2 px-3 py-2 text-text-2 wrap-anywhere">
+                <Sentences words={p.heldBack} />
+              </p>
+            ),
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

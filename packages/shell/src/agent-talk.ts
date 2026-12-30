@@ -19,8 +19,9 @@ export function agentAnswer(about: readonly Seen[], doing: boolean): Sentence {
     if (!view) return `${ref.label} is gone, or the app cannot open it.`;
     const rows = view.sections.flatMap((s) => s.rows).map((r) => `${r.label}: ${r.value}`);
     // Step 2.21: its plain facts are said. Its long words are named, and not read out: they are on its page, whole.
-    const long = view.sections.filter((s) => s.text).map((s) => `${s.label ?? "Its long words"}: on its page, to read there`);
-    const all = [...(view.says ? [view.says.replace(/[.\s]+$/, "")] : []), ...rows, ...long];
+    const long = view.sections.filter((s) => s.text ?? s.detail).map((s) => `${s.label ?? "Its long words"}: on its page, to read there`);
+    const facts = view.says ?? view.detail;
+    const all = [...(facts ? [facts.replace(/[.\s]+$/, "")] : []), ...rows, ...long];
     return all.length ? `${ref.label} says: ${all.join(". ")}.` : `${ref.label} says nothing more than its name.`;
   });
   if (!parts.length) return "There is no record here for me to read.";

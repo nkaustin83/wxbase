@@ -10,6 +10,8 @@ import type { AppStore } from "./kept-keys";
 import { type Follow, useKept } from "./kept-state";
 import { onPhone } from "./phone";
 import { atStart, type Place } from "./places";
+import { useSeenHere } from "./seen-here";
+import type { KeyStore } from "./settings";
 import { closedMark, isWork, type LastPlace, lastPlaces, lastWordsOf, namesPlace, offerRest, toOffer, type Visited, visitKey, visitsKey, visitsStore, withVisit } from "./visits";
 
 /** Where a person is, as it is kept: the place, its name now, and what stands open beside it. */
@@ -22,6 +24,7 @@ export function spotOf(p: Place, name: string | null, beside: { project?: string
     layout: p.layout,
     ...(p.of ? { of: { app: p.of.app, type: p.of.type, id: p.of.id } } : {}),
     ...(p.set ? { set: p.set } : {}),
+    ...(p.open?.length ? { open: p.open } : {}),
     ...(beside.project === undefined ? {} : { project: beside.project }),
     ...(beside.run ? { run: beside.run } : {}),
     ...(beside.work ? { work: true as const } : {}),
@@ -36,6 +39,8 @@ const notForPage = (e: Event) => e instanceof KeyboardEvent && (e.ctrlKey || e.m
 
 type LeftOffOptions = {
   local: AppStore;
+  /** The tab's own store. */
+  tab: KeyStore;
   user: string;
   follow: Follow | undefined;
   spot: Spot | null;
@@ -45,13 +50,13 @@ type LeftOffOptions = {
   /** What the app has, so an address is read as the base wrote it. */
   has: { pages: boolean; lists: boolean };
 };
-export type LeftOff = { offer: LastPlace | null; close: () => void; last: readonly LastPlace[]; on: { device: string; phone: boolean } };
+export type LeftOff = { /** Step 2.52: when they were last on the Flow that is up, in milliseconds. */ seen: number | null; offer: LastPlace | null; close: () => void; last: readonly LastPlace[]; on: { device: string; phone: boolean } };
 
 /**
  * Keeps where this person is, and says where they were last. A tab opened clean writes nothing until they do something, so a new tab
  * does not hide the place it offers. The offer is made only there, and it is gone once they go anywhere.
  */
-export function useLeftOff({ local, user, follow, spot, here, may, has }: LeftOffOptions): LeftOff {
+export function useLeftOff({ local, tab, user, follow, spot, here, may, has }: LeftOffOptions): LeftOff {
   const [kept] = useState(() => {
     const s = visitsStore(local);
     return { key: visitsKey(user), read: () => s.read(user), write: (v: ReturnType<typeof s.read>) => s.write(user, v), follow };
@@ -68,6 +73,8 @@ export function useLeftOff({ local, user, follow, spot, here, may, has }: LeftOf
   const [write] = useState(() => (words: string) => {
     setVisits((all) => withVisit(all, device, phone, { ...(JSON.parse(words) as Spot), at: new Date().toISOString() }));
   });
+  // Before the visit below is written, since that one takes the place of the last.
+  const seen = useSeenHere({ key: here.layout === "flow" ? at : null, visits, read: kept.read, change: setVisits, device, tab, user });
   const words = spot ? JSON.stringify(spot) : null;
   useEffect(() => {
     if (moved && words) write(words);
@@ -112,6 +119,7 @@ export function useLeftOff({ local, user, follow, spot, here, may, has }: LeftOf
     latest.current = { words, offers };
   });
   return {
+    seen,
     offer: stands ? offered : null,
     close() {
       if (!offered) return;

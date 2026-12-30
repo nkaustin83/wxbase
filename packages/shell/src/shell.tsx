@@ -40,13 +40,17 @@ function useHeight(el: HTMLElement | null) {
   return h;
 }
 
-/** The five layouts, as planning named them. Row S14, as amended Dec 4. Row S3: a port adds no page, so these are the whole set. */
+/**
+ * The layouts, as planning named them. Row S14, as amended Dec 4. Row S3: a port adds no page, so these are the whole set. The sixth, a Flow,
+ * is step 2.51's, by the order Nate sent on Dec 29.
+ */
 export const layouts = [
   { id: "brief", name: "Brief" },
   { id: "collection", name: "Collection" },
   { id: "canvas", name: "Canvas" },
   { id: "run", name: "Run" },
   { id: "record", name: "Record" },
+  { id: "flow", name: "Flow" },
 ] as const;
 export type LayoutId = (typeof layouts)[number]["id"];
 
@@ -123,6 +127,8 @@ export type ShellProps = {
   phoneChat?: ReactNode;
   /** Step 1.56, Lines' door 17: the app leaves the dock's chat out, so the keys page does not list its key. */
   noChat?: boolean;
+  /** Step 2.51: this app has a Flow, so the page that lists the keys has a Flow's keys too. */
+  hasFlow?: boolean | undefined;
   /** Step 1.72, row A8: the key that holds the mic, for the keys page to list. None: the page lists none. */
   micKey?: MicKeyId;
   /**
@@ -217,7 +223,7 @@ export function ShellPage({ children }: { children: ReactNode }) {
   );
 }
 
-export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, micKey = "none", heading, headed = false, titled = false}: ShellProps) {
+export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, hasFlow, micKey = "none", heading, headed = false, titled = false}: ShellProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const frame = useFrame(frameRef);
   // A phone's frame, Nate's Dec 7 handoff: a top row, the strip, the page, and a bottom row. The rail opens from the
@@ -509,6 +515,8 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
         data-region="rail"
         className={cx(
           "flex min-h-0 flex-col gap-px overflow-y-auto border-r border-rail-border bg-rail-bg px-2 py-3 text-rail-text desk:col-start-1",
+          // Step 2.54: in Settings a pick can make its words shorter. The scrollbar keeps its room, or it goes and every choice jumps.
+          "has-[[data-setting]]:[scrollbar-gutter:stable]",
           // Nate on Dec 7: "The rail has tons of empty space in the upper half, clean that up." On a phone it is as tall
           // as what is in it, and no taller, and it rises from just above its button.
           drawn ? "absolute bottom-[var(--wx-bottom-h)] left-0 z-40 max-h-[calc(100%-var(--wx-bottom-h))] w-[84%] rounded-tr-lg border-t shadow-lifted" : "max-desk:hidden",
@@ -682,7 +690,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
           {sideShown ? edge("pane") : null}
         </>
       ) : null}
-      <KeysPage noChat={noChat} mic={micKey} />
+      <KeysPage noChat={noChat} mic={micKey} flow={hasFlow} />
     </div>
     </FilterDoor>
     </StripWays>

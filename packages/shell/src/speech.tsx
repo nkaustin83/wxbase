@@ -184,6 +184,8 @@ export type Speech = {
   writes: boolean;
   /** Puts the cursor where the words will land: the text field it is in, or the ask box. */
   place(into?: "ask"): Promise<void>;
+  /** Step 2.50: whether words said now would land in the ask box, and not in a field the person was in. */
+  landsInAsk(into?: "ask"): boolean;
   /** The ask box registers itself. Words go to the last text field a person was in, or here. */
   setAskField(el: Field | null): void;
 };
@@ -226,7 +228,9 @@ export function SpeechProvider({ recognizer, children }: { recognizer: Recognize
     for (let i = 0; i < 10 && !askField.current?.isConnected; i++) await new Promise((r) => requestAnimationFrame(r));
     askField.current?.focus();
   };
+  const fieldNow = (askOnly: boolean): Field | null => (!askOnly && lastField.current?.isConnected ? lastField.current : askField.current);
   const speech: Speech = {
+    landsInAsk: (into) => fieldNow(into === "ask") === askField.current,
     writes: !!recognizer?.writes,
     place,
     supported: recognizer !== null,
@@ -255,7 +259,7 @@ export function SpeechProvider({ recognizer, children }: { recognizer: Recognize
           setListening(false);
           setOpen(false);
           setWords("");
-          const target = !intoAsk.current && lastField.current?.isConnected ? lastField.current : askField.current;
+          const target = fieldNow(intoAsk.current);
           if (!target) return;
           if (final) insert(target, final);
           target.focus();

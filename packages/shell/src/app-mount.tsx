@@ -3,7 +3,7 @@
 // It owns the dock, the pane, the floats, getting around, what it keeps for each person on the device, the keys page, and
 // the error boundaries. An app changes it only through its inputs. The lab's page held all of this until step 1.45, and
 // the lab now mounts it as any app does.
-import { type Act, type Action, type AgentPort, type PortDraft, type PortTurn, type Annotation, around, type Call, type Channel, type Context, type EntityView, type Card as FeedCard, type Feed, type Glance, type Heard, goneSays, type HistoryEntry, isGone, isNote, isPage, isPlace, type Line, noteRef, type Outcome, type Person, type Pointer, type Proposal, Ref, type Sentence, sharedWords, textOf, type UsageEvent } from "@wxbase/contracts";
+import { type Act, type Action, type AgentPort, type PortDraft, type PortTurn, type Annotation, around, type Asking, type Call, type Channel, type Context, type EntityView, type Card as FeedCard, type Feed, type Glance, type Heard, goneSays, type HistoryEntry, isGone, isNote, isPage, isPlace, type Line, noteRef, type Outcome, type Person, type Pointer, type Proposal, Ref, type Sentence, sharedWords, textOf, type UsageEvent } from "@wxbase/contracts";
 import { byBulk, hostHere, hostPort, type Reader, request, type Seam, seamPort } from "@wxbase/seam";
 import { looks as baseLooks, type OwnMode, type Theme } from "@wxbase/tokens";
 import { Button, Card, FoldKeep, foldMemory, Tag } from "@wxbase/ui";
@@ -58,28 +58,34 @@ import { askKeeper, asksStore, isLong, liveWords, newTalkId, newTurnId, oneLine,
 import { FloatLayer, type Floats, floatsInRail, unsentInRail, useFloats, usePhone } from "./floats";
 import { type AppStore, appStore } from "./kept-keys";
 import { type Follow, useKept } from "./kept-state";
+import { oneRead } from "./one-read";
 import { type OwnModeStore, ownModeStore, withOwnMode } from "./own-mode";
 import type { KeptDoor } from "./kept-sync";
 import { useStaysCurrent } from "./stays-current";
 import { followOf, KeptContext, useKeptHere } from "./use-kept-here";
+import { LayerContext, type LayerDoor, openInFloat } from "./layers";
 import { CanvasFrame, GoneRecord, RecordFrame, RunFrame, UnreadRecord } from "./layouts";
 import { Mentions, Said } from "./mention";
 import { Sentences, Whole } from "./sentences";
 import { RightClick } from "./menu";
 import { KeptList, NoteBody, type NoteDraft, NotesContext, notesOn } from "./notes";
+import { FlowPlace, flowPart, useFlowSoon } from "./flow-late";
+import { flowStore } from "./flow-store";
 import { listStore } from "./list-rows";
 import { ListMenu, listScroll, LongList, useListPlace } from "./long-list";
 import { OutsideDoor, recordOpened } from "./outside";
+import { ReadsContext } from "./reads";
 import { atOnce, type Place, placeFromUrl, placeKey, placeMemory, usePlaces } from "./places";
 import { joinsBefore, type MountProjects, portIn, projectInUrl, type ProjectNow, projectStore, tabStore, useProject } from "./project";
 import { lineOf } from "./project-switch";
 import { type AppMark, Rail, type RailItem } from "./rail";
 import { leaveRail, showSettings } from "./rail-view";
-import { defaultSettings, type KeyStore, glanceStore, modeShown, notesKey, notesStore, pinsKey, pinsStore, railStore, roomsStore, type Settings, settingsKey, settingsStore, type StripWay, tradeStore, trayKey, trayStore, type Widths, widthsStore } from "./settings";
+import { defaultSettings, type FlowWay, flowWayStore, type KeyStore, glanceStore, modeShown, notesKey, notesStore, pinsKey, pinsStore, railStore, roomsStore, type Settings, settingsKey, settingsStore, type StripWay, tradeStore, trayKey, trayStore, type Widths, widthsStore } from "./settings";
 import { besidePage, Noted, PageFrame, pageGiven, pageOf, pagePlace, PageRows, pagesCount, pagesFound, type PlaceNote, type PlaceWaits, type RecordWaits, type SettingsPage, useRecordWaits, WaitingRecord, WaitsLine } from "./settings-pages";
 import { SettingsChoice, SettingsPanel } from "./settings-panel";
 import { type LayoutId, layouts, Shell, type ShellProps } from "./shell";
-import { MicKeyListener } from "./mic-key";
+import { MicKeyListener, WindowKeyListener } from "./mic-key";
+import { NoOneHere } from "./no-one";
 import { NotRead } from "./not-read";
 import { browserRecognizer, type Recognizer, SpeechProvider, useSpeech, windowRecognizer } from "./speech";
 import { GuardsContext, type Region, Stopped, type WayBack } from "./stopped";
@@ -105,6 +111,11 @@ export type MountApp = {
   mark: AppMark;
   /** The crumb's word between the app's name and the place, like Orders. None: the crumb has two. */
   section?: string | undefined;
+  /**
+   * Step 2.49, row L1: the app says things two ways, short and plain, and in full, by `detail` beside what it says. Settings then has the
+   * choice, Basic or Detail. The same choice stands on whatever is said two ways, with this or without it.
+   */
+  basicAndDetail?: boolean | undefined;
 };
 
 /**
@@ -143,8 +154,12 @@ export type MountPlace = {
    */
   list?: Pointer | undefined;
   /**
+   * Step 2.51: a Flow place's own Flow, read whole through the seam's `flow`. An app may have more than one, and each has an address of its own.
+   */
+  flow?: Pointer | undefined;
+  /**
    * Step 1.52, Lines' door 10: what a Collection says when its list has no rows, in the app's own
-   * words, as the Brief says "Nothing needs you right now." With none given, the base's own. Step 2.22: a Run place reads it too.
+   * words, as the Brief says "Nothing needs you right now." With none given, the base's own. Step 2.22: a Run place reads it too. Step 2.51: and a Flow with nothing in it.
    */
   empty?: string | undefined;
   /**
@@ -211,8 +226,8 @@ export type AppMountProps = {
   seam: MountSeam;
   /** The dock's agent, an AgentPort. None: every model is off, row J10, and the dock still asks through the seam. */
   plug?: AgentPort | undefined;
-  /** The agent's name, as talk and the dock's chat say it. */
-  agent: string;
+  /** The agent's name, as talk and the dock's chat say it. Step 2.55: an app with no agent leaves it out, and no name is shown. */
+  agent?: string | undefined;
   /**
    * Step 1.56, Lines' door 17: the dock's chat. The app's own words for it, its title and the prompt an empty one shows,
    * each the base's if left out. Or false, and the app has no chat: no button, no key, and a tag only asks. None: the
@@ -307,6 +322,8 @@ export type AppMountProps = {
 const NO_PLUG = "No agent is plugged in. An ask that names an action still works.";
 /** Step 2.22: and in an app that reads no ask by itself, so no ask works, the box says that. */
 const NO_READER = "No agent is plugged in, so nothing here can answer an ask yet.";
+/** Step 2.55: in the desktop window a person can turn the agent off. It is plugged in then, and not on. */
+const turnedOff = (words: string) => words.replace("plugged in", "on");
 /**
  * Step 1.81, row A1: whether the dock has no chat. The app left it out, or no agent is plugged in: no port at all, or one
  * that names its plug "none".
@@ -322,9 +339,12 @@ export const NO_AGENT_WORDS = "No agent is plugged in, so only an ask that names
  * with no reader of its own, where not even an ask that names an action works.
  */
 export const noAgentWords = (given?: string, reads = true) => (given?.trim() ? given.trim() : reads ? NO_AGENT_WORDS : NO_READER);
-/** Step 2.22: what the box says under it with no agent. In an app that reads no ask, the app's own words, or the base's. */
-export const noAgentNote = (given?: string, reads = true) => (reads ? NO_PLUG : noAgentWords(given, false));
+/** Step 2.22: what the box says under it with no agent. In an app that reads no ask, the app's own words, or the base's. `off`: the person turned it off. */
+export const noAgentNote = (given?: string, reads = true, off = false) => (off ? turnedOff(reads ? NO_PLUG : NO_READER) : reads ? NO_PLUG : noAgentWords(given, false));
 const readNothing: Reader = () => null;
+/** Step 2.49: no layer is open. One list, so nothing is drawn again for a new empty one. */
+const NO_LAYERS: readonly string[] = [];
+const layerDoor = (engine: Seam, asking: Asking): LayerDoor | null => (engine.layer ? async (of, layer, signal) => engine.layer?.(asking, { app: of.app, type: of.type, id: of.id }, layer, signal) : null);
 /** Row A10: who gave an answer and what it used, for its line in the chat, when it came from a plan of the person's own. */
 const signedBy = (t: { by?: string | undefined; used?: ChatLine["used"] | undefined }): Pick<ChatLine, "by" | "used"> => ({ ...(t.by ? { by: t.by } : {}), ...(t.used ? { used: t.used } : {}) });
 
@@ -538,7 +558,7 @@ const HOME: MountPlace = { id: "brief", name: "Needs you", layout: "brief", find
 const recordPlace = (of: Pointer | null | undefined): Place => (of ? { layout: "record", of } : { layout: "record" });
 /** A place as the stage goes to it. */
 // Step 1.47: a place that opens a draft has a pointer of its own, as Channels does, so it is never another Canvas place.
-const placeOf = (p: MountPlace): Place => (p.channels ? { layout: "collection", of: CHANNELS } : p.draft ? { layout: p.layout, of: { app: "wx", type: "draft", id: p.draft } } : p.of ? { layout: p.layout, of: p.of } : { layout: p.layout });
+const placeOf = (p: MountPlace): Place => (p.channels ? { layout: "collection", of: CHANNELS } : p.draft ? { layout: p.layout, of: { app: "wx", type: "draft", id: p.draft } } : p.flow && p.layout === "flow" ? { layout: "flow", of: p.flow } : p.of ? { layout: p.layout, of: p.of } : { layout: p.layout });
 /** Step 2.11: what the rail's line says for the project the page is in, when there are two or more. */
 const lineHere = (project: ProjectNow | null): string | null => {
   const now = project && project.all.length > 1 ? project.all.find((p) => p.id === project.id) : undefined;
@@ -568,6 +588,11 @@ const listsNamed = (all: readonly MountPlace[]): readonly MountPlace[] => {
 };
 /** A place with no name of its own: its layout, and what its list is set to. Outside the component, row P6. */
 const bareOf = (p: Place): Place => (p.set ? { layout: p.layout, set: p.set } : { layout: p.layout });
+/** Step 2.51: an address of a Flow the app does not name goes to its first, and to home when it has none. Outside the component, row P6. */
+const firstFlow = (all: readonly MountPlace[]): Place => {
+  const first = all.find((p) => p.layout === "flow" && p.flow);
+  return first ? placeOf(first) : { layout: "brief" };
+};
 /** Whether one of the app's places is the place with this key. Outside the component, row P6. */
 const isAt = (m: MountPlace, key: string) => placeKey(placeOf(m)) === key;
 /** Whether one of the app's places stands for a layout it shares, when the app did not name the place on screen. */
@@ -576,7 +601,7 @@ const standsFor = (m: MountPlace, layout: LayoutId) => m.layout === layout && m.
  * Step 1.58, Lines' door 18: a Canvas place the app named by its own pointer. It keeps that pointer, as a draft place
  * does, so a second Canvas place is never taken for the first. Step 2.20: so does a second list. Outside the component, row P6.
  */
-const isNamedPlace = (all: readonly MountPlace[], p: Place) => (p.layout === "canvas" || p.layout === "collection") && !!p.of && all.some((m) => m.layout === p.layout && !m.draft && !m.channels && isAt(m, placeKey(p)));
+const isNamedPlace = (all: readonly MountPlace[], p: Place) => (p.layout === "canvas" || p.layout === "collection" || p.layout === "flow") && !!p.of && all.some((m) => m.layout === p.layout && !m.draft && !m.channels && isAt(m, placeKey(p)));
 /** Step 1.58, Lines' door 20: the app's place a placeRef names, by its id. Outside the component, row P6. */
 const placeNamed = (all: readonly MountPlace[], r: Ref) => all.find((m) => m.id === r.id) ?? null;
 
@@ -618,7 +643,7 @@ const railOf = (p: MountPlace) => p.rail ?? (p.layout === "brief" ? "home" : "pl
  * runs. Each is current while the stage shows it. Outside the component, row P6.
  */
 const railItems = (all: readonly MountPlace[], where: "places" | "current", at: string, normal: (p: Place) => Place, goTo: (p: MountPlace) => void): RailItem[] =>
-  all.filter((p) => railOf(p) === where).map((p) => ({ id: p.id, label: p.name, glyph: where === "current" ? "▸" : "•", current: at === placeKey(normal(placeOf(p))), onSelect: () => goTo(p) }));
+  all.filter((p) => railOf(p) === where).map((p) => ({ id: p.id, label: p.name, glyph: where === "current" ? "▸" : "•", current: at === placeKey(normal(placeOf(p))), onSelect: () => goTo(p), ...(p.layout === "flow" ? { near: flowPart.get } : {}) }));
 
 /**
  * Puts a person's settings on the page, when the mount keeps them. A page that keeps them puts them there itself. Step
@@ -687,6 +712,7 @@ type SettingsValues = {
   page: string | null;
   openPage: (id: string) => void;
   app: string;
+  twoWays: boolean;
   foot: ((at: FootAt) => ReactNode) | undefined;
 };
 const SettingsValuesContext = createContext<SettingsValues | null>(null);
@@ -703,7 +729,7 @@ function SettingsHere() {
       {p.more ? p.more(p.at) : null}
     </>
   );
-  return <SettingsPanel hears={supported} inWindow={host !== null} settings={p.settings} onChange={p.change} looks={p.looks} more={more} />;
+  return <SettingsPanel hears={supported} inWindow={host !== null} settings={p.settings} onChange={p.change} looks={p.looks} more={more} twoWays={p.twoWays} />;
 }
 /** Step 2.14: the rail's foot, from the app. On a phone, a way to a page closes the rail, which is over it. */
 function FootHere() {
@@ -874,7 +900,7 @@ export function AppMount(props: AppMountProps) {
   );
 }
 
-function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent: agentName, chat: chatGiven, noAgent, places: given, pages, recordWaits, foot, surfaces, drafts: draftSurfaces, defaults, looks = baseLooks, store, settings: kept, ownMode, kept: door, apart, plant, bench }: AppMountProps & { project: ProjectNow | null }) {
+function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent: agentName = "Agent", chat: chatGiven, noAgent, places: given, pages, recordWaits, foot, surfaces, drafts: draftSurfaces, defaults, looks = baseLooks, store, settings: kept, ownMode, kept: door, apart, plant, bench }: AppMountProps & { project: ProjectNow | null }) {
   // The bench's parts, each read from the props as it is.
   const bar = bench?.bar;
   const benchSettings = bench?.settings;
@@ -979,12 +1005,14 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // The app's places. The Brief is the base's home, so an app that names none still has Needs you.
   const home = given.find((p) => p.layout === "brief") ?? HOME;
   const firstRecord = oneOf(given.find((p) => p.layout === "record" && p.of)?.of);
+  const ownRecords = given.flatMap((p) => (p.layout === "record" ? (oneOf(p.of) ?? []) : []));
   // Step 1.7. The Brief runs on the app's seam, so a verb acts through the seam. Row A2.
-  const [engine] = useState(() => seam);
+  // Step 2.53: an app that has `open` is asked once for all that a page asks for at once.
+  const [engine] = useState(() => oneRead(seam));
   const [hosted] = useState(() => {
     const how = { read: engine.read ?? readNothing, unread: noAgentWords(noAgent, !!engine.read) };
     const own = plug ?? seamPort(engine, how.read, { plug: "none", unread: how.unread });
-    const inWindow = host ? hostPort(engine, own, host, { ...how, shows: (ask) => showsOf(ask, engine) }) : null;
+    const inWindow = host ? hostPort(engine, own, host, { read: how.read, unread: turnedOff(how.unread), shows: (ask) => showsOf(ask, engine) }) : null;
     return { inWindow, port: portIn(inWindow ?? own, project?.id) };
   });
   const { port, inWindow } = hosted;
@@ -993,6 +1021,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const plan = planOf(who);
   const noAgentHere = !plan && (port.plug === "none" || who === "nobody");
   const noChat = neverChat || noAgentHere;
+  /** Step 2.50: nothing can answer an ask: no agent, and no reader of the app's own. Each door to an ask says so when pressed. */
+  const nobody = noAgentHere && !engine.read;
   const work = useWork(engine, asking, port, leftHere ?? undefined);
   // Step 1.71, row S8: the Brief's marks, kept on the device for each person, so a reload keeps Done, Later, and first.
   const [marksKept] = useState(() => {
@@ -1010,12 +1040,17 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // so, and a press reads it again.
   // Step 2.20: the list a Collection shows, read a page at a time when the app gives one, and what of it is ticked.
   const [rows] = useState(() => listStore(engine, asking));
-  const live = useStaysCurrent(engine, asking, marksKept, setMarks, rows);
+  // Step 2.51: the Flow the stage shows, held the same way.
+  const [flows] = useState(() => flowStore(engine, asking));
+  const live = useStaysCurrent(engine, asking, marksKept, setMarks, rows, flows);
+  // Step 2.56: what draws a Flow comes later. In an app that has one it is asked for once the page has its first answer and is at rest.
+  const hasFlow = !!engine.flow && given.some((p) => p.layout === "flow");
+  useFlowSoon(hasFlow && (!!live.feed || live.feedFailed));
   // Step 1.101, row J3: a card unfiled with nothing to take back is a decision, everywhere the feed is read.
   const feed = live.feed ? unfiledAsDecisions(live.feed.feed, marks.unfiled) : null;
   // Step 1.18, row S7e: channels. The app keeps the talk. A line that names this person joins Needs you, row L4.
-  // Row S7e: the agent answers in a channel or a thread when a person asks it there, for that person.
-  const talk = useTalk(engine, asking, { newId: newLineId, where: "web", agent: { actor: agent, answer: answerFrom(engine, asking, app.id, agent.name) }, marks: marksKept.read });
+  // Row S7e: the agent answers in a channel or a thread when a person asks it there, for that person. With no agent, no one does.
+  const talk = useTalk(engine, asking, { newId: newLineId, where: "web", agent: { actor: agent, answer: noAgentHere ? null : answerFrom(engine, asking, app.id, agent.name) }, marks: marksKept.read });
   const heardNow = talk.said;
   useEffect(() => {
     if (heardNow) setMarks((now) => settledByTalk(now, namedOf(heardNow.heard), heardNow.askedWith));
@@ -1293,18 +1328,6 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     if (p.chat && !noChat && hasChat(p)) endInChat(p, t);
     else endAtDock(p, t);
   };
-  // Row A8: the key for talking was pressed, from any program. The cursor goes in the ask box, unless it is in a text field, and then
-  // the window presses the computer's own voice typing.
-  const placeCursor = speech.place;
-  useEffect(
-    () =>
-      host?.hear((m) => {
-        if (!m || typeof m !== "object" || !("talk" in m)) return;
-        if (phoneNow()) askSheet.show();
-        void placeCursor().then(() => host.say({ say: "hear" })).catch(() => undefined);
-      }),
-    [host, placeCursor],
-  );
   useEffect(() => (host ? escapeIsTheBars(host) : undefined), [host]);
   // Release 0.11.0, row H1: in the desktop window the app's tab says how many things wait on the person, and whether it is at work.
   const firstOf = host ? firstWaits(feed, marks, namedOf(talk.heard)) : undefined;
@@ -1373,8 +1396,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // One form for each place: a Record with no record named is the first record, so it is one place, not two.
   // Step 1.47: a place that opens a draft keeps its pointer, as Channels does. Step 1.58, Lines' door 18: so does a Canvas
   // place the app named by its own pointer.
-  const normal = (p: Place): Place => (p.layout === "record" ? recordPlace(p.of ?? firstRecord) : isChannels(p) ? { layout: "collection", of: CHANNELS } : pageOf(p) !== null ? pageOrHome(pages, p) : isDraftPlace(p) || isNamedPlace(given, p) ? p : bareOf(p));
-  const [startPlace] = useState<Place>(() => normal(placeFromUrl(new URL(window.location.href), { layout: "brief" }, !!pages, !!engine.rows)));
+  const normal = (p: Place): Place => (p.layout === "record" ? recordPlace(p.of ?? firstRecord) : isChannels(p) ? { layout: "collection", of: CHANNELS } : pageOf(p) !== null ? pageOrHome(pages, p) : isDraftPlace(p) || isNamedPlace(given, p) ? p : p.layout === "flow" ? firstFlow(given) : bareOf(p));
+  const [startPlace] = useState<Place>(() => normal(placeFromUrl(new URL(window.location.href), { layout: "brief" }, !!pages, !!engine.rows, !!engine.flow)));
   const [memory] = useState(() => placeMemory(tab));
   const [folds] = useState(() => {
     const f = foldMemory();
@@ -1483,13 +1506,19 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   };
   // Step 1.69: the same reading, for Preview in the right click menu. One function for the mount's life, so a look reads once.
   const [readRecord] = useState(() => (p: Pointer) => engine.resolve(asking, p));
+  // Step 2.49: and for a layer that comes later. An app whose layers all come with the record gives no way to.
+  const [readLayer] = useState<LayerDoor | null>(() => layerDoor(engine, asking));
   const floats = useFloats(
     readRecord,
     {
       // A new thread's float is a draft, not a thing a person opens again, so it is not usage, row S10.
       open: (r) => (r.type === "new-thread" ? undefined : tally("open", r)),
       pin: (r, pinned) => tally(pinned ? "pin" : "unpin", r),
-      full: (r) => places.go({ layout: "record", of: r }),
+      // Step 2.49: the layers a person opened in the float are open on the page too.
+      full: (r) => {
+        const open = openInFloat(r, folds.opened());
+        places.go({ layout: "record", of: r, ...(open.length ? { open } : {}) });
+      },
       rail,
       tray: trayOf,
       find: showFind,
@@ -1538,18 +1567,22 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const hereKept = here ? { here } : {};
   // A list that is not read yet has nothing to keep, so what was kept of it stays.
   const listNow = (key: string) => ({ list: rows.kept(listScroll()) ?? memory.read(key).list });
-  const keepPlace = (key: string) => memory.write(key, { floats: floats.floats, folds: folds.opened(), scroll: scrollNow(), ...listNow(key), ...hereKept });
+  const keepPlace = (key: string, at: Place) => memory.write(key, { floats: floats.floats, folds: folds.opened(), scroll: scrollNow(), open: at.open, ...listNow(key), ...hereKept });
   const asksOn = (p: Place) => pageGiven(pages, pageOf(p))?.asks;
   const places = usePlaces(startPlace, {
     asks: asksOn,
     pages: !!pages,
     lists: !!engine.rows,
-    was: (key) => memory.read(key).list?.set,
+    flows: !!engine.flow,
+    was: (key) => {
+      const m = memory.read(key);
+      return { set: m.list?.set, open: m.open };
+    },
     project: project?.id,
     elsewhere: (url) => (projectInUrl(url, projects) ?? project?.id) !== project?.id,
-    away: (key) => memory.write(key, { floats: floats.snapshot(), folds: folds.opened(), scroll: scrollNow(), ...listNow(key), ...hereKept }),
+    away: (key, at) => memory.write(key, { floats: floats.snapshot(), folds: folds.opened(), scroll: scrollNow(), open: at.open, ...listNow(key), ...hereKept }),
     normal,
-    leave: (key) => memory.write(key, { floats: floats.snapshot().filter((f) => !f.pinned), folds: folds.opened(), scroll: scrollNow(), ...listNow(key), ...hereKept }),
+    leave: (key, at) => memory.write(key, { floats: floats.snapshot().filter((f) => !f.pinned), folds: folds.opened(), scroll: scrollNow(), open: at.open, ...listNow(key), ...hereKept }),
     enter: (key) => {
       const m = memory.read(key);
       const kept = floats.snapshot().filter((f) => f.pinned);
@@ -1568,7 +1601,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         ...project,
         go: (id: string, at?: Place, then?: () => void) =>
           (asksOn(places.place) ?? atOnce)(() => {
-            keepPlace(places.key);
+            keepPlace(places.key, places.place);
             then?.();
             project.go(id, at);
           }),
@@ -1587,15 +1620,16 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   useEffect(() => besidePage(onPage, phone), [onPage, phone]);
   // Record: one thing, all the way down, from the engine. Its actions act through the seam and land in its own history.
   // Only a Record place names its record. The Channels place's pointer names the place, row S7e.
-  const recordAt = oneOf(recordOfPlace(places.place)) ?? firstRecord;
+  // Step 2.53, item 93: on any other place no record is asked for. Every place asked for the app's first one, three asks of its six.
+  const recordAt = layout === "record" ? (oneOf(recordOfPlace(places.place)) ?? firstRecord) : null;
   // Step 2.17: the app's own words in place of the record, while it reads what the record is in. The record is read once they go.
   const atKey = recordAt ? `${recordAt.app}/${recordAt.type}/${recordAt.id}` : "";
   const recordSays = waitsOnRecord(layout, atKey, recordWaits);
   const recordHeld = recordSays !== null;
   // The place on screen is written for this tab as it changes, so a reload finds it. Its scroll is read as the page goes.
   useEffect(() => {
-    keepPlace(places.key);
-    const away = () => keepPlace(places.key);
+    keepPlace(places.key, places.place);
+    const away = () => keepPlace(places.key, places.place);
     window.addEventListener("pagehide", away);
     return () => window.removeEventListener("pagehide", away);
   });
@@ -1658,6 +1692,15 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const treeAt = channelsHere ? listAt : null;
   useListPlace(rows, layout === "collection" && !channelsHere ? listAt : null, places.place.set, () => memory.read(places.key).list);
   const rowsDoor = useSyncExternalStore(rows.watch, rows.door, rows.door);
+  // Step 2.51: the Flow on the stage, by the pointer the app gave its place. It is read while the place is up, and let go as it is left.
+  const flowAt = oneOf(layout === "flow" ? placeHere?.flow : undefined);
+  useEffect(() => {
+    if (!flowAt) return undefined;
+    flows.show(flowAt);
+    return flows.hide;
+  }, [flows, flowAt]);
+  const [flowWays] = useState(() => flowWayStore(local));
+  const [flowWay, setFlowWay] = useState<FlowWay>(() => flowWays.read(user));
   useEffect(() => {
     if (!treeAt) return undefined;
     const listAt = treeAt;
@@ -1863,7 +1906,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // Step 1.50, Lines' door 9: a Collection or a Canvas place is named by its own name, as Lines' Rules and Drafts are, not
   // by its layout. Nate's pick of Dec 5 named the place, like Brief, and Brief is the Brief's layout and its name.
   // Step 1.85: so is a Run place. The rail said This week's runs, and the top bar said Run.
-  const named = (layout === "collection" || layout === "canvas" || layout === "run") && placeHere ? placeHere.name : null;
+  const named = (layout === "collection" || layout === "canvas" || layout === "run" || layout === "flow") && placeHere ? placeHere.name : null;
   const placeName = pageName(pageId, page) ?? (layout === "record" && recordCalled ? recordCalled : channelsHere ? (placeHere?.name ?? "Channels") : (named ?? layoutName(layout)));
   // Step 1.45, row S14: the way back from a pane, a float, or the dock that stopped, by the place's name.
   const hereName = layout === "record" ? placeName : (placeHere?.back ?? placeHere?.name ?? placeName);
@@ -2110,6 +2153,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const spotName = onPage ? null : layout === "brief" ? home.name : layout === "record" ? (view?.title ?? null) : placeName;
   const leftOff = useLeftOff({
     local,
+    tab,
     user,
     follow: followOf(following, "visits"),
     spot: spotOf(places.place, spotName, { project: project?.id, run: work.following, work: pane && paneTab === "work" }),
@@ -2153,6 +2197,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const stage = {
     brief: feed ? (
       <Brief
+        app={app.name}
         feed={feed}
         marks={marks}
         setMarks={stampedBy(setMarks, feed)}
@@ -2234,6 +2279,24 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
           onOpen={open}
         />
       ),
+    // Step 2.51: work that moves through steps the app names. The time in the address is where it is shown, and nothing can be done to it there.
+    flow: (
+      <FlowPlace
+        key={places.key}
+        store={flows}
+        name={placeName}
+        empty={placeHere?.empty}
+        time={places.place.time ? Date.parse(places.place.time) : null}
+        onTime={(t) => places.setTime(t === null ? null : new Date(t).toISOString())}
+        way={flowWay}
+        onWay={(way) => {
+          setFlowWay(way);
+          flowWays.write(user, way);
+        }}
+        seen={leftOff.seen}
+        onOpen={open}
+      />
+    ),
     canvas: surface ? (
       <CanvasFrame app={surface.owner} what={surface.what} css={surface.css ?? ""} parts={surface.parts} guard={surfaceGuard}>
         {surface.body}
@@ -2301,6 +2364,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         history={history}
         onOpen={open}
         away={away}
+        layers={{ ids: places.place.open ?? NO_LAYERS, set: places.setOpen }}
         // Row S7e: the full record opens its channel, as Nate's pick said: "In its record's float and full record".
         talk={hasChannel(engine, view.ref) ? { open: (from) => floats.openTalk(view.ref, from) } : undefined}
         actions={(end, again) => <RecordActions key={atKey} on={view.ref} actions={recordActions} act={actOnRecord} asks={waitsOn(waitingCard, view.ref) ? waitingCard?.says : null} toWork={toWork} end={end} again={again} />}
@@ -2337,7 +2401,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     // The app's places, in its order. Row S7e: the Channels place. Row S27: Find finds it by its hidden words too.
     ...given.map((p) => ({ id: p.id, label: p.find ?? p.name, ...(p.channels ? { also: CHANNELS_ALSO } : {}), go: () => goTo(p) })),
     // Step 1.23, planning's lean, asked as find-settings: Find finds Settings, which opens in the rail.
-    { id: "settings", label: "Settings, in the rail", also: ["look", "mode", "spacing", "dark", "light"], go: showSettings },
+    { id: "settings", label: "Settings, in the rail", also: ["look", "mode", "spacing", "dark", "light", ...(app.basicAndDetail ? ["basic", "detail"] : [])], go: showSettings },
     // Step 2.14: Settings' own pages, each by its name.
     ...pagesFound(pages, places.go),
   ];
@@ -2361,7 +2425,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     on: r,
   }));
   // Step 1.27: a pin's tab carries its Unpin, for the menu a press and hold opens, as the rail's pin row does.
-  const tabOf = (i: RailItem, pin = false) => ({ id: i.id, label: i.label, onSelect: i.onSelect, ...(i.current ? { current: true } : {}), ...(pin ? { pin } : {}), ...(pin && i.unpin ? { unpin: i.unpin } : {}) });
+  const tabOf = (i: RailItem, pin = false) => ({ id: i.id, label: i.label, onSelect: i.onSelect, near: i.near, ...(i.current ? { current: true } : {}), ...(pin ? { pin } : {}), ...(pin && i.unpin ? { unpin: i.unpin } : {}) });
 
   // Step 2.24: a place under Current work has no tab, so on a phone nothing in the top row said where the person was. Its name is there
   // while they are on it, marked.
@@ -2408,8 +2472,10 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // waits, with Open and Clear, row A1. A fired ask's draft, with Open, row S15.
   const lineButton = "wx-btn rounded-sm bg-[color-mix(in_srgb,currentColor_7%,transparent)] px-1 text-text hover:bg-[color-mix(in_srgb,currentColor_14%,transparent)]";
   // Step 2.23: while the dock shows an answer that waits there, it does not say too that a chat waits.
-  const answerHere = chat.open || !chat.lines.length ? null : dockAnswer;
-  const dockAside = answerHere ? null : chatWaits(chat) ? (
+  // Step 2.55: with nobody to answer in it, the chat has stepped away, so the line offers no way to it.
+  const answerHere = noChat || chat.open || !chat.lines.length ? null : dockAnswer;
+  const chatStands = !noChat && chatWaits(chat);
+  const dockAside = answerHere ? null : chatStands ? (
     <ChatWaits about={firstAsk(chat.lines, 32)} onOpen={() => chatDo({ type: "open" })} onSave={openSave} onClear={() => chatDo({ type: "clear" })} />
   ) : draftReady && openAsks.length && !pane ? (
     <span data-draft-ready="">
@@ -2456,7 +2522,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         used={used}
         today={today}
         // Row S10: what is pinned or open now is in reach already, so it is not suggested. Step 1.101: the pins were left out.
-        inReach={[...pins, ...(recordAt ? [recordAt] : []), ...floats.floats.map((f) => f.ref)]}
+        // Step 2.53: and every record that has a place of its own in the rail. Before, only the first one was, by the way it was asked for.
+        inReach={[...pins, ...ownRecords, ...(recordAt ? [recordAt] : []), ...floats.floats.map((f) => f.ref)]}
         open={open}
         current={workItems}
         floats={floats}
@@ -2496,6 +2563,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     chatAt,
     phoneChat: chatScreen ? chatPanel : null,
     noChat,
+    hasFlow,
     micKey,
     steps: { canBack: places.canBack, canForward: places.canForward, onBack: places.back, onForward: places.forward },
     floats: (
@@ -2505,6 +2573,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         <RightClick f={floats} open={open} read={readRecord} />
         {/* Row A8, step 1.72: a key that holds the mic, from anywhere in the page. */}
         <MicKeyListener id={micKey} />
+        {host ? <WindowKeyListener host={host} /> : null}
         {/* Row S27: Find anything. What this person kept and the app's places, here. The app's records, through the seam. */}
         <FindAnything
           app={app.name}
@@ -2555,14 +2624,14 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
             onEscape={chat.open ? () => chatDo({ type: "down" }) : undefined}
             aside={dockAside}
             // Step 1.35: on a phone the box's own words carry the line, in the same order.
-            line={answerHere ? (answerHere.cut === "stopped" ? CHAT_WORDS.stopped : answerHere.cut ? CHAT_WORDS.wasCut : CHAT_WORDS.ready) : chatWaits(chat) ? CHAT_WORDS.waits : draftReady && openAsks.length && !pane ? "A draft is ready." : (saidNow ?? undefined)}
+            line={answerHere ? (answerHere.cut === "stopped" ? CHAT_WORDS.stopped : answerHere.cut ? CHAT_WORDS.wasCut : CHAT_WORDS.ready) : chatStands ? CHAT_WORDS.waits : draftReady && openAsks.length && !pane ? "A draft is ready." : (saidNow ?? undefined)}
             // On a phone the box names what it is about: the place's scope, unless the person took it away.
             about={shown.scope[0]?.label}
             // Step 1.32: with no plug, the box says so in words, row J10.
-            note={saidNow ?? (noAgentHere ? noAgentNote(noAgent, !!engine.read) : undefined)}
+            note={saidNow ?? (noAgentHere ? noAgentNote(noAgent, !!engine.read, who === "nobody") : undefined)}
             who={inWindow ? { says: whoWords(who, port.plug !== "none"), onChoose: inWindow.choose } : undefined}
             // Step 2.32: and with no plug and no reader of the app's own, nothing can answer, so the box is quiet.
-            closed={noAgentHere && !engine.read}
+            closed={nobody}
             // Step 2.23: an answer to a fired ask, as its words come, and one that does not fit the line.
             live={answering && !answering.chat ? { live: arrives, turn: answering.turn } : undefined}
             quiet={cameBack}
@@ -2735,6 +2804,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   return (
     <>
       {bar ? <BenchBar draw={bar} at={benchAt} /> : null}
+      <NoOneHere none={noAgentHere} reads={!nobody}>
       {/* Row S21: a click on a mention anywhere in the shell opens its record as a float. */}
       <FoldKeep value={folds}>
         <Mentions onOpen={open}>
@@ -2743,16 +2813,22 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
             {/* Row S7e: every speech mark reads what this person has heard. */}
             <TalkContext value={{ of: talk.of, open: (r, from) => floats.openTalk(r, from) }}>
               {/* Step 1.23: Settings' values, for the rail's panel. */}
-              <SettingsValuesContext value={{ settings, change, looks, more: benchSettings, at: benchAt, pages, page: pageId, openPage: (id) => places.go(pagePlace(id)), app: app.name, foot }}>
+              <SettingsValuesContext value={{ settings, change, looks, more: benchSettings, at: benchAt, pages, page: pageId, openPage: (id) => places.go(pagePlace(id)), app: app.name, twoWays: app.basicAndDetail === true, foot }}>
                 {/* Step 1.45, row S14: what each float's boundary needs. */}
                 <GuardsContext value={{ back: backHere, plant }}>
-                  <KeptContext value={following}>{frame ? <BenchFrame draw={frame} regions={shell} figures={figures} onOpen={open} /> : <Shell {...shell} />}</KeptContext>
+                  <KeptContext value={following}>
+                    {/* Step 2.49: how this person reads, and the way to a layer that comes later. */}
+                    <ReadsContext value={{ way: settings.reads, set: (reads) => change({ reads }) }}>
+                      <LayerContext value={readLayer}>{frame ? <BenchFrame draw={frame} regions={shell} figures={figures} onOpen={open} /> : <Shell {...shell} />}</LayerContext>
+                    </ReadsContext>
+                  </KeptContext>
                 </GuardsContext>
               </SettingsValuesContext>
             </TalkContext>
           </NotesContext>
         </Mentions>
       </FoldKeep>
+      </NoOneHere>
     </>
   );
 }

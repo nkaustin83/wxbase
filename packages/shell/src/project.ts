@@ -120,7 +120,9 @@ export const projectInUrl = (url: URL, p: MountProjects | undefined): string | u
 export function urlInProject(from: URL, id: string, fresh: boolean, lists = false): URL {
   const url = new URL(from);
   url.searchParams.set(PROJECT, id);
-  if (fresh) for (const k of ["layout", "of"]) url.searchParams.delete(k);
+  // Which layers of a record are open goes with the record, step 2.49. Elsewhere that word is the app's own.
+  const its = from.searchParams.get("layout") === "record" ? ["layers"] : [];
+  if (fresh) for (const k of ["layout", "of", ...its]) url.searchParams.delete(k);
   if (fresh && lists) putSet(url, undefined);
   return url;
 }

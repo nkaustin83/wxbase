@@ -65,3 +65,6 @@ export { plantFromUrl } from "./plant";
 export { keepClear } from "./stuck";
 export { FloatGuard, type Guards, GuardsContext, type Region, regions, Stopped, STOPPED_WORDS, type WayBack } from "./stopped";
 export { LongWords } from "./long";
+// Step 2.49: layers, and Basic or Detail.
+export { LayerContext, type LayerDoor, Layers, type OpenLayers } from "./layers";
+export { BasicOrDetail, type Reads, ReadsContext, readsNames, readsWays } from "./reads";

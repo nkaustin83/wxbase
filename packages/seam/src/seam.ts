@@ -1,5 +1,5 @@
 // The seam: the one way the shell talks to an app's engine. Every caller goes through act. Row A2.
-import { type Act, type Action, type Asking, type Changed, type Channel, type Context, type EntityView, type Found, type Heard, type Output, type Post, type Posted, type Proposal, type Feed, type Glance, type HistoryEntry, type Landed, type Outcome, type Pointer, type ProgressEvent, Request, type RowsAsk, type RowsPage, type Run, type Search, type Surface } from "@wxbase/contracts";
+import { type Act, type Action, type Asking, type Changed, type Channel, type Context, type EntityView, type Flow, type FlowAsk, type Found, type Heard, type Output, type Post, type Posted, type Proposal, type Feed, type Glance, type HistoryEntry, type Landed, type OpenedLayer, type Outcome, type PageAsk, type PageRead, type Pointer, type ProgressEvent, Request, type RowsAsk, type RowsPage, type Run, type Search, type Surface } from "@wxbase/contracts";
 
 /**
  * Step 2.11, row A2, Nate's pick on reads-name-who: "Yes, reads and changes both". Every call says who is asking first, and the
@@ -9,6 +9,13 @@ import { type Act, type Action, type Asking, type Changed, type Channel, type Co
  * is never proof.
  */
 export interface Seam {
+  /**
+   * Step 2.53, row P6: one read for all a page asks at once, as it opens and as a person goes to a record. The ask names each part that is
+   * wanted, and an app brings all of them, or some. What it leaves out is asked for on its own, by the calls below, and so is all of it when
+   * this fails or takes over 10 seconds. An app may begin it before the page's own code is there, in the first lines of its page, and answer
+   * here with what it already has. An app may leave this out, and the page asks for each part on its own.
+   */
+  open?(asking: Asking, ask: PageAsk, signal: AbortSignal): Promise<PageRead>;
   /** What a pointer points at, as a view a float or the Record layout can show. Throw `Gone` for what is gone. */
   resolve(asking: Asking, ref: Pointer): Promise<EntityView>;
   /**
@@ -17,6 +24,17 @@ export interface Seam {
    * its lists are then read whole, through resolve. It may answer null for a list it would rather have read so.
    */
   rows?(asking: Asking, ask: RowsAsk, signal: AbortSignal): Promise<RowsPage | null>;
+  /**
+   * Step 2.49, row S5: what is in one layer of a record, for a layer the view says comes `later`. It is asked when a person opens it. The
+   * answer is checked by its contract, and closing the record aborts it. An app whose layers all come with the view leaves this out.
+   */
+  layer?(asking: Asking, of: Pointer, layer: string, signal: AbortSignal): Promise<OpenedLayer>;
+  /**
+   * Step 2.51, row S14: a Flow, whole: its steps, and each item with every stay since a time. One read brings its past too, so playing it
+   * back asks nothing more. The answer is checked by its contract. A newer ask aborts the older one. An app with no Flow place leaves it out.
+   * With a `from`, each item's first stay is the one in force at that time, though it began before: `staysSince` of the contracts cuts it so.
+   */
+  flow?(asking: Asking, ask: FlowAsk, signal: AbortSignal): Promise<Flow>;
   /** What can be done to these things. Step 2.20: to many at once, when a person ticks rows in a list. */
   actions(asking: Asking, targets: readonly Pointer[]): Promise<Action[]>;
   /**
@@ -70,7 +88,8 @@ export interface Seam {
   /**
    * Step 2.13: tells the shell that the feed or the glance is not what it was, so the page reads it again. Required: an app
    * with nothing to tell never calls. It returns the way to stop listening. Step 2.20: `{ list }` names a list that changed. The page
-   * reads it again, and moves no row under the person: it says how many are new, with a press that shows them.
+   * reads it again, and moves no row under the person: it says how many are new, with a press that shows them. Step 2.51: `{ flow }`
+   * names a Flow that changed, and the page reads it again and shows where each item stands now.
    */
   changed(asking: Asking, tell: (what: Changed) => void): () => void;
 }

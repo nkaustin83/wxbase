@@ -50,9 +50,9 @@ html:has(.wx-shell) body {
    again at every frame. So a column takes its new width in one move, after a key, a reset, the rail, or the pane, and the
    stage's words wrap once. What moves is the panel itself, whole, at its full width: the rail from the left, and the pane
    from the right. It moves by transform, so nothing is laid out again on the way. */
-@media (width >= 761px) and (prefers-reduced-motion: no-preference) {
+@media (width >= 761px) {
   .wx-pane[data-moved] > div {
-    animation: wx-pane-in var(--wx-open) var(--wx-ease-out);
+    animation: wx-pane-in var(--wx-move) var(--wx-ease-out);
   }
 }
 @keyframes wx-pane-in {
@@ -319,13 +319,6 @@ html[data-wx-dragging] .wx-shell * {
   transition: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .wx-edge-line,
-  .wx-edge-grip {
-    transition: none;
-  }
-}
-
 /* Row S7a, Nate's pick on Dec 5: "An × on the pin when you point at it or it has focus." It is there for a reader and
    for Tab all along, and shows when the pin is pointed at or has focus. Where nothing can point, it always shows. */
 .wx-unpin {
@@ -341,6 +334,15 @@ html[data-wx-dragging] .wx-shell * {
   }
 }
 
+/* Step 2.55, Nate's pick on calm-cards: "They wait until you point". A card's two ways to keep it, Pin to the rail and Add to the tray,
+   show when the card is pointed at or a key is in it. Their room is kept, so nothing moves. Nate, Dec 4: "The plus on a card has no
+   words. It adds the card to the tray. Say so on the screen." So they keep their words. Where nothing can point, they always show. */
+@media (hover: hover) {
+  [data-card]:not(:hover, :focus-within) :is([data-pin-toggle], [data-tray-toggle]) {
+    opacity: 0;
+  }
+}
+
 /* Row S19: the rail hides and shows. Hidden, it leaves the grid and waits off the left edge. Hovered, it slides in over
    the stage, which never moves, and slides back out a moment after the pointer leaves. The rest of the frame keeps its
    own columns, so nothing else moves. A phone has no rail.
@@ -349,7 +351,7 @@ html[data-wx-dragging] .wx-shell * {
 @media (width >= 761px) {
   .wx-shell > [data-region="rail"] {
     width: var(--wx-rail-width);
-    transition: transform var(--wx-open) var(--wx-ease-out);
+    transition: transform var(--wx-move) var(--wx-ease-out);
   }
   .wx-shell[data-rail="hidden"] {
     grid-template-columns: 0 minmax(0, 1fr) auto;
@@ -364,25 +366,16 @@ html[data-wx-dragging] .wx-shell * {
     transform: translateX(-100%);
     visibility: hidden;
     transition:
-      transform var(--wx-open) var(--wx-ease-out),
-      visibility 0s linear var(--wx-open);
+      transform var(--wx-move) var(--wx-ease-out),
+      visibility 0s linear var(--wx-move);
   }
   .wx-shell[data-rail="hidden"][data-peek] > [data-region="rail"] {
     transform: none;
     visibility: visible;
     box-shadow: var(--wx-shadow);
-    transition: transform var(--wx-open) var(--wx-ease-out);
+    transition: transform var(--wx-move) var(--wx-ease-out);
   }
 }
-/* As specific as the rules above, or they win and the rail still slides for a person who asked for no motion. Row L6. */
-@media (prefers-reduced-motion: reduce) {
-  .wx-shell > [data-region="rail"],
-  .wx-shell[data-rail="hidden"] > [data-region="rail"],
-  .wx-shell[data-rail="hidden"][data-peek] > [data-region="rail"] {
-    transition: none;
-  }
-}
-
 /* Row S26, the swap. Nate's pick: "Way 2. They trade places." The work goes to the wide middle, between the top bar and
    the dock, and the stage goes to the side column, where it reflows to its narrow form by its own width, row S16.
    Nothing is moved in the page: the middle column dissolves, and each region is placed in the shell's grid. So both

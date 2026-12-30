@@ -46,6 +46,9 @@ export const OwnPageMark = ({ className }: { className?: string }) => (
 
 const NOTHING = () => undefined;
 
+/** What a row says may be a whole sentence with its full stop, and then it needs no second one. */
+const ended = (says: string) => (/[.!?]$/.test(says) ? says : `${says}.`);
+
 /**
  * What a row is pressed on: its record, which opens as a float, a page outside, in a new tab, or one of the app's own pages from before WX,
  * in this tab. An address is checked again as it is drawn, so one that breaks its rule is never a link. Rows S5 and A5.
@@ -59,14 +62,14 @@ export function RowOpens({ opens, says, plain, onOpen, className, children }: { 
   const row = cx("wx-btn text-left", className);
   if (opensRecord(opens))
     return (
-      <button type="button" data-row="" ref={opensRef(opens)} onClick={(e) => onOpen(opens, e.currentTarget.getBoundingClientRect())} aria-label={plain ? undefined : `${says}. Opens ${opens.label}.`} className={row}>
+      <button type="button" data-row="" ref={opensRef(opens)} onClick={(e) => onOpen(opens, e.currentTarget.getBoundingClientRect())} aria-label={plain ? undefined : `${ended(says)} Opens ${opens.label}.`} className={row}>
         {children}
       </button>
     );
   const link = cx(row, "text-inherit no-underline");
   if ("page" in opens)
     return isOwnPage(opens.page) ? (
-      <a href={opens.page} data-row="" data-own-page="" aria-label={`${says}. Opens an older page, in this tab.`} className={link}>
+      <a href={opens.page} data-row="" data-own-page="" aria-label={`${ended(says)} Opens an older page, in this tab.`} className={link}>
         {children}
       </a>
     ) : (
@@ -74,7 +77,7 @@ export function RowOpens({ opens, says, plain, onOpen, className, children }: { 
     );
   if (!isOutsideAddress(address)) return <span className={className}>{children}</span>;
   return (
-    <a href={address} target="_blank" rel="noopener noreferrer" data-row="" data-outside="" onClick={out.onClick ?? NOTHING} aria-label={`${says}. Leads to ${siteOf(address)}, and ${out.says}.`} className={link}>
+    <a href={address} target="_blank" rel="noopener noreferrer" data-row="" data-outside="" onClick={out.onClick ?? NOTHING} aria-label={`${ended(says)} Leads to ${siteOf(address)}, and ${out.says}.`} className={link}>
       {children}
     </a>
   );

@@ -5,10 +5,12 @@ import { createPortal } from "react-dom";
 import { FilterMenu } from "./filter-menu";
 import { Said } from "./mention";
 import { Sentences } from "./sentences";
+import { hasSwitch, Layers, type OpenLayers, toggled } from "./layers";
 import { SectionWords } from "./long";
 import { moreRef } from "./more-right";
 import { opensRef } from "./opens";
 import { RowName, RowOpens, RowValue, rowKey } from "./outside";
+import { BasicOrDetail, readAs, useReads } from "./reads";
 import { Stopped, type WayBack } from "./stopped";
 import { OnStrip, StageScrolls, useFilterDoor, useStripSlot, useStripWay } from "./strip";
 import { keepClear } from "./stuck";
@@ -30,7 +32,7 @@ const stacked = (index: HTMLElement): boolean => index.getBoundingClientRect().w
  * Step 1.25: a desktop's door to the filter icon's menu, at the head of the Brief's list. Planning's lean, asked as
  * desktop-filter-place. On, it is filled, in ink, as the phone's icon is: not blue, row L7, and not a count, row L4.
  */
-export function FilterDoorButton() {
+export function FilterDoorButton({ className }: { className?: string | undefined }) {
   const door = useFilterDoor();
   // Step 1.27, Nate's note on desktop-filter-place: the menu opens under its door, as wide as its pills need, so the
   // cards stay in view and change as he picks. A press anywhere else closes it, as Done and Esc do.
@@ -50,7 +52,7 @@ export function FilterDoorButton() {
   }, [opened]);
   if (!door) return null;
   return (
-    <div ref={box} className="relative flex justify-end pb-1">
+    <div ref={box} className={cx("relative flex justify-end", className)}>
       <button
         type="button"
         data-filter-door=""
@@ -134,7 +136,7 @@ export function BriefFrame({ feed, index, onCover, split }: { feed: ReactNode; i
           runs to the stage's edges, as a phone's strip does: its background covers what scrolls under it, and its list
           scrolls to the edge, with the stage's padding inside the scroll, so nothing is cut short of the edge. */}
       <aside ref={stays} aria-label="Index" data-index="" className={cx("min-w-0 @wide:sticky @wide:top-0 @max-wide:sticky @max-wide:-top-3 @max-wide:z-10 @max-wide:order-1 @max-wide:-mx-4 @max-wide:bg-bg @max-wide:px-4", way === "none" && !door && "@max-wide:hidden")}>
-        <FilterDoorButton />
+        <FilterDoorButton className="pb-1" />
         <div data-index-list="" className={cx("@max-wide:-mx-4 @max-wide:[&>ol]:scroll-px-4 @max-wide:[&>ol]:px-4", way === "none" && "@max-wide:hidden")}>
           {index}
         </div>
@@ -362,6 +364,8 @@ function titleStays(line: HTMLElement | null): (() => void) | undefined {
   return () => see.disconnect();
 }
 /** What a pill of the strip brings up stops below that line. */
+/** One name on a record's strip. */
+const PILL = "wx-btn shrink-0 rounded-full border border-border-2 px-3 py-px text-sm whitespace-nowrap text-text-2 hover:text-text max-desk:min-h-[var(--wx-press-area)]";
 const UNDER_LINE = "scroll-mt-[calc(var(--wx-space-6)+var(--wx-space-3))]";
 /** Back to the title, and the keyboard with it, since the line it was on goes. */
 function toTheTop(e: { currentTarget: HTMLElement }) {
@@ -393,6 +397,7 @@ export function RecordFrame({
   onOpen,
   away,
   talk,
+  layers,
 }: {
   view: EntityView;
   history: readonly HistoryEntry[];
@@ -405,8 +410,14 @@ export function RecordFrame({
   away?: { label: string; go: () => void };
   /** Row S7e: the record's channel, when the app keeps one for it. */
   talk?: { open: (from: DOMRect) => void } | undefined;
+  /** Step 2.49: which of its layers are open, as the page's address says. Left out, the page keeps it for as long as it is drawn. */
+  layers?: OpenLayers | undefined;
 }) {
   const titleId = useId();
+  const way = useReads();
+  const says = readAs(way, view.says, view.detail);
+  const [ownOpen, setOwnOpen] = useState<readonly string[]>([]);
+  const deeper: OpenLayers = layers ?? { ids: ownOpen, set: setOwnOpen };
   // On a phone the whole page scrolls, and one line of the title stays.
   const scrolls = use(StageScrolls);
   const [again, setAgain] = useState<HTMLElement | null>(null);
@@ -435,12 +446,27 @@ export function RecordFrame({
       <OnStrip>
         <nav ref={moreRef} aria-label="Its sections" data-strip-sections="" className="flex h-[calc(var(--wx-space-6)+var(--wx-space-2)+var(--wx-line))] items-center gap-2 overflow-x-auto border-b border-border px-3 [scrollbar-width:none]">
           {view.sections.map((s, i) => (
-            <button key={s.label ?? i} type="button" data-section-pill="" onClick={() => go(`${sectionsId}-${i}`)} className="wx-btn shrink-0 rounded-full border border-border-2 px-3 py-px text-sm whitespace-nowrap text-text-2 hover:text-text max-desk:min-h-[var(--wx-press-area)]">
+            <button key={s.label ?? i} type="button" data-section-pill="" onClick={() => go(`${sectionsId}-${i}`)} className={PILL}>
               {s.label ?? view.title}
             </button>
           ))}
+          {/* Step 2.49: a layer by its name. The press brings it into view, open. One that was not kept has nothing to open. */}
+          {(view.layers ?? []).map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              data-section-pill=""
+              onClick={() => {
+                if (!("notKept" in l)) deeper.set(toggled(deeper.ids, l.id, true));
+                go(`${sectionsId}-layer-${l.id}`);
+              }}
+              className={PILL}
+            >
+              {l.name}
+            </button>
+          ))}
           {keepsOne ? (
-            <button type="button" data-section-pill="" onClick={() => go(`${sectionsId}-history`)} className="wx-btn shrink-0 rounded-full border border-border-2 px-3 py-px text-sm whitespace-nowrap text-text-2 hover:text-text max-desk:min-h-[var(--wx-press-area)]">
+            <button type="button" data-section-pill="" onClick={() => go(`${sectionsId}-history`)} className={PILL}>
               Its history
             </button>
           ) : null}
@@ -465,7 +491,8 @@ export function RecordFrame({
           <TalkMark of={view.ref} />
         </h1>
         {/* Step 2.21: plain facts, with nothing behind them to open. */}
-        {view.says ? <p data-record-says="" className="m-0 text-text-2 wrap-anywhere"><Sentences words={view.says} /></p> : null}
+        {says ? <p data-record-says="" className="m-0 text-text-2 wrap-anywhere"><Sentences words={says} /></p> : null}
+        {hasSwitch(view) ? <BasicOrDetail of={view.title} className="mb-1" /> : null}
         <div className="flex flex-wrap gap-2">
           {view.badges.map((b) => (
             <Tag key={b.label} tone={b.tone ?? "plain"}>
@@ -497,16 +524,21 @@ export function RecordFrame({
             <ul className="col-span-full m-0 grid list-none grid-cols-subgrid p-0">
               {s.rows.map((r) => (
                 <li key={rowKey(r)} className="col-span-full grid grid-cols-subgrid border-b border-border last:border-b-0">
-                  <RowOpens opens={r.opens} says={`${r.label}: ${r.value}`} onOpen={onOpen} className="wx-ring-in col-span-full grid grid-cols-subgrid px-3 py-2 text-sm hover:bg-bg-2">
+                  <RowOpens opens={r.opens} says={`${r.label}: ${readAs(way, r.value, r.detail)}`} onOpen={onOpen} className="wx-ring-in col-span-full grid grid-cols-subgrid px-3 py-2 text-sm hover:bg-bg-2">
                     <RowName label={r.label} line={r.line} className="pr-4 text-text-2 wrap-anywhere" />
                     {/* Step 2.21: its value takes the last two columns. In the middle one alone, a long value ran 1 px past its row. */}
-                    <RowValue words={r.value} opens={r.opens} className="col-span-2" />
+                    <RowValue words={readAs(way, r.value, r.detail)} opens={r.opens} className="col-span-2" />
                   </RowOpens>
                 </li>
               ))}
             </ul>
           </section>
         ))}
+        {view.layers?.length ? (
+          <div className="col-span-full min-w-0">
+            <Layers view={view} onOpen={onOpen} page={deeper} idOf={(id) => `${sectionsId}-layer-${id}`} className={scrolls ? UNDER_LINE : "scroll-mt-1"} />
+          </div>
+        ) : null}
       </div>
       {scrolls && typeof actions === "function" ? (
         <div ref={comesAgain} data-record-again="">

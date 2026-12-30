@@ -6,10 +6,13 @@ import { type Calm, calmly, inPlace, keepSpot } from "./calm";
 import { EndsTogether } from "./ends-together";
 import { BriefFrame, type BriefOnly } from "./layouts";
 import { ActionForm, ASKED_FIRST, type Inputs, NotDone, type Pressed, usePress } from "./form";
+import { glider } from "./glide";
 import { Mention, Said } from "./mention";
 import { moreRef } from "./more-right";
 import { NoteSpot } from "./notes";
 import { RowName, RowOpens, RowValue, rowKey } from "./outside";
+import { useNoOne } from "./no-one";
+import { BasicOrDetail, readAs, saidTwoWays, useReads } from "./reads";
 import { Sentences, Whole } from "./sentences";
 import { NoteLine, type PlaceNote } from "./settings-pages";
 import { useStripWay } from "./strip";
@@ -47,8 +50,6 @@ export const noMarks: BriefMarks = { done: {}, later: {}, unfiled: {}, first: nu
 const CHANGED = "Changed since you marked it done.";
 /** Done's receipt. Only a card marked done this way gets Undo: a call that ran went through the app. */
 const MARKED_DONE = "Marked done by you.";
-/** Row F9, Nate's answer on first-motion: "the cards glide for 180 ms". None under reduced motion, row L6. */
-export const GLIDE_MS = 180;
 /** Row S10: the Brief's presses, kept on the device. back is Put it back, and undo is Undo on Done. */
 export type BriefUse = "first" | "later" | "done" | "back" | "undo";
 const without = <T,>(r: Readonly<Record<string, T>>, id: string): Record<string, T> => Object.fromEntries(Object.entries(r).filter(([k]) => k !== id));
@@ -83,10 +84,13 @@ export const quietWords = (someLeft: boolean, notRead: boolean): string =>
   someLeft ? (notRead ? "No decisions left in what I could read." : "No decisions left.") : notRead ? "Nothing needs you in what I could read." : "Nothing needs you right now.";
 export const endWords = (notRead: boolean): string => (notRead ? "That is all I could read." : "That is all of it.");
 
-const byWords = { person: "A person", agent: "The agent", model: "A model", rule: "A rule", system: "The app" } as const;
+/** Who made a card. Step 2.50, item 89: the app itself goes by its name. "The app" said nothing beside a card that a rule made. */
+const byWords = { person: "A person", agent: "The agent", model: "A model", rule: "A rule" } as const;
 
 export type BriefProps = {
   feed: Feed;
+  /** Step 2.50: the app's name, for a card the app made by itself. */
+  app?: string | undefined;
   marks: BriefMarks;
   /** Step 1.35, row S16: in Split, the Brief shows the feed or the index, with a switch. */
   split?: BriefOnly | undefined;
@@ -150,6 +154,7 @@ export type BriefProps = {
 };
 
 function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (r: Ref, from?: DOMRect) => void }) {
+  const way = useReads();
   return (
     <Fold label="Show the work" openLabel="Hide the work" keep={`${card.id}.work`}>
       <div className="grid gap-2 border-t border-border pt-2 text-sm">
@@ -157,14 +162,15 @@ function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (
           <ul className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] gap-y-1 p-0">
             {card.rows.map((r) => (
               <li key={rowKey(r)} className="col-span-full grid grid-cols-subgrid">
-                <RowOpens opens={r.opens} says={`${r.label}: ${r.value}`} plain onOpen={onOpen} className="col-span-full grid grid-cols-subgrid hover:text-text">
+                <RowOpens opens={r.opens} says={`${r.label}: ${readAs(way, r.value, r.detail)}`} plain onOpen={onOpen} className="col-span-full grid grid-cols-subgrid hover:text-text">
                   <RowName label={r.label} line={r.line} className="pr-4 text-text-2 wrap-anywhere" />
-                  <RowValue words={r.value} opens={r.opens} />
+                  <RowValue words={readAs(way, r.value, r.detail)} opens={r.opens} />
                 </RowOpens>
               </li>
             ))}
           </ul>
         ) : null}
+        {card.rows.some((r) => saidTwoWays(r.value, r.detail)) ? <BasicOrDetail of="the work" /> : null}
         {call ? (
           <p className="m-0 text-text-2">
             <Sentences words={call.action.takeBack.way === "undo" ? `Undo: ${call.action.takeBack.how}` : call.action.takeBack.way === "compensate" ? `It cannot be undone. ${call.action.takeBack.how}` : "It cannot be taken back."} />
@@ -208,13 +214,14 @@ function Pin({ card, pin }: { card: Card; pin: BriefProps["pin"] }) {
 type Acts = { first?: (() => void) | undefined; later?: (() => void) | undefined; done?: (() => void) | undefined };
 
 function Footer({ card, acts, onAsk, tray, children }: { card: Card; acts: Acts; onAsk: (c: Card) => void; tray: BriefProps["tray"]; children?: ReactNode }) {
+  const noOne = useNoOne();
   return (
     // Step 2.22: a row too narrow for its buttons takes a second line. It never did on a wide stage, so they were squeezed.
     <footer className="wx-hang flex flex-wrap items-center gap-2 pt-1">
       {children}
       <EndsTogether
         rest={[
-          <Button key="ask" tone="quiet" onClick={() => onAsk(card)}>
+          <Button key="ask" tone="quiet" onClick={(e) => (noOne ? noOne.tell(e.currentTarget) : onAsk(card))}>
             Ask
           </Button>,
           // Nate, Dec 5: "A worded button beside Later. The row reads Ask, Do this first, Later, Done." Row F10.
@@ -335,8 +342,10 @@ type CardState = {
 const WAITS_ON_YOU = "It waits on you. Open it.";
 const refusal = (r: Sentence | { refused: Sentence } | null): r is { refused: Sentence } => typeof r === "object" && r !== null && "refused" in r;
 
-function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "onCall" | "onAsk" | "onOpen" | "tray" | "pin" | "me">) {
-  const { card, s, onCall, onAsk, onOpen, tray, pin, me } = props;
+function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "onCall" | "onAsk" | "onOpen" | "tray" | "pin" | "me" | "app">) {
+  const { card, s, onCall, onAsk, onOpen, tray, pin, me, app = "The app" } = props;
+  // Step 2.50: where nothing can answer, Something else stays, and says so when pressed.
+  const noOne = useNoOne();
   const { current, moved } = s;
   // Step 2.22: only what the app says was done takes the card off. A refusal took it off too, with a tick, and it stayed so.
   const send = async (call: Call, inputs: Inputs): Promise<Pressed> => {
@@ -368,7 +377,8 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
   const sure = card.band === "likely";
   const outside = lead?.action.effect.reach === "outside" ? lead.action.effect : null;
   // Only a model can be not sure. An unsure card a rule prepared, as a job's floor with the model off, says the rule did.
-  const by = card.band === "unsure" && card.evidence[0]?.by === "model" ? "A model was not sure" : byWords[card.evidence[0]?.by ?? "system"];
+  const madeBy = card.evidence[0]?.by ?? "system";
+  const by = card.band === "unsure" && card.evidence[0]?.by === "model" ? "A model was not sure" : madeBy === "system" ? app : byWords[madeBy];
   return (
     <Box
       startHere={current}
@@ -413,7 +423,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
               {c.says}
             </Button>
           ))}
-          <Button tone="quiet" onClick={() => onAsk(card)}>
+          <Button tone="quiet" onClick={(e) => (noOne ? noOne.tell(e.currentTarget) : onAsk(card))}>
             Something else
           </Button>
         </div>
@@ -426,7 +436,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
                 {c.says}
               </Button>
             ))}
-            <Button tone="quiet" onClick={() => onAsk(card)}>
+            <Button tone="quiet" onClick={(e) => (noOne ? noOne.tell(e.currentTarget) : onAsk(card))}>
               Something else
             </Button>
           </div>
@@ -602,19 +612,7 @@ function NamedLine({ line, gone, thread, s, answer }: { line: Line; gone: boolea
   );
 }
 
-/** Row F9: the glide. Outside the component, so both compilers leave it as written, row P6. */
-const reducedMotion = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const stageEl = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-region="stage"]');
-const topsNow = (): Map<string, number> => new Map([...document.querySelectorAll<HTMLElement>("[data-glide]")].map((el) => [el.dataset.glide ?? "", el.getBoundingClientRect().top]));
-/** Each card and line glides from where it was to where it is now, in 180 ms. */
-function glideFrom(was: ReadonlyMap<string, number>) {
-  for (const el of document.querySelectorAll<HTMLElement>("[data-glide]")) {
-    const from = was.get(el.dataset.glide ?? "");
-    if (from === undefined) continue;
-    const dy = from - el.getBoundingClientRect().top;
-    if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: GLIDE_MS, easing: "ease-out" });
-  }
-}
 /**
  * Step 1.24, row F11: in a strip that scrolls sideways, the first card in view stays in sight. It moves only as the page
  * does, never on its own. Outside the component, so both compilers leave it as written, row P6.
@@ -636,7 +634,7 @@ export const lineTitle = (l: Line, thread: string | null): string => `${saidBy(l
 
 /** The Brief: the feed and its index. Rows F1 to F10. */
 export function Brief(props: BriefProps) {
-  const { feed, setMarks, checked, greeting, lastChecked, stale, note, above, onCall, onUnfile, onAsk, onOpen, tray, pin, named, here, use, me, filter } = props;
+  const { feed, setMarks, checked, greeting, lastChecked, stale, note, above, onCall, onUnfile, onAsk, onOpen, tray, pin, named, here, use, me, filter, app } = props;
   // Step 2.13: what stays where it is, while a person has it in view. With nothing to hold, this is the feed as it came.
   const calm = props.calm?.now ?? null;
   const drop = props.calm?.drop;
@@ -733,21 +731,25 @@ export function Brief(props: BriefProps) {
     return () => io.disconnect();
   }, [watched, cover]);
 
-  // Row F9, Nate's answer on first-motion: when a card goes first, the feed scrolls to the top and the cards glide for
-  // 180 ms. On Later they glide the same, and the feed stays where it is. Under reduced motion nothing glides, row L6.
+  // Row F9, Nate's answer on first-motion: when a card goes first, the feed scrolls to the top and the cards glide. On Later they glide the
+  // same, and the feed stays where it is. It took 180 ms, and since Dec 29 it takes what every thing that travels does. Under reduced
+  // motion nothing glides, row L6.
   useLayoutEffect(() => keepSpot(calm?.spot), [calm]);
   useEffect(() => () => drop?.(), [drop]);
-  const glide = useRef<{ tops: Map<string, number>; top: boolean } | null>(null);
+  const [glide] = useState(() => glider("data-glide"));
+  /** Whether the press now being drawn takes the feed to its top. Null when there is none. */
+  const goesUp = useRef<boolean | null>(null);
   useLayoutEffect(() => {
-    const g = glide.current;
-    if (!g) return;
-    glide.current = null;
+    const up = goesUp.current;
+    if (up === null) return;
+    goesUp.current = null;
     const stage = stageEl();
-    if (g.top && stage) stage.scrollTop = 0;
-    if (!reducedMotion()) glideFrom(g.tops);
-  }, [marks]);
+    if (up && stage) stage.scrollTop = 0;
+    glide.to(document.body);
+  }, [marks, glide]);
   const press = (did: BriefUse, what: { card: Card } | { line: Line }, change: (m: BriefMarks) => BriefMarks, top = false) => {
-    glide.current = { tops: topsNow(), top };
+    glide.from(document.body);
+    goesUp.current = top;
     // Step 2.13: a press that says where a card goes puts every card in its place. Done and Later only take one out.
     if (did === "first" || did === "back") drop?.();
     setMarks(change);
@@ -936,7 +938,7 @@ export function Brief(props: BriefProps) {
         </p>
       ) : null}
       {mainCards.map((c) => (
-        <Decision key={c.id} card={c} s={stateOf(c.id, { card: c })} onCall={onCall} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} me={me} />
+        <Decision key={c.id} card={c} s={stateOf(c.id, { card: c })} onCall={onCall} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} me={me} app={app} />
       ))}
       {filtering && total && !showing ? (
         <p data-filter-none="" className="m-0 text-text-2">
@@ -963,7 +965,7 @@ export function Brief(props: BriefProps) {
           >
             <div className="grid gap-3 pt-1">
               {laterCards.map((c) => (
-                <Decision key={c.id} card={c} s={stateOf(c.id, { card: c })} onCall={onCall} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} me={me} />
+                <Decision key={c.id} card={c} s={stateOf(c.id, { card: c })} onCall={onCall} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} me={me} app={app} />
               ))}
               {named
                 ? laterLines.map((l) => <NamedLine key={l.id} line={l} gone={named.gone(l)} thread={threadName(named, l)} s={stateOf(lineMark(l), { line: l })} answer={named.answer} />)

@@ -14,6 +14,8 @@ Your app names four: `@wxbase/contracts`, `@wxbase/shell`, `@wxbase/tokens` and 
 
 It also needs `react` and `react-dom` from 19.2 on, and Tailwind 4: `tailwindcss` with `@tailwindcss/vite`, or `@tailwindcss/postcss` for Next.js. Tailwind 3 does not work.
 
+**No app yet?** `npm create vite@latest my-app -- --template react-ts` makes one that can hold it. Take out the CSS it comes with, and add `tailwindcss()` to the plugins in its `vite.config.ts`.
+
 ## 2. Leave the copy out of your own tools
 
 Your type check, your lint and your formatter read every file in your app, and the copy is now one of them. From release 0.12.0 the pull prints a line for each one that would read it. When your `tsconfig.json` takes in the whole folder, as a new Next.js app's does, it is `wxbase` in `exclude`:
@@ -66,7 +68,7 @@ Your page's head needs this viewport tag. In Next.js, give the same four parts t
 
 Without this, a page kept in dark draws light first and turns dark when its code has run. The base gives a small script that puts the kept look on the page before anything is drawn. It goes in the head, before your styles, and `data-app` is the `id` you give `AppMount`.
 
-Copy `wxbase/packages/tokens/first-look.js` to where your app serves files from, like `public`, and name it in the head:
+Copy `wxbase/packages/tokens/first-look.js` to where your app serves files from, like `public`, and name it in the head. It is read only too, so make your copy writable, or a newer one can't be put over it:
 
 ```html
 <script src="/first-look.js" data-app="start"></script>
@@ -114,7 +116,7 @@ It is not required. The base is written for it, so turn it on if you can. In Nex
 
 ## Swap in your own
 
-`Seam`, in `packages/seam/src/seam.ts`, says what each call is for. `AppMountProps`, in `packages/shell/src/app-mount.tsx`, says what the page takes. Five are required: `app`, `me`, `seam`, `agent` and `places`.
+`Seam`, in `packages/seam/src/seam.ts`, says what each call is for. `AppMountProps`, in `packages/shell/src/app-mount.tsx`, says what the page takes. Four are required: `app`, `me`, `seam` and `places`.
 
 **Who is asking.** Every call gives `asking` first. That is what the page says, and it is never proof. Your server decides who it is by its own session.
 
@@ -148,7 +150,60 @@ It is not required. The base is written for it, so turn it on if you can. In Nex
 - GitHub, Google and any other maker of sign-ins need three steps: [All three ways to sign in, in the window](../../sign-in/README.md).
 - Those steps are for an app on better-auth. Any other app builds its server's half as part 3 of [the note of release 0.11.0](https://github.com/nkaustin83/wxbase/blob/main/releases/0.11.0.md) says.
 
-**With no agent.** Leave out `plug`. There is no chat then, any name will do for `agent`, and `noAgent` is what the ask box answers.
+**With no agent.** Leave out `plug` and `agent`. There is no chat then. Everything that asks stays, and each says "No agent to ask yet" when pressed. `noAgent` is what stands under the ask box. When you have an agent, give its port as `plug` and its name as `agent`.
+
+**Work that moves through steps.** From release 0.13.0. A Flow shows where each thing stands, by step or by time, now or at any moment before. It takes a place and one call:
+
+```ts
+// In places:
+{ id: "yard", name: "The yard", layout: "flow", flow: { app: "start", type: "flow", id: "yard" }, empty: "Nothing is in the yard." }
+
+// In your engine:
+async flow(_asking, ask) {
+  return {
+    steps: [{ id: "new", name: "New" }, { id: "packing", name: "Packing" }, { id: "sent", name: "Sent" }],
+    items: [
+      {
+        id: "o-12",
+        label: "Rope for the Heron",
+        opens: { app: "start", type: "job", id: "gate", label: "Mend the gate" },
+        stays: [
+          { from: "2026-12-28T15:00:00Z", step: "new" },
+          { from: "2026-12-29T09:30:00Z", step: "packing", stage: "needs-you" },
+        ],
+      },
+    ],
+    from: ask.from ?? "2026-12-22T00:00:00Z",
+    at: new Date().toISOString(),
+  };
+}
+```
+
+- A stay is where a thing was, and since when. The oldest comes first, and the last is where it stands now. Send every stay since `from`, and the one in force at `from` though it began before. `staysSince` from `@wxbase/contracts` cuts a longer past that way.
+- Where something was that you did not keep, say so: `{ from, notKept: "The old book was lost." }`. The page never guesses.
+- Two to nine steps, and 500 things at most. With more, give `more`: how many there are, and the list that holds them.
+- `stage` marks what needs a person: `needs-you`, `stuck` or `failed`. When that changes and the step does not, it is a new stay in the same step.
+- `line`, a second line for an item, says what the thing is, not where it stands. An item has one for all time, so a line about today would be wrong when a person goes back.
+- When something moves, tell the page through `changed`, with the pointer its place has: `tell({ flow: { app: "start", type: "flow", id: "yard" } })`. It reads that Flow again.
+
+**What draws a Flow comes later than the rest.** It is the one part of the base that is not in your page's first load, so an app with no Flow never fetches it. You do nothing for it. Your bundler makes a file of its own from it, under a name it picks, and Vite and Next.js both do. The page asks for that file once it is up and at rest, or when a pointer or the focus is on the Flow's place. Two things to know:
+
+- Serve that file as you serve your other scripts. A guard that sends people who are not signed in to a login page has to let it through, as it does the rest of your build.
+- After you put a new version up, a tab that was open before asks for the old file. If it is gone, the page says the Flow could not be shown, with Try again, and then with a press that reloads the page. Many hosts keep the last version's files for a while, and then nobody sees that. If you put a build folder up yourself, add the new files first, and take the old ones away later.
+
+**A record that opens in layers, and words said two ways.** From release 0.13.0. Give what `resolve` answers `layers`, up to six, and a person opens one at a time:
+
+```ts
+layers: [
+  { id: "said", name: "What was said", sections: [{ rows: [], text: "Sam said the hinge is bent.", detail: "Sam said the lower hinge is bent by 4 mm, and that a new one takes two days." }] },
+  { id: "photos", name: "The photos", later: true },
+  { id: "first", name: "The first price", notKept: "It was said on the phone, and nobody wrote it down." },
+],
+```
+
+A long one can be `later: true`, and your `layer` call answers it when it is opened. One you did not keep says `notKept`, with why. Anywhere you give `detail` beside what is said short, a person picks Basic or Detail, and `basicAndDetail` on `app` puts the same choice in Settings.
+
+**One read for a whole page.** From release 0.13.0, and only if you want it. With `open` on your engine, the page asks for all it needs at once and not in several calls. The ask names each part. Bring all of them or some, and what you leave out is asked for on its own.
 
 **The two looks.** The base ships `vanilla` and `seshm-classic`, each light and dark. A person picks in Settings, in the rail, and the device keeps it. `defaults` sets where a new person starts, like `defaults={{ look: "seshm-classic" }}`.
 

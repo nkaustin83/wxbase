@@ -157,7 +157,7 @@ export const Noted = ({ note, children }: { note: PlaceNote | undefined; childre
     children
   );
 export const NoteLine = ({ note }: { note: PlaceNote }) => (
-  <p data-place-note="" className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm border border-border-2 px-3 py-2 text-sm">
+  <p data-place-note="" className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm border wx-still-edge px-3 py-2 text-sm">
     <span className="min-w-0">
       <Sentences words={note.says} />
     </span>

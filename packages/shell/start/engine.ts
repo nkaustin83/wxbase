@@ -97,7 +97,7 @@ export function startSeam(): MountSeam {
     },
     // A figure is read as its number and then its label, like "3 open jobs". It opens what it counts.
     async glance() {
-      return [{ label: "Open jobs", value: open().length, reading: open().length ? `the next is due ${open()[0]?.due}` : "all done", opens: OPEN }];
+      return [{ label: open().length === 1 ? "Open job" : "Open jobs", value: open().length, reading: open().length ? `the next is due ${open()[0]?.due}` : "all done", opens: OPEN }];
     },
 
     // Do it, and say what came of it: done, asked first, or refused with the reason in plain words.

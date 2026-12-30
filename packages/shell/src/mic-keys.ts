@@ -43,7 +43,10 @@ export const MIC_KEYS: Readonly<Record<MicKeyId, MicKey | null>> = {
 /** Who takes this key first and what to do about it, as Settings or the keys page says it. Nothing, for a key no one takes. */
 export const takenWords = (mic: MicKeyId, at: ReadAt): string => [MIC_KEYS[mic]?.taken, MIC_KEYS[mic]?.instead?.[at]].filter(Boolean).join(" ");
 /** What the keys page and Settings say of it. The page's key hears a person only while the page has focus. */
-export const MIC_KEY_DOES = "Hold to talk, from anywhere on this page, also while you type in a box. Let go to stop. The words land in the box you were in, or the ask box. It works while this page has focus. The desktop app's key, when there is one, will work from any window.";
+const micDoes = (orElse: string) => `Hold to talk, from anywhere on this page, also while you type in a box. Let go to stop. The words land in the box you were in${orElse}. It works while this page has focus. The desktop app's key, when there is one, will work from any window.`;
+export const MIC_KEY_DOES = micDoes(", or the ask box");
+/** Where nothing can answer an ask, no words land in the ask box. */
+export const MIC_KEY_ALONE = micDoes("");
 
 type Pressed = Pick<globalThis.KeyboardEvent, "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
 /** Whether this press is the key, with its Ctrl and Shift as the key has them, and no Alt or Windows key. */

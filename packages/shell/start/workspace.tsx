@@ -24,8 +24,7 @@ export function Workspace() {
           app={{ id: "start", name: "Start", scope: "A small app", mark: "S" }}
           me={{ kind: "person", id: "you", name: "You" }}
           seam={seam}
-          // With no plug there is no agent and no chat, and any name will do.
-          agent="Helper"
+          // With no plug there is no agent and no chat. Give plug and agent, its name, once you have one.
           noAgent="This app has no agent yet."
           places={PLACES}
         />

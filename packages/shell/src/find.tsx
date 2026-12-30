@@ -2,6 +2,7 @@ import { Found, findIn, type Hit, type KindFound, type Matched, prepare, type Re
 import { Button, cx } from "@wxbase/ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useNow } from "./ago";
+import { NoOneSays, useNoOne } from "./no-one";
 import { phoneNow } from "./phone";
 
 // Find anything, row S27. Built at step 1.16 from Nate's picks on the scoping report, Dec 5: "Build it as proposed",
@@ -211,6 +212,7 @@ export function FindAnything(props: FindProps) {
 
   // The app's half: a moment after the last key, and a newer ask aborts the older one, so a late answer never lands last.
   const typed = words.trim().slice(0, 200);
+  const noOne = useNoOne();
   const { kind, from, to } = narrow;
   const asked = askKey(typed, narrow);
   useEffect(() => {
@@ -334,6 +336,8 @@ export function FindAnything(props: FindProps) {
       hideFind();
       d.go();
     } else {
+      // Step 2.50: where nothing can answer, the row says so, and the box stays with its words.
+      if (noOne) return noOne.tell(document.getElementById(`${listId}-${row.key}`) ?? document.body);
       hideFind();
       props.ask(typed);
     }
@@ -405,6 +409,7 @@ export function FindAnything(props: FindProps) {
       <h2 id={titleId} className="sr-only">
         Find anything
       </h2>
+      {noOne ? <NoOneSays modal /> : null}
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <span aria-hidden="true" className="text-text-2">
           ⌕
@@ -423,7 +428,7 @@ export function FindAnything(props: FindProps) {
           onChange={(e) => change(e.target.value)}
           onKeyDown={key}
           placeholder={phoneNow() ? "A record, a place, or words said" : "A record, something said, something you kept, or a place"}
-          className="min-w-0 flex-1 bg-transparent py-1 text-md text-text outline-none placeholder:text-text-2"
+          className="min-w-0 flex-1 rounded-sm bg-transparent px-2 py-1 text-md text-text outline-none placeholder:text-text-2"
         />
         <button type="button" onClick={hideFind} aria-label="Close" className="wx-btn grid size-6 shrink-0 place-items-center rounded-sm text-text-2 hover:text-text">
           ×
@@ -485,7 +490,8 @@ export function FindAnything(props: FindProps) {
                 aria-selected={r === current}
                 data-find-row={r.does.kind}
                 onPointerMove={() => setActive(r.key)}
-                // The box's own field holds the keys: these rows are for a pointer.
+                // The box's own field holds the keys: these rows are for a pointer. So a press on one leaves the cursor in the box.
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => run(r, e.ctrlKey || e.metaKey)}
                 className="wx-at-row grid cursor-pointer gap-px rounded-sm px-2 py-1 text-sm"
               >

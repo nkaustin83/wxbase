@@ -7,6 +7,7 @@ import type { BriefMarks } from "./brief";
 import { LongWords } from "./long";
 import { hasParts } from "./long-words";
 import { InSentences, Mention, saidPieces } from "./mention";
+import { submitOf, useNoAgent } from "./no-one";
 import { NotRead } from "./not-read";
 import { Sentences } from "./sentences";
 import { keepClear } from "./stuck";
@@ -102,9 +103,10 @@ const newest = (lines: readonly Line[]) => lines.reduce<Line | null>((n, l) => (
  */
 /**
  * The agent, for answering in talk, row S7e: who it is for this person, and how it answers an ask in a channel or a
- * thread. Its words come from the app, so a model never writes them, row J10.
+ * thread. Its words come from the app, so a model never writes them, row J10. Step 2.55: null where there is no agent. Then no line is
+ * answered in its name.
  */
-export type TalkAgent = { actor: Extract<Actor, { kind: "agent" }>; answer: (ask: Line, c: Channel) => Promise<Sentence> };
+export type TalkAgent = { actor: Extract<Actor, { kind: "agent" }>; answer: ((ask: Line, c: Channel) => Promise<Sentence>) | null };
 
 /**
  * Step 2.11: what the page shows for a channel that did not come. One the app has none of says so. A read that did not work says
@@ -190,13 +192,14 @@ export function useTalk(seam: TalkSeam, asking: PersonAsking, o: { newId: () => 
       }
       if (!p.posted) return p.why;
       // Row S7e: a line that asks the agent gets its answer, as a reply, through the same call, with the agent's caller.
-      if (line.do === "say" && line.asks && o.agent) {
+      const say = o.agent?.answer;
+      if (line.do === "say" && line.asks && o.agent && say) {
         const asked = p.line;
         const by = o.agent;
         // The person's line is said, whatever comes of its answer.
         const answer = async () => {
           await load(on);
-          const words = await by.answer(asked, await seam.talk(asking, on));
+          const words = await say(asked, await seam.talk(asking, on));
           await seam.post({ caller: { ...asking, who: by.actor, how: "ask", where: o.where }, line: { do: "say", id: o.newId(), to: asked.to, words, names: [], replyTo: asked.replyTo ?? asked.id, answers: asked.id } });
         };
         await inTime(answer()).catch(() => undefined);
@@ -446,7 +449,9 @@ function TalkBox(props: {
   draft?: string | undefined;
 }) {
   const { about, people, replyingTo, changing, stop, send, agent, draft } = props;
-  const candidates = [...people.map((p) => ({ id: p.id, name: p.name, label: p.name })), ...(agent ? [{ id: "agent", name: agent, label: `${agent}, the agent` }] : [])];
+  // Step 2.55: with no agent, @ still offers it, and it says so when picked. Not by a name, since an app with none may have made one up.
+  const none = useNoAgent();
+  const candidates = [...people.map((p) => ({ id: p.id, name: p.name, label: p.name, no: null })), ...(agent ? [{ id: "agent", name: none ? "agent" : agent, label: none ? "The agent" : `${agent}, the agent`, no: none }] : [])];
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [text, setWords] = useState(changing?.words !== undefined ? textOf(changing.words) : draft ? unsentOf(draft) : "");
@@ -471,8 +476,9 @@ function TalkBox(props: {
   const at = naming(text, caret);
   const matches = at ? candidates.filter((p) => fold(p.name).startsWith(fold(at.typed)) && !text.includes(`@${p.name}`)).slice(0, 5) : [];
   const open = matches.length > 0 && shut !== at?.from;
-  const name = (p: { name: string }) => {
-    if (!at) return;
+  const name = (p: (typeof matches)[number] | undefined) => {
+    if (!at || !p) return;
+    if (p.no) return p.no.tell(document.getElementById(`${id}-p${matches.indexOf(p)}`) ?? document.body);
     const next = `${text.slice(0, at.from)}@${p.name} ${text.slice(caret)}`;
     const end = at.from + p.name.length + 2;
     setText(next);
@@ -486,16 +492,19 @@ function TalkBox(props: {
     const words = text.trim();
     if (!words || busy) return;
     setBusy(true);
+    const asks = !!agent && (words.includes(`@${agent}`) || (!!none && /@agent\b/i.test(words)));
     const said = await send(
       words,
       people.filter((p) => words.includes(`@${p.name}`)),
-      !!agent && words.includes(`@${agent}`),
+      asks && !none,
     );
     setBusy(false);
     if (said) {
       setWhy(said);
       return;
     }
+    // The line is said, as any line is. A person who named the agent in it hears why no answer comes.
+    if (asks) none?.tell(submitOf(box.current?.form));
     setText("");
     setCaret(0);
     setWhy(null);
@@ -509,8 +518,7 @@ function TalkBox(props: {
     }
     if (open && (e.key === "Enter" || e.key === "Tab")) {
       e.preventDefault();
-      const p = matches[pick] ?? matches[0];
-      if (p) name(p);
+      name(matches[pick] ?? matches[0]);
       return;
     }
     if (e.key === "Escape" && (open || replyingTo || changing)) {
@@ -579,6 +587,8 @@ function TalkBox(props: {
             setCaret(e.target.selectionStart);
             setPick(0);
             setWhy(null);
+            // Step 2.55: once the @ is gone, the next one opens the list again, also in the same spot.
+            if (!naming(e.target.value, e.target.selectionStart)) setShut(null);
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={keys}
@@ -592,8 +602,10 @@ function TalkBox(props: {
               role="option"
               aria-selected={i === pick}
               data-name-pick={p.id}
+              onPointerMove={() => setPick(i)}
               onPointerDown={(e) => {
                 e.preventDefault();
+                setPick(i);
                 name(p);
               }}
               className={cx("cursor-pointer rounded-sm px-2 py-1 text-sm", i === pick && "bg-bg-2")}

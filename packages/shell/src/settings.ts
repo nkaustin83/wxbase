@@ -1,6 +1,7 @@
 // Settings, kept per user. Row L1: a look, light or dark, and spacing. Step 1.12.
 // They are kept on the device, under each user's own key. Nothing here talks to a network.
 import { Annotation, type Ref } from "@wxbase/contracts";
+import { type Reads, readsWays } from "./reads-ways";
 import { lookIds, type Mode, modes, type Spacing, spacings } from "@wxbase/tokens";
 
 /** Where things are kept. The browser's localStorage is one. A test passes a Map. */
@@ -30,9 +31,10 @@ export const modeShown = (mode: ModeSetting, systemDark: boolean): Mode => (mode
 export type MicKeyId = "ctrl-shift-space" | "ctrl-space" | "f8" | "none";
 export const micKeyIds: readonly MicKeyId[] = ["ctrl-shift-space", "ctrl-space", "f8", "none"];
 
-export type Settings = { look: string; mode: ModeSetting; spacing: Spacing; strip: StripWay; mic: MicKeyId };
+/** Step 2.49, row L1: `reads` is Basic or Detail, for an app that says things two ways. A new person starts at Basic. */
+export type Settings = { look: string; mode: ModeSetting; spacing: Spacing; strip: StripWay; mic: MicKeyId; reads: Reads };
 /** The base's own: a person it has not seen starts here, unless the app gives its own, as AppMount's `defaults`. */
-export const defaultSettings: Settings = { look: lookIds[0] ?? "vanilla", mode: "light", spacing: "comfortable", strip: "strip", mic: "ctrl-shift-space" };
+export const defaultSettings: Settings = { look: lookIds[0] ?? "vanilla", mode: "light", spacing: "comfortable", strip: "strip", mic: "ctrl-shift-space", reads: "basic" };
 export const spacingIds = Object.keys(spacings) as Spacing[];
 
 /** One user's key. A user is named by a plain id, like "ana". */
@@ -51,6 +53,7 @@ export function parseSettings(raw: unknown, ids: readonly string[] = lookIds, fa
     spacing: pick(r["spacing"], spacingIds, fallback.spacing),
     strip: pick(r["strip"], stripWays, fallback.strip),
     mic: pick(r["mic"], micKeyIds, fallback.mic),
+    reads: pick(r["reads"], readsWays, fallback.reads),
   };
 }
 
@@ -144,6 +147,16 @@ export function glanceStore(store: KeyStore) {
   return {
     read: (user: string): boolean => store.getItem(glanceKeyOf(user)) === "open",
     write: (user: string, open: boolean) => store.setItem(glanceKeyOf(user), open ? "open" : "folded"),
+  };
+}
+
+/** Step 2.51, Nate's pick on flow-swap, Dec 29: "Yes, a small switch on the Flow". Which drawing a wide screen shows, for each person on this device. */
+export type FlowWay = "step" | "time";
+const flowKeyOf = (user: string) => `wx.flow.${user}`;
+export function flowWayStore(store: KeyStore) {
+  return {
+    read: (user: string): FlowWay => (store.getItem(flowKeyOf(user)) === "time" ? "time" : "step"),
+    write: (user: string, way: FlowWay) => store.setItem(flowKeyOf(user), way),
   };
 }
 

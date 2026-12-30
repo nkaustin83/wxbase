@@ -39,13 +39,15 @@ export type ListFilter = z.infer<typeof ListFilter>;
 
 /**
  * One row. `id` is its own in this list, so two of one name are two rows. `line` is a second line, to tell them apart. `stage` is
- * where it stands, in the words a Run wears, row A14. `under` is the group it sits under, when the list is grouped.
+ * where it stands, in the words a Run wears, row A14. `under` is the group it sits under, when the list is grouped. Step 2.49: `detail`
+ * says the second line in full.
  */
 export const ListRow = z.strictObject({
   id: Id,
   label: Words,
   value: z.string(),
   line: Words.optional(),
+  detail: Words.optional(),
   stage: RunStage.optional(),
   under: z.strictObject({ id: Id, name: Words }).optional(),
   opens: Opens,
@@ -96,4 +98,4 @@ export const RowsPage = z
 export type RowsPage = z.infer<typeof RowsPage>;
 
 /** Step 2.20, planning's change C1: what an app says has changed. A list is named by its own pointer. */
-export type Changed = "feed" | "glance" | { list: Pointer };
+export type Changed = "feed" | "glance" | { list: Pointer } | { flow: Pointer };

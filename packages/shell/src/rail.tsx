@@ -22,6 +22,8 @@ export type RailItem = {
   why?: string;
   current?: boolean;
   onSelect: () => void;
+  /** Step 2.56: a pointer or the focus is on it. A place whose part comes later asks for it then, so a press waits for less. */
+  near?: (() => void) | undefined;
   /**
    * Takes a pin out of the rail. Row S7a, Nate's pick on Dec 5: "An × on the pin when you point at it or it has focus,
    * and Unpin from the rail in its right-click menu." The menu offers the × itself, so it never lives only there.
@@ -101,6 +103,8 @@ function Item({ item }: { item: RailItem }) {
       type="button"
       data-rail-go=""
       onClick={item.onSelect}
+      onPointerEnter={item.near}
+      onFocus={item.near}
       aria-current={item.current ? "page" : undefined}
       className={cx("wx-btn group peer flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-rail-text hover:bg-rail-border", item.current && "bg-rail-border", unpin && "pr-[calc(var(--wx-space-6)+var(--wx-space-1)*2)]")}
     >

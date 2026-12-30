@@ -61,13 +61,18 @@ export const Run = z.object({
 });
 export type Run = z.infer<typeof Run>;
 
-/** One event in a run's numbered stream. Every long job sends the same events. Row A14. */
+/**
+ * One event in a run's numbered stream. Every long job sends the same events. Row A14. Step 2.49: `detail` says it in full. Step 2.52:
+ * `before` says that what came just before this one was not kept, and why. The numbers have no gap, so an app that lost some could not say so.
+ */
 export const ProgressEvent = z.object({
   run: Id,
   seq: z.int().nonnegative(),
   at: When,
   stage: RunStage,
   says: Sentence,
+  detail: Sentence.optional(),
+  before: z.strictObject({ notKept: Words }).optional(),
   partial: z.object({ done: z.int().nonnegative(), total: z.int().nonnegative().optional(), failed: z.int().nonnegative() }).optional(),
 });
 export type ProgressEvent = z.infer<typeof ProgressEvent>;
@@ -172,12 +177,39 @@ export type Picture = z.infer<typeof Picture>;
 
 /**
  * A group on a view. Every row opens what it names. Row S5. Step 2.21: a section may hold long words too, such as a report,
- * and pictures. text is drawn whole, with its paragraphs, lists, code and text drawings, and it is never markup that runs.
+ * and pictures. text is drawn whole, with its paragraphs, lists, code and text drawings, and it is never markup that runs. Step 2.49:
+ * detail is that text in full, where text says it short and plain.
  */
+const LongText = z.string().regex(/\S/, "long words cannot be empty");
 export const Section = z
-  .object({ label: Words.optional(), rows: z.array(Row), text: z.string().regex(/\S/, "long words cannot be empty").optional(), pictures: z.array(Picture).optional() })
-  .refine((s) => s.rows.length > 0 || s.text !== undefined || !!s.pictures?.length, { path: ["rows"], message: "a section has at least one row, words, or a picture" });
+  .object({ label: Words.optional(), rows: z.array(Row), text: LongText.optional(), detail: LongText.optional(), pictures: z.array(Picture).optional() })
+  .refine((s) => s.rows.length > 0 || s.text !== undefined || s.detail !== undefined || !!s.pictures?.length, { path: ["rows"], message: "a section has at least one row, words, or a picture" });
 export type Section = z.infer<typeof Section>;
+
+/**
+ * Step 2.49, row S5: one layer under a record's line. A person opens one, and the next only if they want to know more.
+ * A layer holds what a record holds: rows, long words and pictures. One that is long may come `later`: the app says that it is there, and
+ * the seam's `layer` reads it when a person opens it. One that was not kept says so, and why, in the app's words, and it can't be opened.
+ * One with nothing in it is refused, so it is never drawn as if it held something.
+ */
+const layer = { id: Slug, name: Words };
+const FullLayer = z.strictObject({ ...layer, sections: z.array(Section).min(1, "a layer holds at least one section. One that was not kept says so in notKept") });
+const NotKeptLayer = z.strictObject({ ...layer, notKept: Words });
+export const Layer = z.union([FullLayer, z.strictObject({ ...layer, later: z.literal(true) }), NotKeptLayer], { error: "a layer has an id, a name, and one of three: its sections, later: true, or notKept with the reason" });
+export type Layer = z.infer<typeof Layer>;
+/** What the seam's `layer` answers: what is in it, or that it was not kept. */
+export const OpenedLayer = z.union([FullLayer, NotKeptLayer], { error: "a layer that was opened has its sections, or notKept with the reason" });
+export type OpenedLayer = z.infer<typeof OpenedLayer>;
+/** More than these is not a few layers but a long page, and a person stops knowing how deep they are. */
+export const MOST_LAYERS = 6;
+const Layers = z
+  .array(Layer)
+  .max(MOST_LAYERS, `a record opens in ${MOST_LAYERS} layers at most`)
+  .superRefine((all, ctx) => {
+    all.forEach((l, i) => {
+      for (const what of ["id", "name"] as const) if (all.findIndex((x) => x[what] === l[what]) !== i) ctx.addIssue({ code: "custom", path: [i, what], message: `two layers are both called ${l[what]}` });
+    });
+  });
 
 /**
  * What a float shows when a row or a figure is opened. Rows S5 and S2.
@@ -191,10 +223,14 @@ export const EntityView = z.object({
    * 42 minutes." Every row still opens something. Nate's pick, Dec 26: "A. No. Say it in words under the title".
    */
   says: Words.optional(),
+  /** Step 2.49: the same, said in full. */
+  detail: Words.optional(),
   crumb: z.array(Ref),
   work: WorkState.optional(),
   badges: z.array(Badge),
   sections: z.array(Section),
+  /** Step 2.49: what is under the line on top, a layer at a time, in the app's order. The first is what most people open next. */
+  layers: Layers.optional(),
   /**
    * Step 2.20: what the page says where its history would be when it has none, in the app's own words. False for a thing that has no
    * history at all, like a list, and then nothing stands there. With neither, the base says that nothing has happened to it yet.

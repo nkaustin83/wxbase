@@ -114,9 +114,11 @@ type Shows = {
 
 /** Step 2.20: who hears that a list changed. `away` says that nobody is there to move a row under. */
 export type HearsLists = { changed: (list: Pointer, away: () => boolean) => void; left: () => void };
+/** Step 2.51: who hears that a Flow changed. */
+export type HearsFlows = { changed: (flow: Pointer) => void };
 
 /** The readers of the feed and of the glance, for one person in one project, until they end. */
-function readers(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Asking, kept: Kept, show: Shows, lists: HearsLists) {
+function readers(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Asking, kept: Kept, show: Shows, lists: HearsLists, flows: HearsFlows) {
   let now: FeedNow | null = null;
   const put = (next: FeedNow) => {
     now = next;
@@ -150,7 +152,7 @@ function readers(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Aski
   );
   const glance = reader(() => engine.glance(asking), show.figures, show.glanceFailed);
   const ends = [
-    listens("what changed", () => engine.changed(asking, (what) => (typeof what === "object" ? lists.changed(what.list, person.away) : (what === "feed" ? feed : glance).now(true)))),
+    listens("what changed", () => engine.changed(asking, (what) => (typeof what !== "object" ? (what === "feed" ? feed : glance).now(true) : "list" in what ? lists.changed(what.list, person.away) : flows.changed(what.flow)))),
     // Step 2.12: marks that came from another device may be of a feed newer than the one here. A feed asked for before this device
     // held a mark does not count against it.
     kept.follow?.listen(() => feed.now(true)),
@@ -170,7 +172,7 @@ function readers(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Aski
 }
 
 /** What the Brief and the glance show, read again when the app says it changed. The page itself asks for the figures: `ask.count`. */
-export function useStaysCurrent(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Asking, kept: Kept, setMarks: Shows["marks"], lists: HearsLists) {
+export function useStaysCurrent(engine: Pick<Seam, "feed" | "glance" | "changed">, asking: Asking, kept: Kept, setMarks: Shows["marks"], lists: HearsLists, flows: HearsFlows) {
   const [feed, setFeed] = useState<FeedNow | null>(null);
   const [feedFailed, setFeedFailed] = useState(false);
   const [figures, setFigures] = useState<Glance[] | null>(null);
@@ -191,11 +193,11 @@ export function useStaysCurrent(engine: Pick<Seam, "feed" | "glance" | "changed"
       marks: setMarks,
       feedFailed: () => setFeedFailed(true),
       glanceFailed: () => setGlanceFailed(true),
-    }, lists);
+    }, lists, flows);
     run.current = r;
     r.feed();
     return r.end;
-  }, [engine, asking, kept, setMarks, lists]);
+  }, [engine, asking, kept, setMarks, lists, flows]);
   useLayoutEffect(() => {
     keepSpot(spot.current);
     spot.current = null;

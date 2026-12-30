@@ -4,9 +4,12 @@ import { type ReactNode, useState } from "react";
 import { NotDone } from "./form";
 import { LongWords } from "./long";
 import { Said } from "./mention";
+import { useNoOne } from "./no-one";
 import { Sentences, Whole } from "./sentences";
 import { opensRef } from "./opens";
 import { useOutside } from "./outside";
+import { BasicOrDetail, readAs, type Reads, saidTwoWays, useReads } from "./reads";
+import { RunTime, useRunPast } from "./run-past";
 
 // The work pane. Step 1.9. Row W2: three lists, Progress, Outputs, and Used. Then the proposal, the effect, and the trail.
 // Row A3: a proposal shows what changes, what it causes, and how to take it back. Row A4: where the work is, and what
@@ -37,15 +40,16 @@ const workWords: Record<WorkState, string> = { draft: "A draft", ready: "Ready",
 
 /**
  * One event, said as a sentence or two: its stage, unless its words already start with it, then how far along.
- * Row S21: a record it names stays a mention.
+ * Row S21: a record it names stays a mention. Step 2.49: in the way this person reads.
  */
-export function eventLine(e: ProgressEvent): Sentence {
+export function eventLine(e: ProgressEvent, way: Reads = "basic"): Sentence {
   const stage = stageWords[e.stage];
-  const text = textOf(e.says);
+  const says = readAs(way, e.says, e.detail);
+  const text = textOf(says);
   const end = /[.!?]$/.test(text) ? "" : ".";
   const head = text.startsWith(stage) ? "" : `${stage}. `;
   const far = e.partial ? ` ${e.partial.done} of ${e.partial.total ?? "all"} done${e.partial.failed ? `, ${e.partial.failed} failed` : ""}.` : "";
-  return around(head, e.says, `${end}${far}`);
+  return around(head, says, `${end}${far}`);
 }
 const when = (iso: string) => new Date(iso).toLocaleString("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -237,8 +241,14 @@ export function WorkPane(p: WorkPaneProps) {
   // names none, and its trail: a line on an app's trail need not name its run, so no line for this run is not "nothing".
   const used: Evidence[] | null = p.result ? p.result.evidence : p.run ? null : [];
   const made = !!p.outputs.length || !p.run || !!p.result;
+  const way = useReads();
+  const noOne = useNoOne();
   const trailed = !!p.trail.length || !p.run;
   const work = workOf(p.proposal, p.run);
+  // Step 2.52: a run taken back in time. What stands under it is of now, and a past moment has nothing to press, so it waits.
+  const past = useRunPast(p.run, p.events);
+  const now = past.shown === null;
+  const stage = now ? p.run?.stage : past.last?.stage;
   return (
     <div className="grid gap-4" data-work-pane="">
       {p.proposal ? <ProposalCard proposal={p.proposal} busy={p.busy} onDecide={p.onDecide} onOpen={p.onOpen} /> : null}
@@ -247,10 +257,11 @@ export function WorkPane(p: WorkPaneProps) {
       <p className="m-0 grid gap-px text-sm text-pretty" data-work={work} data-effect={p.effect ?? undefined}>
         <span>
           <b className="font-label">Work. </b>
-          {workSaid(p.proposal, p.run)}.
+          {now || !stage ? workSaid(p.proposal, p.run) : stageWords[stage]}.
         </span>
         {p.effect ? (
-          <span>
+          // What a run did is known of it now, and not of a moment in it.
+          <span className={cx(!now && "invisible")}>
             <b className="font-label">What really happened. </b>
             {p.effect === "none" && p.answered && !p.proposal && !p.run ? "Only an answer. Nothing was changed." : effectWords[p.effect]}
           </span>
@@ -261,43 +272,51 @@ export function WorkPane(p: WorkPaneProps) {
         {p.run ? (
           <>
             <p className="m-0 flex flex-wrap items-center gap-2 text-sm">
-              <Tag tone={p.run.stage === "done" ? "good" : p.run.stage === "failed" ? "failure" : p.run.stage === "stuck" || p.run.stage === "needs-you" ? "caution" : "plain"}>{stageWords[p.run.stage]}</Tag>
+              <StageTag stage={stage ?? p.run.stage} />
               <span className="min-w-0 wrap-anywhere">
                 <Said s={p.run.title} />
               </span>
             </p>
             <ol className="m-0 grid list-none gap-px p-0 text-xs text-text-2" data-events="">
-              {p.events.map((e) => (
-                <li key={e.seq} className="wrap-anywhere">
-                  <Said s={eventLine(e)} />
+              {/* One that had not come yet keeps its room, so the handle under them never moves from under a hand. */}
+              {p.events.map((e, i) => (
+                <li key={e.seq} className={cx("wrap-anywhere", i >= past.count && "invisible")}>
+                  {e.before ? (
+                    <span data-event-lost="" className="my-1 block rounded-sm border border-dashed border-border-2 px-2 text-text-3">
+                      <Sentences words={`Not kept. ${e.before.notKept}`} />
+                    </span>
+                  ) : null}
+                  <Said s={eventLine(e, way)} />
                 </li>
               ))}
             </ol>
-            {p.run.trouble.trouble === "stale" ? <Notice kind="warning"><Sentences words={`It worked from a list last synced ${when(p.run.trouble.asOf)}. Check it before you act on it.`} /></Notice> : null}
-            {p.run.trouble.trouble === "partly-failed" ? (
+            {p.events.some((e) => saidTwoWays(e.says, e.detail)) ? <BasicOrDetail of="what happened" /> : null}
+            <RunTime key={p.run.id} past={past} />
+            {now && p.run.trouble.trouble === "stale" ? <Notice kind="warning"><Sentences words={`It worked from a list last synced ${when(p.run.trouble.asOf)}. Check it before you act on it.`} /></Notice> : null}
+            {now && p.run.trouble.trouble === "partly-failed" ? (
               <Notice kind="warning">
                 <Sentences words={`${p.run.trouble.failed} failed. ${p.run.trouble.why} ${p.run.trouble.kept}`} />
               </Notice>
             ) : null}
-            {p.run.trouble.trouble === "interrupted" && p.run.trouble.canResume ? (
+            {now && p.run.trouble.trouble === "interrupted" && p.run.trouble.canResume ? (
               <div>
                 <Button onClick={p.onResume} disabled={p.busy}>
                   Pick up where it stopped
                 </Button>
               </div>
             ) : null}
-            {p.result ? (
+            {now && p.result ? (
               <p className="m-0 text-sm" data-result="">
                 <Said s={p.result.says} />
               </p>
             ) : null}
           </>
         ) : (
-          <p className="m-0 text-sm text-text-2"><Sentences words={p.writing ? "An answer is being written. Nothing else is running." : "Nothing is running. Ask for something, or act on a card."} /></p>
+          <p className="m-0 text-sm text-text-2"><Sentences words={p.writing ? "An answer is being written. Nothing else is running." : noOne ? "Nothing is running. Act on a card, and it shows here." : "Nothing is running. Ask for something, or act on a card."} /></p>
         )}
       </Section>
 
-      {made ? (
+      {made && now ? (
         <Section title="Outputs">
           {p.outputs.length ? (
             <ul className="m-0 grid list-none gap-2 p-0">
@@ -330,7 +349,7 @@ export function WorkPane(p: WorkPaneProps) {
         </Section>
       ) : null}
 
-      {used ? (
+      {used && now ? (
         <Section title="Used">
           {p.plan ? <p data-plan-used="" className="m-0 text-sm">{p.plan}</p> : null}
           {used.length ? (
@@ -360,7 +379,7 @@ export function WorkPane(p: WorkPaneProps) {
         </Section>
       ) : null}
 
-      {trailed ? (
+      {trailed && now ? (
         <Section title="The trail">
           {p.trail.length ? (
             <ol className="m-0 grid list-none gap-1 p-0 text-sm" data-trail="">

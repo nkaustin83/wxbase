@@ -1,7 +1,7 @@
 {
   "id": "seshm-classic",
   "name": "Sesh-M classic",
-  "from": "Sesh-M at commit 15c61b3: src/app/globals.css for colors, src/styles/fonts.ts for fonts, and its components' most used corner, 4px. Yours to act on and the count use Sesh-M's blue, and info uses its secondary text color, on Nate's answer of Dec 4. Caution in light is #806113, a little darker than Sesh-M's #8A6914, so small words are easy to read on both of its papers.",
+  "from": "Sesh-M at commit 15c61b3: src/app/globals.css for colors, src/styles/fonts.ts for fonts, and its components' most used corner, 4px. Yours to act on and the count use Sesh-M's blue, and info uses its secondary text color, on Nate's answer of Dec 4. Caution in light is #806113, a little darker than Sesh-M's #8A6914, so small words are easy to read on both of its papers. The stronger border is darker than Sesh-M's, #C4BDB0 and #3D3A33 there, on Nate's pick of Dec 29: at least 3 to 1, so a button and a box to type in can be seen.",
   "type": {
     "ui": "'Geist', system-ui, sans-serif",
     "display": "'Spectral', Georgia, serif",
@@ -18,7 +18,7 @@
     "bg2": "#E8E3D9",
     "surface": "#F7F4ED",
     "border": "#D5CFC3",
-    "border2": "#C4BDB0",
+    "border2": "#888176",
     "text": "#1A1814",
     "text2": "#6B6459",
     "text3": "#9E9687",
@@ -42,7 +42,7 @@
     "bg2": "#1A1917",
     "surface": "#1E1D1A",
     "border": "#2E2C27",
-    "border2": "#3D3A33",
+    "border2": "#6C6861",
     "text": "#EDE9E1",
     "text2": "#B8B1A7",
     "text3": "#8A8278",

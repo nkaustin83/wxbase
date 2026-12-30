@@ -118,10 +118,12 @@ const sizes = {
   "focus-width": "2px",
   "focus-gap": "2px",
   // Motion, row L6 as amended Dec 3: it answers an action, it is short, and it eases out, never in.
-  // A press answers in 160ms. A fold or a float opens in 180ms. The same under every look.
+  // A press answers in 160ms. A fold or a float opens in 180ms. What travels takes 240ms: a pane, the rail, a card, a Flow's item. Nate's
+  // pick on one-motion, Dec 29: one set. For a person who asks for no motion all three are nothing, said once, in tokensCss.
   "ease-out": "cubic-bezier(0.23, 1, 0.32, 1)",
   press: "160ms",
   open: "180ms",
+  move: "240ms",
   // The shell frame's fixed widths, from the concept page. The same under every look, so a look moves nothing. Row L2.
   "rail-width": "216px",
   "pane-width": "344px",
@@ -197,5 +199,6 @@ export function tokensCss(set: readonly Theme[] = looks): string {
     out.push(block(`[data-look="${t.id}"]`, lookVars(t)));
     for (const m of modes) out.push(block(`[data-look="${t.id}"][data-mode="${m}"]`, colorVars(t[m]), `color-scheme:${m};`));
   }
+  out.push(`@media (prefers-reduced-motion:reduce){${block(":root", { "--wx-press": "0ms", "--wx-open": "0ms", "--wx-move": "0ms" })}}`);
   return out.join("\n");
 }

@@ -369,7 +369,7 @@ export function SidePane({ title, open, onOpen, onClose, status, waiting = 0, tr
  * A tab in a phone's top row. home: Needs you, which stays put at the left while the rest scrolls sideways. pin: one a
  * person pinned, with a small mark before its name. A pin has no count, row R7.
  */
-export type Tab = { id: string; label: string; count?: number; current?: boolean; home?: boolean; pin?: boolean; onSelect: () => void; unpin?: () => void };
+export type Tab = { id: string; label: string; count?: number; current?: boolean; home?: boolean; pin?: boolean; onSelect: () => void; near?: (() => void) | undefined; unpin?: () => void };
 
 /**
  * Step 1.84, row S14: how far the row must be scrolled for a tab in it to show whole, or null when it already does. `held`
@@ -465,6 +465,8 @@ function PhoneTab({ t }: { t: Tab }) {
       data-tab-home={t.home ? "" : undefined}
       data-pin-tab={t.pin ? "" : undefined}
       onClick={t.onSelect}
+      onPointerEnter={t.near}
+      onFocus={t.near}
       aria-current={t.current ? "page" : undefined}
       className={cx(
         // As tall as the sketch's top row, for a thumb.

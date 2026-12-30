@@ -1,4 +1,4 @@
-import { type EntityView, goneSays, isGone, isNote, type Opens, type Pointer, type Ref } from "@wxbase/contracts";
+import { type EntityView, goneSays, isGone, isNote, type Pointer, type Ref } from "@wxbase/contracts";
 import { Button, cx, FloatFrame, Tag } from "@wxbase/ui";
 import { type PointerEvent, type RefObject, type ReactNode, useEffect, useRef, useState } from "react";
 import { Edge } from "./edge";
@@ -6,11 +6,11 @@ import { EndsTogether } from "./ends-together";
 import { NotRead } from "./not-read";
 import { NoteMark } from "./notes";
 import { usePhone } from "./phone";
-import { TalkMark } from "./talk";
 import { useFitWidth } from "./fit-width";
-import { SectionWords } from "./long";
+import { hasSwitch, Layers } from "./layers";
 import { opensRef } from "./opens";
-import { recordOpened, RowName, RowOpens, RowValue, rowKey } from "./outside";
+import { BasicOrDetail, readAs, useReads } from "./reads";
+import { Sections } from "./sections";
 import { Sentences } from "./sentences";
 import { FloatGuard } from "./stopped";
 import type { RailItem } from "./rail";
@@ -325,20 +325,9 @@ export function useFloats(resolve: (p: Pointer) => Promise<EntityView>, use: Flo
 
 export type Floats = ReturnType<typeof useFloats>;
 
-/** The marks beside a row that opens a record: its channel's, when the row names its thing by its name, and its note's. */
-function RowMarks({ label, opens }: { label: string; opens: Opens }) {
-  const of = recordOpened(opens);
-  if (!of) return null;
-  return (
-    <>
-      {label === of.label ? <TalkMark of={of} className="mr-2" /> : null}
-      <NoteMark of={of} />
-    </>
-  );
-}
-
-/** One view's body: where it is, its badges, sections of rows that open the next float, and where it came from. */
+/** One view's body: where it is, its badges, sections of rows that open the next float, its layers, and where it came from. */
 export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref, from: DOMRect) => void }) {
+  const says = readAs(useReads(), view.says, view.detail);
   return (
     <div className="grid gap-3">
       {view.crumb.length ? (
@@ -354,7 +343,8 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
           ))}
         </nav>
       ) : null}
-      {view.says ? <p data-record-says="" className="m-0 text-text-2 wrap-anywhere"><Sentences words={view.says} /></p> : null}
+      {says ? <p data-record-says="" className="m-0 text-text-2 wrap-anywhere"><Sentences words={says} /></p> : null}
+      {hasSwitch(view) ? <BasicOrDetail of={view.title} /> : null}
       {view.badges.length ? (
         <div className="flex flex-wrap gap-2">
           {view.badges.map((b) => (
@@ -364,30 +354,8 @@ export function EntityBody({ view, onOpen }: { view: EntityView; onOpen: (r: Ref
           ))}
         </div>
       ) : null}
-      {/* Step 1.103, row S17: a name takes what it needs and its value the rest. They had half each, so a long one broke beside
-          empty room. The last column is a speech mark's. Step 2.15: the sections share the columns, so their values line up. */}
-      {view.sections.length ? (
-      <div className="grid grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)_auto] gap-y-3">
-      {view.sections.map((s, i) => (
-        <section key={s.label ?? i} aria-label={s.label ?? view.title} className="col-span-full grid grid-cols-subgrid gap-y-1">
-          {s.label ? <h3 className="col-span-full m-0 text-xs font-label text-text-2">{s.label}</h3> : null}
-          <SectionWords of={s} />
-          <ul className="col-span-full m-0 grid list-none grid-cols-subgrid p-0">
-            {s.rows.map((r) => (
-              <li key={rowKey(r)} className="relative col-span-full grid grid-cols-subgrid items-center border-b border-border last:border-b-0">
-                <RowOpens opens={r.opens} says={`${r.label}: ${r.value}`} onOpen={onOpen} className="col-span-3 grid grid-cols-subgrid py-1 hover:bg-bg-2">
-                  <RowName label={r.label} line={r.line} className="pr-4 wrap-anywhere" />
-                  <RowValue words={r.value} opens={r.opens} className="text-text-2" />
-                </RowOpens>
-                {/* Row S7e: the speech mark sits beside the row's own button, on a row that names its thing by its name. */}
-                <RowMarks label={r.label} opens={r.opens} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      </div>
-      ) : null}
+      <Sections of={view.sections} name={view.title} onOpen={onOpen} />
+      <Layers view={view} onOpen={onOpen} />
       <p className="m-0 text-xs text-text-2">From: {view.evidence.map((e) => e.source).join(", ")}</p>
     </div>
   );

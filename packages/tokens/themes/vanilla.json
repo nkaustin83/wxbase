@@ -1,7 +1,7 @@
 {
   "id": "vanilla",
   "name": "WX vanilla",
-  "from": "docs/handoff/reference/wx-shell-concept-v0.9.html, the :root tokens. Row L3: the vanilla on the concept page is the base.",
+  "from": "docs/handoff/reference/wx-shell-concept-v0.9.html, the :root tokens. Row L3: the vanilla on the concept page is the base. The stronger border is darker than the page's, #C2C7D0 and #3E4552 there, on Nate's pick of Dec 29: at least 3 to 1, so a button and a box to type in can be seen.",
   "type": {
     "ui": "'IBM Plex Sans', system-ui, 'Segoe UI', sans-serif",
     "display": "'IBM Plex Sans', system-ui, 'Segoe UI', sans-serif",
@@ -18,7 +18,7 @@
     "bg2": "#ECEEF2",
     "surface": "#FFFFFF",
     "border": "#DFE2E8",
-    "border2": "#C2C7D0",
+    "border2": "#838892",
     "text": "#171A20",
     "text2": "#565C68",
     "text3": "#808794",
@@ -42,7 +42,7 @@
     "bg2": "#16191F",
     "surface": "#1B1F26",
     "border": "#2A2F39",
-    "border2": "#3E4552",
+    "border2": "#646A75",
     "text": "#E8EBF0",
     "text2": "#ABB2BF",
     "text3": "#7C8492",

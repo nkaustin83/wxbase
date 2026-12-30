@@ -12,6 +12,7 @@ import { Said } from "./mention";
 import { NotRead } from "./not-read";
 import { NoteMark } from "./notes";
 import { recordOpened, RowOpens, RowValue } from "./outside";
+import { BasicOrDetail, readAs, saidTwoWays, useReads } from "./reads";
 import { SettingsChoice } from "./settings-panel";
 import { TalkMark } from "./talk";
 import { useUnsentPlaces } from "./unsent";
@@ -208,6 +209,7 @@ function Head({ n, store, onSet }: { n: ListNow; store: ListStore; onSet: (set: 
           </Button>
         ) : null}
         <span className="ml-auto" />
+        {rows.some((r) => saidTwoWays(r.line, r.detail)) ? <BasicOrDetail of="the rows" className="shrink-0" /> : null}
         <FilterDoorButton />
       </div>
       {parts.length ? (
@@ -249,20 +251,22 @@ type RowProps = { r: ListRow; many: boolean; ticked: boolean; gone: boolean; sto
  */
 function Row({ r, many, ticked, gone, store, onOpen }: RowProps) {
   const of = recordOpened(r.opens);
+  const line = readAs(useReads(), r.line, r.detail);
+  const named = `${r.label}${line ? `, ${line}` : ""}`;
   return (
     <li data-list-row={r.id} data-ticked={ticked ? "" : undefined} className={cx("relative col-span-full grid grid-cols-subgrid items-center border-b border-border last:border-b-0 hover:bg-bg-2", ticked && "bg-bg-2")}>
       {many && of ? (
         <label className="grid h-full min-w-6 cursor-pointer items-center justify-items-start pl-3 pointer-coarse:min-w-[calc(var(--wx-space-6)+var(--wx-space-3))]">
-          <input type="checkbox" data-tick="" aria-label={`Tick ${r.label}${r.line ? `, ${r.line}` : ""}`} checked={ticked} onChange={() => store.tick([r], !ticked)} className="size-4 accent-text" />
+          <input type="checkbox" data-tick="" aria-label={`Tick ${named}`} checked={ticked} onChange={() => store.tick([r], !ticked)} className="size-4 accent-text" />
         </label>
       ) : (
         <span />
       )}
       {/* Step 2.44: on a narrow stage the row holds the space at its left, so words that wrap under the stage start where the name does. */}
-      <RowOpens opens={r.opens} says={`${r.label}${r.line ? `, ${r.line}` : ""}: ${r.value}`} plain onOpen={onOpen} className="wx-ring-in col-span-3 grid grid-cols-subgrid items-baseline py-2 @max-wide:flex @max-wide:flex-wrap @max-wide:gap-x-2 @max-wide:pl-3">
-        <span data-list-name="" className="min-w-0 pr-3 pl-3 @max-wide:basis-full @max-wide:pl-0">
+      <RowOpens opens={r.opens} says={`${named}: ${r.value}`} plain onOpen={onOpen} className="wx-ring-in col-span-3 grid grid-cols-subgrid items-baseline py-2 @max-wide:flex @max-wide:flex-wrap @max-wide:gap-x-2 @max-wide:pl-3">
+        <span data-list-name="" className="min-w-0 pr-7 pl-3 @max-wide:basis-full @max-wide:pr-3 @max-wide:pl-0">
           <span className="line-clamp-2 wrap-anywhere">{r.label}</span>
-          {r.line ? <span className="block text-xs text-text-2 wrap-anywhere">{r.line}</span> : null}
+          {line ? <span className="block text-xs text-text-2 wrap-anywhere">{line}</span> : null}
           {gone ? <span data-list-gone="" className="block text-xs text-attn">No longer in this list</span> : null}
         </span>
         <span className={r.stage ? "pr-3 @max-wide:pr-0" : "@max-wide:hidden"}>{r.stage ? <StageTag stage={r.stage} /> : null}</span>
@@ -281,8 +285,11 @@ function Row({ r, many, ticked, gone, store, onOpen }: RowProps) {
   );
 }
 
-/** The columns every row shares: its tick, its name, where it stands, its value, and its marks. */
-const COLUMNS = "grid grid-cols-[auto_minmax(0,1fr)_auto_fit-content(45%)_auto] text-sm @max-wide:grid-cols-[auto_minmax(0,1fr)_0_0_auto]";
+/**
+ * The columns every row shares: its tick, its name, where it stands, its value, and its marks. Step 2.55, Nate's pick on list-near: "Next to
+ * each other". The name takes what it needs, up to half, so what it says stands beside it, and the room left over goes to the end.
+ */
+const COLUMNS = "grid grid-cols-[auto_fit-content(50%)_auto_minmax(0,1fr)_auto] text-sm @max-wide:grid-cols-[auto_minmax(0,1fr)_0_0_auto]";
 const ROWS = "col-span-full m-0 grid list-none grid-cols-subgrid p-0";
 type Draws = { n: ListNow; store: ListStore; onOpen: RowProps["onOpen"] };
 const Rows = ({ rows, n, store, onOpen, label }: Draws & { rows: readonly ListRow[]; label?: string }) => (

@@ -7,7 +7,7 @@ export type TagProps = HTMLAttributes<HTMLSpanElement> & {
 };
 
 const tones = {
-  plain: "border-border-2 text-text-2",
+  plain: "wx-still-edge text-text-2",
   caution: "border-attn text-attn",
   failure: "border-bad text-bad",
   good: "border-good text-good",

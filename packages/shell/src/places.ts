@@ -3,7 +3,7 @@
 // A place is what the stage shows: a layout, and for a Record, which record. Each place has its own address, and the
 // browser's history is the line, so the browser's Back, a phone's back gesture, and WX's Back are one Back. Floats,
 // folds, tucks, and the tray never add to it, since they never change the place.
-import { isPage, type ListSet, type Pointer, Slug } from "@wxbase/contracts";
+import { isPage, type ListSet, MOST_LAYERS, type Pointer, Slug, When } from "@wxbase/contracts";
 import { useEffect, useRef, useState } from "react";
 import type { FloatItem } from "./floats";
 import { type KeptRows, keptRows } from "./list-rows";
@@ -13,9 +13,10 @@ import { type LayoutId, layouts } from "./shell";
 
 /**
  * Step 2.20: `set` is what a Collection's list is set to. It is part of the place and of its address, so Back, a reload and a link
- * bring it back. It is not a place of its own: changing a filter is no step in Back.
+ * bring it back. It is not a place of its own: changing a filter is no step in Back. Step 2.49: `open` is which of a record's layers are
+ * open, by the same rule. Step 2.52: so is `time`, the time a Flow is shown at. Without one it is now.
  */
-export type Place = { layout: LayoutId; of?: Pointer; set?: ListSet | undefined };
+export type Place = { layout: LayoutId; of?: Pointer; set?: ListSet | undefined; open?: readonly string[] | undefined; time?: string | undefined };
 
 /** One string for a place, the same each time it is read. Row S20's guard 1. */
 export const placeKey = (p: Place) => (p.of ? `${p.layout}:${p.of.app}/${p.of.type}/${p.of.id}` : p.layout);
@@ -24,17 +25,37 @@ const layoutIds = layouts.map((l) => l.id);
 const PAGE = "settings";
 
 /**
+ * Step 2.49: which layers are open, in the address of a record: &layers=counted.said. Only there. Anywhere else the word is the app's own.
+ * What it names is checked when the record is drawn, so a layer that is no longer there opens nothing.
+ */
+const LAYERS = "layers";
+export const layersOf = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => Slug.safeParse(x).success))].slice(0, MOST_LAYERS) : []);
+const layersInUrl = (url: URL): string[] => layersOf((url.searchParams.get(LAYERS) ?? "").split("."));
+/**
+ * Step 2.52: the time a Flow is shown at, in its address: &time=2026-12-22T17:00:00.000Z. Only there, and only in an app that gives a Flow, so
+ * a link to a Tuesday opens that Tuesday. Going to a Flow by its name shows it now.
+ */
+const TIME = "time";
+const timeInUrl = (url: URL): Pick<Place, "time"> => {
+  const t = When.safeParse(url.searchParams.get(TIME));
+  return t.success ? { time: t.data } : {};
+};
+const opened = (ids: readonly string[] | undefined): Pick<Place, "open"> => (ids?.length ? { open: ids } : {});
+
+/**
  * The place in an address: ?layout=record&of=demo/item/i2. Anything else in the address is left as it is. Step 2.17: so is the
  * word settings, in an app that gives the base no pages. It may use that word for its own. Step 2.20: and so is the word set, in an app
  * whose lists are read whole.
  */
-export function placeFromUrl(url: URL, fallback: Place, pages = true, lists = false): Place {
+export function placeFromUrl(url: URL, fallback: Place, pages = true, lists = false, flows = false): Place {
   // Step 2.14: a page of Settings has an address of its own, ?settings=people, as Lines gave its pages.
   const page = pages ? url.searchParams.get(PAGE) : null;
   if (page && Slug.safeParse(page).success) return { layout: "canvas", of: { app: "wx", type: "settings", id: page } };
-  const layout = layoutIds.find((l) => l === url.searchParams.get("layout")) ?? fallback.layout;
+  const asked = layoutIds.find((l) => l === url.searchParams.get("layout"));
+  // An app that gives no Flow has no address for one, so it opens at its first place.
+  const layout = asked && (asked !== "flow" || flows) ? asked : fallback.layout;
   const set = lists && layout === "collection" ? setInUrl(url) : undefined;
-  const its = set ? { set } : {};
+  const its = { ...(set ? { set } : {}), ...(layout === "record" ? opened(layersInUrl(url)) : {}), ...(layout === "flow" ? timeInUrl(url) : {}) };
   const of = url.searchParams.get("of");
   const [app, type, ...rest] = (of ?? "").split("/");
   const id = rest.join("/");
@@ -44,6 +65,10 @@ export function placeFromUrl(url: URL, fallback: Place, pages = true, lists = fa
 export function urlOf(p: Place, from: URL, pages = true, lists = false): URL {
   const url = new URL(from);
   if (lists) putSet(url, p.layout === "collection" ? p.set : undefined);
+  if (p.layout === "record" && p.open?.length) url.searchParams.set(LAYERS, p.open.join("."));
+  else if (url.searchParams.get("layout") === "record") url.searchParams.delete(LAYERS);
+  if (p.layout === "flow" && p.time) url.searchParams.set(TIME, p.time);
+  else if (url.searchParams.get("layout") === "flow") url.searchParams.delete(TIME);
   if (p.of && isPage(p.of)) {
     url.searchParams.set(PAGE, p.of.id);
     url.searchParams.delete("layout");
@@ -125,16 +150,17 @@ export type Leaving = (go: () => void) => void;
  * Step 2.14: asks gives what stands before every move the base makes, while the place holds something a person would lose.
  * Step 2.17: pages is false for an app that gives none, so the word settings in its address is its own.
  * Step 2.20: lists is true for an app that answers a page of rows, so its address says what a list is set to. was gives what a place
- * was last set to, so one gone to by its name comes back as it was left.
+ * was last set to, so one gone to by its name comes back as it was left. Step 2.49: with which layers were open. Step 2.51: flows is true
+ * for an app that gives a Flow.
  */
-export type PlaceWatch = { lists?: boolean | undefined; was?: ((key: string) => ListSet | undefined) | undefined; pages?: boolean | undefined; asks?: ((from: Place) => Leaving | undefined) | undefined; leave?: (key: string) => void; enter?: (key: string) => void; normal?: (p: Place) => Place; project?: string | undefined; elsewhere?: (url: URL) => boolean; away?: (key: string) => void };
+export type PlaceWatch = { flows?: boolean | undefined; lists?: boolean | undefined; was?: ((key: string) => Pick<Place, "set" | "open">) | undefined; pages?: boolean | undefined; asks?: ((from: Place) => Leaving | undefined) | undefined; leave?: (key: string, place: Place) => void; enter?: (key: string) => void; normal?: (p: Place) => Place; project?: string | undefined; elsewhere?: (url: URL) => boolean; away?: (key: string, place: Place) => void };
 
 /**
  * What a place keeps for this tab, row S20: its floats, its open folds, and how far its stage was scrolled. From step
  * 1.19, row F11, the Brief keeps where a person is too: the card they clicked, by its id. Step 2.20: a Collection keeps what its list
- * is set to, how far it was read, and what was ticked.
+ * is set to, how far it was read, and what was ticked. Step 2.49: a record keeps which of its layers are open.
  */
-export type PlaceMemory = { floats: FloatItem[]; folds: string[]; scroll: number; here?: string; list?: KeptRows | undefined };
+export type PlaceMemory = { floats: FloatItem[]; folds: string[]; scroll: number; here?: string; list?: KeptRows | undefined; open?: readonly string[] | undefined };
 const empty = (): PlaceMemory => ({ floats: [], folds: [], scroll: 0 });
 /** Nate on Dec 5: "Kept for this tab only. A new tab opens the place clean." So the store is the tab's own. */
 export function placeMemory(store: KeyStore) {
@@ -150,6 +176,7 @@ export function placeMemory(store: KeyStore) {
           scroll: typeof m.scroll === "number" ? m.scroll : 0,
           ...(typeof m.here === "string" ? { here: m.here } : {}),
           ...(m.list ? { list: keptRows(m.list) } : {}),
+          ...opened(layersOf(m.open)),
         };
       } catch {
         return empty();
@@ -170,8 +197,9 @@ export const atOnce: Leaving = (go) => go();
  */
 export function usePlaces(fallback: Place, watch: PlaceWatch = {}) {
   const read = () => {
-    const p = placeFromUrl(new URL(window.location.href), fallback, watch.pages, watch.lists);
-    return watch.normal ? watch.normal(p) : p;
+    const p = placeFromUrl(new URL(window.location.href), fallback, watch.pages, watch.lists, watch.flows);
+    // The app's one form of a place names what it shows, and not how far a person has opened it, or back to when.
+    return { ...(watch.normal ? watch.normal(p) : p), ...opened(p.open), ...(p.time ? { time: p.time } : {}) };
   };
   const [now, setNow] = useState(() => {
     const at = markOf(window.history.state)?.at ?? 0;
@@ -183,7 +211,7 @@ export function usePlaces(fallback: Place, watch: PlaceWatch = {}) {
   const shown = useRef(placeKey(now.place));
   const move = (key: string) => {
     if (key === shown.current) return;
-    watch.leave?.(shown.current);
+    watch.leave?.(shown.current, now.place);
     watch.enter?.(key);
     shown.current = key;
   };
@@ -191,7 +219,7 @@ export function usePlaces(fallback: Place, watch: PlaceWatch = {}) {
   useEffect(() => {
     const step = () => {
       if (watch.elsewhere?.(new URL(window.location.href))) {
-        watch.away?.(shown.current);
+        watch.away?.(shown.current, now.place);
         return;
       }
       const at = markOf(window.history.state)?.at ?? 0;
@@ -209,8 +237,9 @@ export function usePlaces(fallback: Place, watch: PlaceWatch = {}) {
     const plain = watch.normal ? watch.normal(to) : to;
     const key = placeKey(plain);
     if (key === placeKey(now.place)) return then?.();
-    const set = plain.set ?? (watch.lists ? watch.was?.(key) : undefined);
-    const place = set ? { ...plain, set } : plain;
+    const left = watch.was?.(key);
+    const set = plain.set ?? (watch.lists ? left?.set : undefined);
+    const place = { ...plain, ...(set ? { set } : {}), ...opened(to.open ?? left?.open) };
     leaving(() => {
       const at = now.at + 1;
       window.history.pushState(withMark(window.history.state, at), "", urlOf(place, new URL(window.location.href), watch.pages, watch.lists));
@@ -229,11 +258,30 @@ export function usePlaces(fallback: Place, watch: PlaceWatch = {}) {
     setNow({ ...now, place });
   };
 
+  /** Step 2.49: which of this record's layers are open. The address says so, and it is the same step in Back. */
+  const setOpen = (ids: readonly string[]) => {
+    const { open: _, ...rest } = now.place;
+    const place = { ...rest, ...opened(ids) };
+    window.history.replaceState(window.history.state, "", urlOf(place, new URL(window.location.href), watch.pages, watch.lists));
+    setNow({ ...now, place });
+  };
+
+  /** Step 2.52: the time this Flow is shown at, or null for now. The address says so, and it is the same step in Back. */
+  const setTime = (time: string | null) => {
+    if ((now.place.time ?? null) === time) return;
+    const { time: _, ...rest } = now.place;
+    const place = { ...rest, ...(time ? { time } : {}) };
+    window.history.replaceState(window.history.state, "", urlOf(place, new URL(window.location.href), watch.pages, watch.lists));
+    setNow({ ...now, place });
+  };
+
   return {
     place: now.place,
     key: placeKey(now.place),
     go,
     setList,
+    setOpen,
+    setTime,
     /** The place Back goes to, when this tab knows it. Null when there is none, or when the line began before this. */
     behind: now.at > 0 ? now.behind : null,
     canBack: now.at > 0,

@@ -20,8 +20,7 @@ export function Workspace({ id, name }: { id: string; name: string }) {
         me={{ kind: "person", id, name }}
         seam={seam}
         ownMode={ownMode}
-        // With no plug there is no agent and no chat, and any name will do.
-        agent="Helper"
+        // With no plug there is no agent and no chat. Give plug and agent, its name, once you have one.
         noAgent="This app has no agent yet."
         places={PLACES}
         // The way back. The old pages have a layout of their own, so a plain link and a whole load are right.

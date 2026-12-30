@@ -219,9 +219,11 @@ export const opensRecord = (o: Opens): o is Ref => "id" in o;
 /**
  * One labeled value, and what it opens. Row S5, as amended Dec 4: every row opens a float.
  * What it opens is required, so a number never ships without it. Step 2.20: it may be a page outside, and two rows of one name may
- * have an `id` each, and a second `line` to tell them apart.
+ * have an `id` each, and a second `line` to tell them apart. Step 2.49, row L1, Nate's pick
+ * of Dec 29, Basic or Detail: an app may say one thing two ways. The field that was always there says it short and plain, and `detail` beside
+ * it says all of it. A person picks which, once for the whole app. Where an app gives one, that one is shown, and there is nothing to pick.
  */
-export const Row = z.object({ id: Id.optional(), label: Words, value: z.string(), line: Words.optional(), opens: Opens });
+export const Row = z.object({ id: Id.optional(), label: Words, value: z.string(), detail: Words.optional(), line: Words.optional(), opens: Opens });
 export type Row = z.infer<typeof Row>;
 
 /**

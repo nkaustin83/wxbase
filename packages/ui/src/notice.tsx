@@ -9,7 +9,7 @@ export type NoticeProps =
 const tones = {
   warning: "border-attn",
   block: "border-bad",
-  outside: "border-border-2",
+  outside: "wx-still-edge",
 } as const;
 
 /**

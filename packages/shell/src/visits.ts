@@ -5,7 +5,7 @@
 // place. A place keeps the name it had then. When a person goes there, the place answers for itself.
 import { isPage, KEPT_GONE_DAYS, type KeptKind, ListSet, type ListSet as Set_, Pointer } from "@wxbase/contracts";
 import type { Bit } from "./kept-book";
-import { type Place, placeKey } from "./places";
+import { layersOf, type Place, placeKey } from "./places";
 import type { KeyStore } from "./settings";
 import { layouts } from "./shell";
 
@@ -18,6 +18,8 @@ export type Visited = Place & {
   /** The run the person followed there, and whether the work stood open. */
   run?: string;
   work?: true;
+  /** Step 2.52: when they left it, for a Flow. `at` is when they came, and one may look for hours. */
+  left?: string;
 };
 /** One device's places, newest first. */
 export type Visit = { phone?: true; places: Visited[] };
@@ -38,17 +40,21 @@ function visited(v: unknown): Visited | null {
   const of = v["of"] === undefined ? undefined : Pointer.safeParse(v["of"]);
   if (of && !of.success) return null;
   const set = v["set"] === undefined ? undefined : ListSet.safeParse(v["set"]);
+  const open = layersOf(v["open"]);
   const project = text(v["project"], 600);
   const run = text(v["run"], 600);
+  const left = text(v["left"], 40);
   return {
     at,
     name,
     layout,
     ...(of ? { of: of.data } : {}),
     ...(set?.success ? { set: set.data } : {}),
+    ...(open.length ? { open } : {}),
     ...(project ? { project } : {}),
     ...(run ? { run } : {}),
     ...(v["work"] === true ? { work: true as const } : {}),
+    ...(left && !Number.isNaN(Date.parse(left)) ? { left } : {}),
   };
 }
 /** A device's entry, read back. A place it cannot read is left out, and an entry with none left is no entry. */
@@ -106,6 +112,21 @@ export function withVisit(all: Visits, device: string, phone: boolean, now: Visi
   const here = newest < at ? now : { ...now, at: new Date(newest + 1).toISOString() };
   return { ...Object.fromEntries(rest), [device]: { ...(phone ? { phone: true as const } : {}), places: [here, ...was.filter((p) => visitKey(p) !== key)].slice(0, VISIT_PLACES) } };
 }
+/** Step 2.52: this device just left a place. One it does not keep stays unkept. */
+export function withLeft(all: Visits, device: string, key: string, left: string): Visits {
+  const mine = all[device];
+  if (!mine?.places.some((p) => visitKey(p) === key)) return all;
+  return { ...all, [device]: { ...mine, places: mine.places.map((p) => (visitKey(p) === key ? { ...p, left } : p)) } };
+}
+/** When this person was last on a place, and no later than `now`: on this device, or on every other one. Null when nobody knows. */
+export function lastSeen(all: Visits, key: string, now: number, device: string, others = false): number | null {
+  const times = Object.entries(all)
+    .filter(([id]) => (id !== device) === others)
+    .flatMap(([, v]) => v.places.filter((p) => visitKey(p) === key).map((p) => Date.parse(p.left ?? p.at)))
+    .filter((t) => t <= now);
+  return times.length ? Math.max(...times) : null;
+}
+
 /** What a visitor left on this device joins the person's own as they sign in, newest first, each place once. */
 export function joinedVisits(own: Visits, theirs: Visits): Visits {
   const all = { ...own };
@@ -187,6 +208,6 @@ export const closedMark = (p: LastPlace): string => `${p.device} ${p.at}`;
 export const namesPlace = (url: URL, has: { pages: boolean; lists: boolean }): boolean =>
   ["layout", "of", ...(has.lists ? ["set"] : []), ...(has.pages ? ["settings"] : [])].some((k) => url.searchParams.has(k));
 /** The place a visit goes to. */
-export const placeOfVisit = (p: Visited): Place => ({ layout: p.layout, ...(p.of ? { of: p.of } : {}), ...(p.set ? { set: p.set as Set_ } : {}) });
+export const placeOfVisit = (p: Visited): Place => ({ layout: p.layout, ...(p.of ? { of: p.of } : {}), ...(p.set ? { set: p.set as Set_ } : {}), ...(p.open ? { open: p.open } : {}) });
 /** A page of Settings is where a person set something, not where they left their work. */
 export const isWork = (p: Place): boolean => !(p.of && isPage(p.of));

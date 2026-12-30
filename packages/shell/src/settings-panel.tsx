@@ -4,7 +4,9 @@ import { type ReactNode, useId } from "react";
 import type { ModeSetting, Settings, StripWay } from "./settings";
 import { micKeyIds, modeSettings, spacingIds, stripWays } from "./settings";
 import { MIC_KEYS, takenWords } from "./mic-keys";
+import { useNoOne } from "./no-one";
 import { usePhone } from "./phone";
+import { readsNames, readsWays } from "./reads-ways";
 import { Sentences } from "./sentences";
 
 // Settings, in the rail. Step 1.23. Nate on Dec 7: "It's a good time to build the settings menu and include the
@@ -43,7 +45,7 @@ export function SettingsGroup({ title, hint, children }: { title: string; hint?:
 }
 
 /** One setting as a row of worded choices. The one that is on is pressed. */
-export function SettingsChoice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly { id: T; name: string }[]; onChange: (v: T) => void }) {
+export function SettingsChoice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly { id: T; name: string }[]; onChange: (v: T, at: Element) => void }) {
   const id = useId();
   return (
     <div role="group" aria-labelledby={id} data-setting={label} className="grid gap-1">
@@ -56,7 +58,7 @@ export function SettingsChoice<T extends string>({ label, value, options, onChan
             key={o.id}
             type="button"
             aria-pressed={o.id === value}
-            onClick={() => onChange(o.id)}
+            onClick={(e) => onChange(o.id, e.currentTarget)}
             className={cx("wx-btn rounded-full border px-2 py-px text-sm max-desk:min-h-[var(--wx-press-area)]", o.id === value ? "border-text bg-text text-bg" : "border-border-2 bg-surface text-text hover:bg-bg-2")}
           >
             {o.name}
@@ -110,14 +112,24 @@ export function SettingsSwitch({ label, hint, on, onChange }: { label: string; h
  * Then whatever the app passes in.
  */
 /** `looks` are the looks there are: the base's, or a lookSet with the app's own. `hears` is whether this browser can hear: with false, no key to talk is offered. `inWindow`: in the desktop window, one key for the whole computer does it, and the window's own Settings changes it. */
-export function SettingsPanel({ settings, onChange, more, looks = baseLooks, hears = true, inWindow = false }: { settings: Settings; onChange: (next: Partial<Settings>) => void; more?: ReactNode; looks?: readonly Theme[]; hears?: boolean; inWindow?: boolean }) {
+export function SettingsPanel({ settings, onChange, more, looks = baseLooks, hears = true, inWindow = false, twoWays = false }: { settings: Settings; onChange: (next: Partial<Settings>) => void; more?: ReactNode; looks?: readonly Theme[]; hears?: boolean; inWindow?: boolean; twoWays?: boolean }) {
   const phone = usePhone();
+  const noOne = useNoOne();
   return (
     <div data-settings="" className="grid gap-5">
       <SettingsGroup title="Yours">
         <SettingsChoice label="Look" value={settings.look} options={looks.map((l) => ({ id: l.id, name: l.name }))} onChange={(look) => onChange({ look })} />
         <SettingsChoice label="Mode" value={settings.mode} options={modeSettings.map((m) => ({ id: m, name: modeNames[m] }))} onChange={(mode) => onChange({ mode })} />
         <SettingsChoice label="Spacing" value={settings.spacing} options={spacingIds.map((s) => ({ id: s, name: spacingNames[s] ?? s }))} onChange={(spacing) => onChange({ spacing })} />
+        {/* Step 2.49: only in an app that says things two ways. The same two names stand on what they change. */}
+        {twoWays ? (
+          <div className="grid gap-1">
+            <SettingsChoice label="How much it says" value={settings.reads} options={readsWays.map((id) => ({ id, name: readsNames[id] }))} onChange={(reads) => onChange({ reads })} />
+            <p className="m-0 text-xs text-rail-text-2">
+              <Sentences words={settings.reads === "basic" ? "Short and plain." : "All of it."} />
+            </p>
+          </div>
+        ) : null}
         {/* Step 1.27, Nate's note on strip-way-setting: Settings lists it, "with a line that says it shows on a phone and
             on a narrow stage. The filter menu stays the quick door. Both show the same value." */}
         <StripWayChoice label="Strip" value={settings.strip} onChange={(strip) => onChange({ strip })} where="Shows on a phone, and when the page is narrow." inRail />
@@ -125,7 +137,11 @@ export function SettingsPanel({ settings, onChange, more, looks = baseLooks, hea
             Step 1.78: beside it, who takes the key before this page hears it. */}
         {phone || !hears || inWindow ? null : (
           <div className="grid gap-1">
-            <SettingsChoice label="Key to talk" value={settings.mic} options={micKeyIds.map((id) => ({ id, name: MIC_KEYS[id]?.press.join(" ") ?? "None" }))} onChange={(mic) => onChange({ mic })} />
+            <SettingsChoice label="Key to talk" value={settings.mic} options={micKeyIds.map((id) => ({ id, name: MIC_KEYS[id]?.press.join(" ") ?? "None" }))} onChange={(mic, at) => {
+              onChange({ mic });
+              // Step 2.50: kept all the same. It talks into any other box now, and into the ask box once something can answer.
+              noOne?.tell(at);
+            }} />
             <p className="m-0 text-xs text-rail-text-2">
               <Sentences words={["Hold it to talk into the box you are in.", takenWords(settings.mic, "settings")].filter(Boolean).join(" ")} />
             </p>
