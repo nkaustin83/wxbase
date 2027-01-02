@@ -87,8 +87,8 @@ export function ByStep({ size, wide, onWide, ...d }: Drawn & { size: Size; wide:
           <li key={step.id} data-flow-step={step.id} aria-label={`${step.name}, ${items.length}`} className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-2">
             <h3 className="m-0 flex items-baseline gap-2 border-b border-border-2 pb-1 text-sm font-label">
               {size === "mark" ? (
-                <button type="button" aria-pressed={wide === step.id} title={wide === step.id ? "Close this step again" : "Show every name in this step"} onClick={() => onWide(wide === step.id ? null : step.id)} className="wx-btn wx-opens min-w-0 truncate text-left">
-                  {step.name}
+                <button type="button" aria-pressed={wide === step.id} title={wide === step.id ? "Close this step again" : "Show every name in this step"} onClick={() => onWide(wide === step.id ? null : step.id)} className="wx-btn wx-opens min-w-0 text-left">
+                  <span className="block truncate">{step.name}</span>
                 </button>
               ) : (
                 <span className="min-w-0 truncate">{step.name}</span>

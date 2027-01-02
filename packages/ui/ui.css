@@ -87,6 +87,16 @@
 .wx-btn:active:not(:disabled) {
   scale: 0.97;
 }
+/* Step 2.67: what is pressed keeps the place it was pressed in. It gives by 3 percent, so a wide row drew its end in from under the
+   pointer, the press came up beside it, and nothing happened: 14 px at each end of a row 949 wide. This stands behind the button's own
+   words, as large as the button was, for as long as it is held. So ::after on a .wx-btn is the
+   base's, and a name that is cut with dots is cut on a span in the button: cut on the button itself, this would be cut with it. */
+.wx-btn:active:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: -1.6%;
+  z-index: -1;
+}
 
 /* The fold opens and closes in a short ease out. Base UI sets the panel's height while it moves. Step 1.95: it cuts only the way
    it moves, so a quiet button at its edge keeps its whole press area, and its ring. */
@@ -136,6 +146,8 @@
 
 .wx-fold-mark::before {
   content: "▸";
+  /* Read aloud it was part of the name of each fold. The button itself says whether it is open. */
+  content: "▸" / "";
   display: inline-block;
   margin-inline-end: var(--wx-space-1);
   transition: transform var(--wx-open) var(--wx-ease-out);

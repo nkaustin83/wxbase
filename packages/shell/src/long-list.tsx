@@ -4,9 +4,10 @@
 import { type Action, type Count, type DayRange, type ListFilter, type ListPart, type ListRow, type ListSet, opensRecord, type Ref, type Sentence } from "@wxbase/contracts";
 import { Button, cx, Fold, Notice } from "@wxbase/ui";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { formKey, type Inputs, type Pressed, RecordActions } from "./form";
+import { ActionForm, formKey, type Inputs, NotDone, type Pressed, RecordActions, usePress } from "./form";
+import { keyboardIsFree } from "./keyboard-free";
 import { CollectionFrame, FilterDoorButton } from "./layouts";
-import { type KeptRows, listKey, type ListNow, type ListStore, MOST_TICKED, type News, PER, rowsShown, type Short, type Stretch, tickedRefs } from "./list-rows";
+import { type Did, didTo, type Group, groupOf, groupRef, IN_LIST, type KeptRows, leftOf, listKey, type ListNow, type ListStore, MOST_TICKED, type News, partsShown, PER, rowsShown, type Short, type Stretch, tickedRefs } from "./list-rows";
 import { notUsed, partsOf, withFilter, withGroup, withSort } from "./list-set";
 import { Said } from "./mention";
 import { NotRead } from "./not-read";
@@ -20,7 +21,7 @@ import { StageTag } from "./work";
 
 const whole = new Intl.NumberFormat("en");
 /** The way each pick of a menu is pressed: small to a mouse, and room for a thumb on a phone. */
-const PICK = "wx-btn max-w-full truncate rounded-full border px-2 py-px text-sm pointer-coarse:px-3 pointer-coarse:py-2";
+const PICK = "wx-btn max-w-full rounded-full border px-2 py-px text-sm pointer-coarse:px-3 pointer-coarse:py-2";
 const amount = (c: Count): string => (typeof c === "number" ? whole.format(c) : `at least ${whole.format(c.atLeast)}`);
 const useList = (store: ListStore): ListNow => useSyncExternalStore(store.watch, store.now, store.now);
 
@@ -35,6 +36,12 @@ export function useListPlace(store: ListStore, list: Parameters<ListStore["show"
   });
   // Leaving comes first: this effect's end runs before the next list is asked for.
   useEffect(() => (list ? () => store.hide() : undefined), [store, list]);
+  // Back may bring the page whole, as it was. They had left the list all the same, and Undo is there until they do.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => (e.persisted ? store.wasLeft() : undefined);
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, [store]);
   useEffect(() => {
     if (list) store.show(list, set, latest.current());
   }, [store, list, set]);
@@ -69,7 +76,7 @@ function Picks({ filter, value, onChange }: { filter: Extract<ListFilter, { opti
       <div className="flex max-h-[calc(var(--wx-space-7)*4)] flex-wrap gap-1 overflow-y-auto pointer-coarse:gap-2">
         {shown.map((o) => (
           <button key={o.id} type="button" aria-pressed={value.includes(o.id)} onClick={() => pick(o.id)} className={cx(PICK, value.includes(o.id) ? "border-text bg-text text-bg" : "border-border-2 bg-surface text-text hover:bg-bg-2")}>
-            {o.name}
+            <span className="block truncate">{o.name}</span>
           </button>
         ))}
         {shown.length ? null : <span className="text-sm text-text-2">None by that name.</span>}
@@ -291,8 +298,8 @@ function Row({ r, many, ticked, gone, store, onOpen }: RowProps) {
  */
 const COLUMNS = "grid grid-cols-[auto_fit-content(50%)_auto_minmax(0,1fr)_auto] text-sm @max-wide:grid-cols-[auto_minmax(0,1fr)_0_0_auto]";
 const ROWS = "col-span-full m-0 grid list-none grid-cols-subgrid p-0";
-type Draws = { n: ListNow; store: ListStore; onOpen: RowProps["onOpen"] };
-const Rows = ({ rows, n, store, onOpen, label }: Draws & { rows: readonly ListRow[]; label?: string }) => (
+type Draws = { n: ListNow; store: ListStore; acts: ListActs; onOpen: RowProps["onOpen"] };
+const Rows = ({ rows, n, store, onOpen, label }: Omit<Draws, "acts"> & { rows: readonly ListRow[]; label?: string }) => (
   <ul aria-label={label} className={ROWS}>
     {rows.map((r) => (
       <Row key={r.id} r={r} many={!!n.page?.many} ticked={n.ticked.has(r.id)} gone={n.gone.has(r.id)} store={store} onOpen={onOpen} />
@@ -319,14 +326,142 @@ function More({ s, more }: { s: Stretch; more: () => void }) {
   );
 }
 
+/* A whole group at once. Step 2.65, Nate's pick on pile-press, Dec 31: "A button beside the group's name". */
+
+/**
+ * What the button says: what it does, and to how many. The app gives the verb, and the number is the one beside the group's name. Where one
+ * press does only so many, it says that, and not "all". Step 2.67: so it does for a count the app gives as "at least".
+ */
+export const allWords = (verb: string, c: Count, most = Number.POSITIVE_INFINITY): string => {
+  const known = typeof c === "number";
+  const n = known ? c : c.atLeast;
+  if (n > most) return `${verb} the first ${most === 1 ? "one" : whole.format(most)} of ${amount(c)}`;
+  if (known) return n === 1 ? `${verb} the only one` : `${verb} all ${whole.format(n)}`;
+  return Number.isFinite(most) ? `${verb} up to ${whole.format(most)}` : `${verb} all, ${amount(c)}`;
+};
+/** Said in the form before the press, since it is about so many things at once. */
+const AFTER: Record<Action["takeBack"]["way"], string> = { undo: "You can undo it after.", compensate: "It cannot be undone.", none: "It cannot be taken back." };
+const UNDO: Action = { id: "wx-undo", verb: "Undo", effect: { reach: "nothing" }, takeBack: { way: "none" } };
+/** The act a press for the rest does again. Outside the component, so both compilers leave it as written, row P6. */
+const actionOf = (did: Did): Action => did.group?.action ?? UNDO;
+
+/**
+ * What the last act in this list did, where it was pressed, with Undo beside it, and with a press for the rest when the app does so many
+ * at a time. Nate's pick on undo-stays, Dec 31: it stays until the next thing done in the list, or until they leave it.
+ */
+function DidLine({ did, left, acts, onRest }: { did: Did; left: number; acts: ListActs; onRest?: (() => Promise<Pressed>) | undefined }) {
+  const at = useRef<HTMLDivElement>(null);
+  const g = did.group;
+  const p = usePress(undefined, [], (t: { action: Action }) => (t.action === UNDO || !onRest ? acts.undo(did) : onRest()));
+  // What was pressed is gone once it is done. Without this the keyboard would start again from the top of the page.
+  useEffect(() => {
+    if (keyboardIsFree(at.current)) at.current?.focus({ preventScroll: true });
+  }, [did]);
+  const action = actionOf(did);
+  const next = Math.min(left, g?.most ?? 0);
+  const many = (g?.done ?? did.runs.reduce((n, r) => n + r.did, 0)) !== 1;
+  const said = did.back ? (
+    `Undone. ${many ? `${g ? `All ${whole.format(g.done)}` : "They"} are as they were before.` : "It is as it was before."}`
+  ) : (
+    <>
+      {g && did.runs.length > 1 ? <b className="font-label">{g.done === g.of ? `All ${whole.format(g.of)} done. ` : `${whole.format(g.done)} of ${whole.format(g.of)} done. `}</b> : null}
+      <Said s={did.says} />
+      {left ? <b className="font-label">{` ${whole.format(left)} ${left === 1 ? "is" : "are"} left.`}</b> : null}
+    </>
+  );
+  return (
+    <div ref={at} tabIndex={-1} role="status" data-list-did={g ? "group" : "ticked"} className="grid gap-1 text-sm outline-none wrap-anywhere">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {did.part && !did.back ? <Notice kind="warning">{said}</Notice> : <span className={cx("min-w-0", did.back && "text-text-2")}>{said}</span>}
+        {next && onRest ? (
+          <Button data-list-rest="" disabled={p.busy} className="py-0" onClick={() => p.press({ action })}>
+            {action.verb} the {next === left ? "last" : "next"} {next === 1 ? "one" : whole.format(next)}
+          </Button>
+        ) : null}
+        {did.undo && !did.back ? (
+          <Button tone="quiet" data-list-undo="" disabled={p.busy} className="py-0 underline" onClick={() => p.press({ action: UNDO })}>
+            Undo
+          </Button>
+        ) : null}
+      </div>
+      {p.why ? <NotDone says={p.why} /> : null}
+    </div>
+  );
+}
+
+/** The acts that have a button now. Outside the component, row P6. */
+const actsShown = (p: ListPart, did: Did | null | undefined, left: number): readonly Action[] => (p.acts ?? []).filter((a) => !(did?.group && left && did.group.most && did.group.action.id === a.id));
+
+/** A group's own acts: a button for each, and the form of the one being filled in. What it did is said under the group's name. */
+function useGroupActs(n: ListNow, p: ListPart, acts: ListActs): { beside: ReactNode; under: ReactNode } {
+  const page = n.page;
+  const on = groupRef(acts.on, page?.used.group ?? "", p);
+  const did = didTo(n, p.id);
+  const left = did ? leftOf(did, page?.parts?.find((x) => x.id === p.id)) : 0;
+  // The press for the rest says the same, with the right number, so the group's own button for that act waits until it is done.
+  const shown = actsShown(p, did, left);
+  const asks = acts.groupAsks(on);
+  const calls = shown.map((bare) => ({ bare, action: { ...bare, verb: allWords(bare.verb, p.count, p.atOnce) } }));
+  const press = usePress(on, calls, (t, inputs) => (page ? acts.actOnGroup(groupOf(page, p), t.bare, inputs, false) : Promise.resolve(null)), !!asks);
+  const row = useRef<HTMLDivElement>(null);
+  const was = useRef(false);
+  // The one being filled in, as it reads now: a group may grow while a person types, and the button says how many it will do.
+  const filling = calls.find((t) => t.action.id === press.filling?.action.id);
+  // A form that was put away gives the keyboard back to the button that opened it.
+  useEffect(() => {
+    if (was.current && !filling && keyboardIsFree(row.current)) row.current?.querySelector("button")?.focus();
+    was.current = !!filling;
+  }, [filling]);
+  const g = did?.group;
+  const rest = did && g && page ? () => acts.actOnGroup(groupOf(page, p, did.runs.at(-1)?.id), g.action, g.inputs, true) : undefined;
+  const beside =
+    calls.length && p.count !== 0 && !filling ? (
+      <div ref={row} data-group-acts={p.id} className="ml-auto flex flex-wrap justify-end gap-2">
+        {calls.map((t) => (
+          <Button key={t.action.id} disabled={press.busy || !!asks} className="py-0" onClick={() => press.press(t)}>
+            {t.action.verb}
+          </Button>
+        ))}
+      </div>
+    ) : null;
+  const under =
+    did || asks || filling || press.why ? (
+      <div data-group-said={p.id} className="grid gap-2">
+        {did ? <DidLine key={did.runs[0]?.id} did={did} left={left} acts={acts} onRest={rest} /> : null}
+        {asks ? (
+          <div role="status" data-asks-first="" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-2 wrap-anywhere">
+            <span className="min-w-0">
+              <Said s={asks} />
+            </span>
+            <Button data-list-to-work="" className="py-0" onClick={acts.toWork}>
+              Open the work
+            </Button>
+          </div>
+        ) : null}
+        {filling ? <ActionForm key={filling.action.id} action={filling.action} on={on} busy={press.busy} opened={press.opened} after={AFTER[filling.action.takeBack.way]} onSend={press.fill} onClose={press.close} /> : null}
+        {press.why ? <NotDone says={press.why} /> : null}
+      </div>
+    ) : null;
+  return { beside, under };
+}
+
 const headWords = "col-span-full border-b border-border bg-bg-2 px-3 py-1 text-sm";
 /** One group the app counted. It shows folded, and one that is opened asks for its rows. Planning's change C2. */
 function Part({ p, ...d }: Draws & { p: ListPart }) {
   const s = d.n.parts[p.id];
   const words = `${p.name}, ${amount(s?.state === "here" ? s.count : p.count)}`;
+  const { beside, under } = useGroupActs(d.n, p, d.acts);
+  // A person emptied it. Its name stays while what they did is said under it, and there is nothing in it to open.
+  if (p.count === 0 && under)
+    return (
+      <section aria-label={p.name} data-list-part={p.id} className="col-span-full grid gap-2 border-b border-border px-3 py-2 text-sm last:border-b-0">
+        <span className="text-text-2">{p.name}, none left</span>
+        {under}
+      </section>
+    );
   return (
     <section aria-label={p.name} data-list-part={p.id} className="col-span-full border-b border-border px-3 py-2 last:border-b-0">
-      <Fold label={words} openLabel={words} open={d.n.open.includes(p.id)} onOpenChange={() => d.store.fold(p.id)}>
+      <Fold label={words} openLabel={words} open={d.n.open.includes(p.id)} onOpenChange={() => d.store.fold(p.id)} beside={beside} under={under}>
         {s ? (
           <div className={cx("-mx-3 border-t border-border", COLUMNS)}>
             <Rows {...d} rows={s.rows} label={p.name} />
@@ -349,12 +484,12 @@ const amongRows = (rows: readonly ListRow[]) => {
   }
   return [...by.values()];
 };
-function Body({ n, store, onOpen }: Draws) {
-  const d = { n, store, onOpen };
+function Body(d: Draws) {
+  const { n, store } = d;
   const page = n.page;
   const s = n.whole;
   if (!page || !s) return null;
-  if (page.parts) return page.parts.map((p) => <Part key={p.id} p={p} {...d} />);
+  if (page.parts) return partsShown(n).map((p) => <Part key={p.id} p={p} {...d} />);
   return (
     <>
       {page.used.group !== undefined ? (
@@ -385,6 +520,12 @@ export type ListActs = {
   /** What was asked for here and waits for a yes, and the way to it. */
   asks: Sentence | null;
   toWork: () => void;
+  /** Step 2.65: do this to a whole group. `goesOn` is a press for the rest of one that was done in part. */
+  actOnGroup: (g: Group, a: Action, inputs: Inputs, goesOn: boolean) => Promise<Pressed>;
+  /** What was asked for on a whole group and waits for a yes. */
+  groupAsks: (on: Ref) => Sentence | null;
+  /** Step 2.65: takes back what the last act here did, and gives back why it could not, or null. */
+  undo: (did: Did) => Promise<Pressed>;
 };
 
 /** What can be done to the ticked rows, read again whenever they change. Null while it is read. */
@@ -407,34 +548,22 @@ function useActions(on: readonly Ref[], read: ListActs["actions"]): Action[] | "
   return got?.key === key ? got.all : null;
 }
 
-/** What the last press did. One that was done in part is said as a warning, right over what is still ticked. */
-function Did({ did }: { did: ListNow["did"] }) {
-  if (!did) return null;
-  return (
-    <div role="status" data-list-did="" className="wrap-anywhere">
-      {did.part ? (
-        <Notice kind="warning">
-          <Said s={did.says} />
-        </Notice>
-      ) : (
-        <Said s={did.says} />
-      )}
-    </div>
-  );
-}
-
 function Ticked({ n, store, acts }: { n: ListNow; store: ListStore; acts: ListActs }) {
   const on = tickedRefs(n);
   const actions = useActions(on, acts.actions);
   const unsent = useUnsentPlaces();
   const { ticked } = n;
   const waiting = ticked.size ? null : unsent.find((p) => p.key.startsWith(formKey(acts.on, "")));
-  if (!ticked.size && !n.did && !waiting) return null;
+  // Step 2.65: what was done to a whole group is said in the group. Once the list is grouped another way, it is said here.
+  const did = n.did && !(n.did.group && didTo(n, n.did.group.is.part.id)) ? n.did : null;
+  const inGroup = unsent.find((p) => p.key.startsWith(formKey({ ...acts.on, id: `${acts.on.id}${IN_LIST}` }, "").slice(0, -1)) && !partsShown(n).some((g) => p.key.startsWith(formKey(groupRef(acts.on, n.page?.used.group ?? "", g), ""))));
+  if (!ticked.size && !did && !waiting && !inGroup) return null;
   const here = new Set(rowsShown(n).map((r) => r.id));
   const away = [...ticked.keys()].filter((id) => !here.has(id)).length;
   const all = whole.format(ticked.size);
   return (
     <section aria-label="Ticked rows" data-list-ticked={ticked.size} className="grid max-h-[50cqh] gap-2 overflow-y-auto rounded-lg border border-border-2 bg-surface px-3 py-2 text-sm">
+      {did ? <DidLine key={did.runs[0]?.id} did={did} left={0} acts={acts} /> : null}
       {ticked.size ? (
         <>
           <div className="flex items-baseline gap-2">
@@ -447,7 +576,6 @@ function Ticked({ n, store, acts }: { n: ListNow; store: ListStore; acts: ListAc
               Untick all
             </Button>
           </div>
-          <Did did={n.did} />
           <div className="flex flex-wrap items-center gap-2">
             {actions === "failed" ? <span className="text-attn">What can be done to these could not be read. Tick or untick a row to ask again.</span> : actions && !actions.length ? <span className="text-text-2">Nothing can be done to all of these at once.</span> : null}
             {Array.isArray(actions) ? <RecordActions on={acts.on} actions={actions} act={(a, inputs) => acts.act(a, on, inputs)} asks={acts.asks} /> : null}
@@ -476,9 +604,12 @@ function Ticked({ n, store, acts }: { n: ListNow; store: ListStore; acts: ListAc
             </ul>
           </Fold>
         </>
-      ) : (
-        <Did did={n.did} />
-      )}
+      ) : null}
+      {inGroup ? (
+        <p data-list-kept-words="" className="m-0 text-text-2 wrap-anywhere">
+          Your words for {inGroup.ref?.label ?? "a group"} are kept. They are back when the list shows that group.
+        </p>
+      ) : null}
       {waiting ? (
         <p data-list-kept-words="" className="m-0 text-text-2 wrap-anywhere">
           Your words for {waiting.ref?.label ?? "these"} are kept. Tick the rows they are for.
@@ -501,7 +632,7 @@ export function LongList({ store, empty, acts, onSet, onOpen }: { store: ListSto
     if (region) region.scrollTop = to;
   }, [store, ready, n.of]);
   const page = n.page;
-  const none = page && !(page.parts ? page.parts.length : n.whole?.rows.length);
+  const none = page && !(page.parts ? partsShown(n).length : n.whole?.rows.length);
   const on = page ? partsOf(setShown(n), page) : [];
   const failed: ReactNode = n.failed ? (
     <div className="p-3">
@@ -531,7 +662,7 @@ export function LongList({ store, empty, acts, onSet, onOpen }: { store: ListSto
                 </p>
               )
             ) : (
-              <Body n={n} store={store} onOpen={onOpen} />
+              <Body n={n} store={store} acts={acts} onOpen={onOpen} />
             )}
           </div>
         </div>

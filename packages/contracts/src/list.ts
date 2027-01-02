@@ -1,23 +1,10 @@
 // Long lists, step 2.20, row S5. His order, Dec 26: "The app does the filtering, not the page." The page asks for one page of rows,
 // and names the filters, the sort and the group. The app answers the rows, what it really used, and how many there are.
 import { z } from "zod";
-import { Count, Day, Id, Opens, Pointer, Slug, Words } from "./base";
+import { Action } from "./action";
+import { Count, Id, Opens, Pointer, Slug, Words } from "./base";
+import { ListSet } from "./list-set";
 import { RunStage } from "./work";
-
-/** A first day, a last day, or both. Each is in it. */
-export const DayRange = z
-  .strictObject({ from: Day.optional(), to: Day.optional() })
-  .refine((r) => r.from !== undefined || r.to !== undefined, "names a first day, a last day, or both")
-  .refine((r) => r.from === undefined || r.to === undefined || r.from <= r.to, "its first day comes before its last");
-export type DayRange = z.infer<typeof DayRange>;
-
-/** What a list is set to. A filter is named by its id. An empty one is a person's own pick: no filter, no sort and no group. */
-export const ListSet = z.strictObject({
-  filters: z.record(Slug, z.union([z.array(z.string().min(1)).min(1, "a filter that is on names at least one"), DayRange])).optional(),
-  sort: Slug.optional(),
-  group: Slug.optional(),
-});
-export type ListSet = z.infer<typeof ListSet>;
 
 /**
  * What the page asks. With no `set`, the app uses its own start, which may have a filter on. `after` is the `next` of the page before
@@ -54,16 +41,30 @@ export const ListRow = z.strictObject({
 });
 export type ListRow = z.infer<typeof ListRow>;
 
-/** One group of a grouped list, and how many rows it holds. */
-export const ListPart = z.strictObject({ id: Id, name: Words, count: Count });
-export type ListPart = z.infer<typeof ListPart>;
-
 const twice = (ids: readonly string[]): string | undefined => ids.find((id, i) => ids.indexOf(id) !== i);
+
+/** More buttons than these beside a group's name, and nobody reads them. */
+export const MOST_GROUP_ACTS = 3;
+/**
+ * One group of a grouped list, and how many rows it holds. Step 2.65: `open` says that it starts open, however long the list is. Once a
+ * person opens or folds it, it stays as they left it. Step 2.65, Nate's pick on pile-press, Dec 31: "A button beside the group's name".
+ * `acts` are what can be done to all of it in one press. The base puts the number after the verb, as "Close all 643", so the verb is the
+ * bare one: "Close", or "Send a reminder to". The press comes as a request whose target is the list, with the group in `group`.
+ * `atOnce` is how many one press does, in an app that has a limit. A group with more then says "Close the first 500 of 1,604", so nobody
+ * walks away from a press that did a third of it.
+ */
+export const ListPart = z
+  .strictObject({ id: Id, name: Words, count: Count, open: z.literal(true).optional(), acts: z.array(Action).max(MOST_GROUP_ACTS, `a group has ${MOST_GROUP_ACTS} acts at most`).optional(), atOnce: z.int().min(1).optional() })
+  .superRefine((p, ctx) => {
+    const again = twice((p.acts ?? []).map((a) => a.id));
+    if (again !== undefined) ctx.addIssue({ code: "custom", path: ["acts"], message: `act ${again} is there twice` });
+  });
+export type ListPart = z.infer<typeof ListPart>;
 
 /**
  * What the app answers. `used` is what it really used, so the page never shows a filter that did nothing. `next` is where the next
  * page picks up. `filters`, `sorts` and `groups` are what a person may pick from. `parts` is every group of a grouped list, each with
- * its count: they show folded, or open when every row of every group fits on one page, and one that is open asks for its rows with
+ * its count: they show folded, or open when every row of every group fits on one page or the group says so, and one that is open asks for its rows with
  * `within`, unless each of them came with the page, by its `under`. With no `parts`, the page draws the groups of
  * the rows it has, and says so. `many` says that something can be done to several rows at once, so a row can be ticked.
  */

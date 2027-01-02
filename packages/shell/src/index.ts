@@ -24,14 +24,16 @@ export { defaultSettings, glanceStore, type HeldRooms, roomsStore, type ModeSett
 export { KEEP, learned, rankSuggested, type Suggestion, usageStore, type UsageStore } from "./usage";
 export { type Box, type Columns, columnLimits, drawAt, fitColumns, FLOAT_MIN, type FloatEdge, moveTo, openAt, type Rect, resizeFloat, type Side, snapAt, snapRect, tallest } from "./geometry";
 export { Edge, type EdgeProps } from "./edge";
-export { FindAnything, FindButton, type FindPlace, type FindProps, type Kept, showFind } from "./find";
-export { type KeyGroup, type KeyRow, KEYS, KeysPage, showKeys, typing } from "./keys";
+export { FindAnything, FindButton, type FindPlace, type FindProps, type Kept, showFind } from "./find-door";
+export { KeysPage, showKeys, typing } from "./keys";
+export { type KeyGroup, type KeyRow, KEYS } from "./keys-table";
 export { GlanceStrip, type PaneTab, PhoneTabs, SidePane, type SidePaneProps, SWAP_TO_SIDE, SWAP_TO_WORKSPACE, SwapButton, type Tab, TopBar } from "./bars";
 export { BriefFrame, type BriefOnly, CanvasFrame, CanvasSurface, CollectionFrame, GoneRecord, RecordFrame, RunFrame } from "./layouts";
 export { type AppMark, Rail, type RailItem, type RailProps } from "./rail";
 export { railView, type RailView, showSettings, useRailView } from "./rail-view";
 export type { PlaceNote, PlaceWaits, Press, RecordWaits, SettingsPage } from "./settings-pages";
-export { SettingsChoice, SettingsGroup, SettingsPanel, SettingsSwitch } from "./settings-panel";
+export { SettingsPanel } from "./settings-own";
+export { SettingsChoice, SettingsGroup, SettingsSwitch } from "./settings-panel";
 export { FilterDoor, OnStrip, StripSlot, StripWays, useFilterDoor, useStripSlot, useStripWay } from "./strip";
 export {
   type BriefDate,

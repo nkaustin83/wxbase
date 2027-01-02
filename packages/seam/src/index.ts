@@ -6,6 +6,6 @@ export { type Condition, conditions, demoEngine, type DemoEngine, type DemoOptio
 export { madeOrders, ORDERS, SHIPPED } from "./demo-rows";
 export { type TalkStore } from "./demo-talk";
 export { actions as exampleActions, demo as demoData, type ExampleData, type Item, type SeedLine, type Someone, worst as worstData } from "./example";
-export { byAsk, byBulk, byClick, type Reader, request, type Seam } from "./seam";
+export { byAsk, byBulk, byClick, byGroup, type Reader, request, type Seam } from "./seam";
 export { hostHere, type HostPort, hostPort, type SignedIn, signInWithBrowser } from "./host";
 export { DEMO_UNREAD, demoPort, type Live, type PickUp, seamPort, STOPPED, type Think, thinkingPort, type Thought } from "./port";

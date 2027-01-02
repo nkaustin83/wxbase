@@ -1,0 +1,12 @@
+# Installed and built.
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Keys and the app's secret. Never in git.
+.env
+.env.*
+
+# The database: people's accounts and what they made.
+data/

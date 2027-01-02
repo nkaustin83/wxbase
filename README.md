@@ -1,10 +1,22 @@
 # wxbase
 
+Make a whole app, with accounts, in one line:
+
+```
+npx -y github:nkaustin83/wxbase my-app
+```
+
+It makes the folder `my-app`, gets what it needs, which takes a minute or two, and opens your browser. You make an account there, and you are in. The account and all you make stay in a file on your computer. npm may ask first if it may go on: press Enter.
+
+It needs [Node](https://nodejs.org) 22.16 or newer, and [git](https://git-scm.com). The app is yours to change: Next.js, accounts by better-auth, and this base as a read-only copy. GitHub and Google show on its sign-in page once you add their keys. Its own README says where things are, and what has to change before it goes on the web.
+
 wxbase is the WX base: one workspace UI, as eight TypeScript packages, that an app is built on.
 
 Lines is the first app built on it: [www.p-lines.co](https://www.p-lines.co).
 
 ## How an app pulls it
+
+The line above does all of this for a new app. For one you have already, or to do it by hand:
 
 An app takes the base as a read-only copy. It keeps one script and one lock in git.
 
@@ -62,6 +74,7 @@ What you take is your own copy. It isn't pinned after it lands, nothing updates 
 
 Each release has a 0.x number and an upgrade note for a build agent, in `releases/`. The second number moves for a change an app has to act on. The third moves for one it need not. Newest first:
 
+- [0.14.0](releases/0.14.0.md), Jan 1, 2027
 - [0.13.0](releases/0.13.0.md), Dec 29, 2026
 - [0.12.0](releases/0.12.0.md), Dec 28, 2026
 - [0.11.0](releases/0.11.0.md), Dec 28, 2026

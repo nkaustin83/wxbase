@@ -3,8 +3,8 @@
 // It owns the dock, the pane, the floats, getting around, what it keeps for each person on the device, the keys page, and
 // the error boundaries. An app changes it only through its inputs. The lab's page held all of this until step 1.45, and
 // the lab now mounts it as any app does.
-import { type Act, type Action, type AgentPort, type PortDraft, type PortTurn, type Annotation, around, type Asking, type Call, type Channel, type Context, type EntityView, type Card as FeedCard, type Feed, type Glance, type Heard, goneSays, type HistoryEntry, isGone, isNote, isPage, isPlace, type Line, noteRef, type Outcome, type Person, type Pointer, type Proposal, Ref, type Sentence, sharedWords, textOf, type UsageEvent } from "@wxbase/contracts";
-import { byBulk, hostHere, hostPort, type Reader, request, type Seam, seamPort } from "@wxbase/seam";
+import { type Action, type AgentPort, type PortDraft, type PortTurn, type Annotation, around, type Asking, type Call, type Channel, type Context, type Count, type EntityView, type Card as FeedCard, type Feed, type Glance, type Heard, goneSays, type HistoryEntry, isGone, isNote, isPage, isPlace, type Line, noteRef, type Outcome, type Person, type Pointer, type Proposal, Ref, type Result, type Sentence, sharedWords, textOf, type UsageEvent } from "@wxbase/contracts";
+import { byBulk, byGroup, hostHere, hostPort, type Reader, request, type Seam, seamPort } from "@wxbase/seam";
 import { looks as baseLooks, type OwnMode, type Theme } from "@wxbase/tokens";
 import { Button, Card, FoldKeep, foldMemory, Tag } from "@wxbase/ui";
 import { createContext, type ReactNode, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -15,6 +15,10 @@ import { answered, NO_ANSWER, STILL_OUT } from "./answer";
 import { ASKED_FIRST, formsInRail, type Inputs, letGo, NotDone, notDone, type Pressed, RecordActions } from "./form";
 import { StripRoom } from "./strip";
 import { Brief, briefCount, type BriefMarks, type FiledCard, namedCount } from "./brief";
+import { ONE_CARD } from "./card-parts";
+import { LateWords, useLate } from "./late-part";
+import { laterPart } from "./later-part";
+import { useOneSoon } from "./one-late";
 import { marksKey, marksStore, reopened, settledByTalk, stamped, unfiledAsDecisions } from "./brief-marks";
 import { type BriefFilter, BriefFilterChoice, briefDated, briefFilterOn, briefTypes, noBriefFilter } from "./brief-filter";
 import { ChannelsPlace, type TalkFilter, talkFilters } from "./channels";
@@ -52,7 +56,7 @@ import {
 import { AskBox, Tray } from "./dock";
 import { phoneNow } from "./phone";
 import { article, DraftFrame, type DraftPlace, draftStore, type DraftSurfaces, fitDraft, type PlacedDraft } from "./draft";
-import { FindAnything, FindButton, type FindPlace, type Kept, showFind } from "./find";
+import { FindAnything, FindButton, type FindPlace, type Kept, showFind } from "./find-door";
 import { escapeIsTheBars, firstWaits, planOf, showsOf, whoWords } from "./in-window";
 import { askKeeper, asksStore, isLong, liveWords, newTalkId, newTurnId, oneLine, pickedUp as askedAgain, type Pending, steadyStatus, usedWords } from "./live";
 import { FloatLayer, type Floats, floatsInRail, unsentInRail, useFloats, usePhone } from "./floats";
@@ -71,7 +75,7 @@ import { RightClick } from "./menu";
 import { KeptList, NoteBody, type NoteDraft, NotesContext, notesOn } from "./notes";
 import { FlowPlace, flowPart, useFlowSoon } from "./flow-late";
 import { flowStore } from "./flow-store";
-import { listStore } from "./list-rows";
+import { type Acted, type Group, groupRef, listOfGroup, listStore, type ListStore } from "./list-rows";
 import { ListMenu, listScroll, LongList, useListPlace } from "./long-list";
 import { OutsideDoor, recordOpened } from "./outside";
 import { ReadsContext } from "./reads";
@@ -80,9 +84,9 @@ import { joinsBefore, type MountProjects, portIn, projectInUrl, type ProjectNow,
 import { lineOf } from "./project-switch";
 import { type AppMark, Rail, type RailItem } from "./rail";
 import { leaveRail, showSettings } from "./rail-view";
-import { defaultSettings, type FlowWay, flowWayStore, type KeyStore, glanceStore, modeShown, notesKey, notesStore, pinsKey, pinsStore, railStore, roomsStore, type Settings, settingsKey, settingsStore, type StripWay, tradeStore, trayKey, trayStore, type Widths, widthsStore } from "./settings";
+import { defaultSettings, type FlowWay, flowWayStore, type KeyStore, glanceStore, modeShown, notesKey, notesStore, oneStore, pinsKey, pinsStore, railStore, roomsStore, type Settings, settingsKey, settingsStore, type StripWay, tradeStore, trayKey, trayStore, type Widths, widthsStore } from "./settings";
 import { besidePage, Noted, PageFrame, pageGiven, pageOf, pagePlace, PageRows, pagesCount, pagesFound, type PlaceNote, type PlaceWaits, type RecordWaits, type SettingsPage, useRecordWaits, WaitingRecord, WaitsLine } from "./settings-pages";
-import { SettingsChoice, SettingsPanel } from "./settings-panel";
+import { SettingsChoice } from "./settings-panel";
 import { type LayoutId, layouts, Shell, type ShellProps } from "./shell";
 import { MicKeyListener, WindowKeyListener } from "./mic-key";
 import { NoOneHere } from "./no-one";
@@ -99,6 +103,7 @@ import { agoWords, placeOfVisit, type Visited, visitKey } from "./visits";
 import { ASK_WORDS, floatKeyOf, keepUnsent, keepUnsentAt, keptElsewhere, unsentOf } from "./unsent";
 import { rankSuggested, usageStore } from "./usage";
 import { OutputFloat, ProposalCard, StageTag, stageWords, WorkPane } from "./work";
+import { takeBack } from "./take-back";
 import { useRunsCurrent, useWork } from "./work-session";
 
 /** The app, as the rail and the crumb name it. Its id names its keys on the device: wx.<id>.settings.<person>. */
@@ -166,7 +171,18 @@ export type MountPlace = {
    * The Brief's own words: what it checked, and a line when that is stale. Step 1.54, Lines' door 12: checked is null to
    * leave it out, so the hello says its line alone. With no brief given at all, the hello says it checked the app's name.
    */
-  brief?: { checked: string | null; stale?: string | null | undefined } | undefined;
+  brief?:
+    | {
+        checked: string | null;
+        stale?: string | null | undefined;
+        /**
+         * Step 2.65, item 102: one thing at a time, a card with its acts side by side and a key for each. "offered" starts on the page of
+         * cards, with a switch to it. "first" starts on one card, with a switch to all of them. A person's own choice is kept and wins.
+         * Left out, there is no switch.
+         */
+        oneByOne?: "offered" | "first" | undefined;
+      }
+    | undefined;
   /** A Canvas place's surface, by its name in surfaces. Row S11. */
   surface?: string | undefined;
   /**
@@ -221,7 +237,7 @@ export type AppMountProps = {
   projects?: MountProjects | undefined;
   /** The person using it. Row L1: each person keeps their own. */
   me: Person;
-  /** Who a thread may have in it. None: only me, row S7e. */
+  /** Who a thread may have in it. None: only me, row S7e, and then no thread is offered. */
   people?: readonly Person[] | undefined;
   seam: MountSeam;
   /** The dock's agent, an AgentPort. None: every model is off, row J10, and the dock still asks through the seam. */
@@ -241,6 +257,12 @@ export type AppMountProps = {
    */
   noAgent?: string | undefined;
   places: readonly MountPlace[];
+  /**
+   * Step 2.65, row S20: the place a new tab opens at, by its id, when the address names none. With none given, or one that is not in the
+   * project on screen, it is the Brief. An app that wanted another wrote the address again by hand, and then its page started twice each
+   * time a person changed the project. The rail's first item and the last way back stay the Brief.
+   */
+  opensAt?: string | undefined;
   /**
    * Step 2.14, row S25: Settings' own pages, only the ones this person may see. Each is a place with its own address, in Settings,
    * Find anything and the crumb, and pageRef names it for a card to open. With none given, Settings has the person's own only.
@@ -519,16 +541,27 @@ const stampedBy = (setMarks: (change: (m: BriefMarks) => BriefMarks) => void, fe
 const cardWithForm = (feed: Feed | null, m: BriefMarks, on: Ref, action: string): string | null =>
   feed?.cards.find((c) => c.section === "decide" && !m.done[c.id] && !m.later[c.id] && !!c.about[0] && floatKeyOf(c.about[0]) === floatKeyOf(on) && [c.call, c.waitsOn?.call, ...c.alternates].some((x) => x?.action.id === action))?.id ?? null;
 /** Brings a card into view once its place is drawn, and after that place has put its own scroll back. */
-const bringUp = (card: string) => requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`card-${card}`)?.scrollIntoView({ block: "start" })));
+const bringUp = (card: string) => requestAnimationFrame(() => requestAnimationFrame(() => (document.getElementById(`card-${card}`) ?? document.getElementById(ONE_CARD))?.scrollIntoView({ block: "start" })));
 /**
  * Step 2.22: a card whose call asked first: the proposal it waits on, and what its place on the list says. Step 2.29: or a press on
  * a record's page, with no card. `on` and `action` are what was pressed, so the words of its form go once a yes has done it. Step
- * 2.20: or a press on ticked rows, and then `ticked` is what they open.
+ * 2.20: or a press on ticked rows, and then `ticked` is what they open. Step 2.65: or a press on a whole group, and then `group` is that one.
  */
-type WaitingCard = { card: string | null; proposal: string; says: Sentence; on?: Ref | undefined; action?: Action | undefined; ticked?: readonly Ref[] | undefined };
+type WaitingCard = { card: string | null; proposal: string; says: Sentence; on?: Ref | undefined; action?: Action | undefined; ticked?: readonly Ref[] | undefined; group?: { is: Group; inputs: Inputs; goesOn: boolean } | undefined };
 const waitWords = (p: Proposal): Sentence => around("It asks first: ", p.says, ". It waits for a yes.");
 /** For many things at once it says how many. Their names are in the work, where the yes is. Planning's change C5. */
-const waitManyWords = (n: number): Sentence => `It asks first, for ${n === 1 ? "1 thing" : `${wholeWords.format(n)} things`}. Nothing is done until you say yes in the work.`;
+const waitManyWords = (n: Count): Sentence => `It asks first, for ${n === 1 ? "1 thing" : `${typeof n === "number" ? "" : "at least "}${wholeWords.format(typeof n === "number" ? n : n.atLeast)} things`}. Nothing is done until you say yes in the work.`;
+/** What an act came back with, as the list keeps it: its run, so Undo can find it, and whether it has Undo. */
+const actedOn = (a: Action, run: string, result: Result, says: Sentence): Acted => ({ run, result, says, undo: a.takeBack.way === "undo" });
+/** Step 2.65: says in its list what a yes did to what was ticked there, or to a whole group. A list the person has left keeps no word of it. */
+const doneInList = (rows: ListStore, w: WaitingCard, run: string, result: Result) => {
+  const { on, action, group, ticked } = w;
+  if (!on || !action || !(group || ticked)) return;
+  const list = listOfGroup(on);
+  if (rows.now().of !== floatKeyOf(list)) return rows.doneAway(list, ticked ?? result.changes.map((c) => c.record));
+  if (group) rows.actedOnGroup(group.is, action, group.inputs, actedOn(action, run, result, result.says), group.goesOn);
+  else rows.acted(ticked ?? [], actedOn(action, run, result, doneByYou(result.says)));
+};
 const wholeWords = new Intl.NumberFormat("en");
 /** Step 2.20: the list a place shows, named as the place is. */
 const listNamed = (at: Pointer | null, place: MountPlace | null): Ref => ({ ...(at ?? NO_LIST_AT), label: place?.name ?? "This list" });
@@ -540,6 +573,8 @@ const stillWaits = (w: WaitingCard | null, p: Proposal | null): WaitingCard | nu
 /** The marks as the page shows them: a card that waits for a yes is off the list, and nothing of that is kept. */
 const withWaiting = (m: BriefMarks, w: WaitingCard | null): BriefMarks => (w && w.card !== null ? { ...m, done: { ...m.done, [w.card]: w.says }, first: m.first === w.card ? null : m.first } : m);
 const doneAs = (card: string, says: Sentence) => (m: BriefMarks): BriefMarks => withWaiting(m, { card, proposal: "", says });
+/** Step 2.65: a card whose call was taken back is a decision again. Its receipt goes, whatever the app's own line said. */
+const withoutDone = (m: BriefMarks, card: string): BriefMarks => (m.done[card] === undefined ? m : { ...m, done: Object.fromEntries(Object.entries(m.done).filter(([id]) => id !== card)) });
 const doneByYou = (says: Sentence): Sentence => around("Done by you. ", says);
 const laterOf = (feed: Feed | null, marks: BriefMarks): Kept[] =>
   feed ? feed.cards.filter((c) => marks.later[c.id]).flatMap((c) => (c.about[0] ? [{ ref: c.about[0], where: "Later", line: textOf(c.title) }] : [])) : [];
@@ -592,6 +627,11 @@ const bareOf = (p: Place): Place => (p.set ? { layout: p.layout, set: p.set } : 
 const firstFlow = (all: readonly MountPlace[]): Place => {
   const first = all.find((p) => p.layout === "flow" && p.flow);
   return first ? placeOf(first) : { layout: "brief" };
+};
+/** Step 2.65: where a tab opens whose address names no place: the one the app says, when it is here, or the Brief. Outside the component, row P6. */
+const firstPlace = (all: readonly MountPlace[], id: string | undefined): Place => {
+  const named = id === undefined ? undefined : all.find((p) => p.id === id);
+  return named ? placeOf(named) : { layout: "brief" };
 };
 /** Whether one of the app's places is the place with this key. Outside the component, row P6. */
 const isAt = (m: MountPlace, key: string) => placeKey(placeOf(m)) === key;
@@ -722,6 +762,7 @@ function SettingsHere() {
   const { supported } = useSpeech();
   // The window has the key to talk, for the whole computer. An app with a recognizer of its own has it for the mic button only.
   const [host] = useState(() => hostHere());
+  const late = useLate(laterPart);
   if (!p) return null;
   const more = (
     <>
@@ -729,7 +770,15 @@ function SettingsHere() {
       {p.more ? p.more(p.at) : null}
     </>
   );
-  return <SettingsPanel hears={supported} inWindow={host !== null} settings={p.settings} onChange={p.change} looks={p.looks} more={more} twoWays={p.twoWays} />;
+  // Step 2.65: a person's own settings come after the page's start. The app's own, and its pages, are here either way.
+  if (!late.part)
+    return (
+      <div data-settings="" className="grid gap-5">
+        <LateWords late={late} coming="Reading your settings." failed="Your settings could not be shown. A piece of the page did not load." still="Your settings still could not be shown. A reload gets a fresh page." />
+        {more}
+      </div>
+    );
+  return <late.part.SettingsPanel hears={supported} inWindow={host !== null} settings={p.settings} onChange={p.change} looks={p.looks} more={more} twoWays={p.twoWays} />;
 }
 /** Step 2.14: the rail's foot, from the app. On a phone, a way to a page closes the rail, which is over it. */
 function FootHere() {
@@ -900,7 +949,7 @@ export function AppMount(props: AppMountProps) {
   );
 }
 
-function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent: agentName = "Agent", chat: chatGiven, noAgent, places: given, pages, recordWaits, foot, surfaces, drafts: draftSurfaces, defaults, looks = baseLooks, store, settings: kept, ownMode, kept: door, apart, plant, bench }: AppMountProps & { project: ProjectNow | null }) {
+function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent: agentName = "Agent", chat: chatGiven, noAgent, places: given, opensAt, pages, recordWaits, foot, surfaces, drafts: draftSurfaces, defaults, looks = baseLooks, store, settings: kept, ownMode, kept: door, apart, plant, bench }: AppMountProps & { project: ProjectNow | null }) {
   // The bench's parts, each read from the props as it is.
   const bar = bench?.bar;
   const benchSettings = bench?.settings;
@@ -1058,6 +1107,8 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   const decisions = (feed ? briefCount(feed, marks) : 0) + namedCount(namedOf(talk.heard), marks);
   // Row S7e: who a thread may have in it. Without the app's people, only this person.
   const threadPeople = people ? [...people] : [person];
+  // Step 2.63: with nobody to pick, a thread could never start, so it is not offered.
+  const anyoneElse = threadPeople.some((p) => p.id !== person.id);
 
   // The dock. Row A15: everything the agent is looking at shows as a chip, and taking a chip away takes it out of the next ask.
   // What a person picked for the agent. The scope chip is the place's, read below with the place.
@@ -1397,7 +1448,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // Step 1.47: a place that opens a draft keeps its pointer, as Channels does. Step 1.58, Lines' door 18: so does a Canvas
   // place the app named by its own pointer.
   const normal = (p: Place): Place => (p.layout === "record" ? recordPlace(p.of ?? firstRecord) : isChannels(p) ? { layout: "collection", of: CHANNELS } : pageOf(p) !== null ? pageOrHome(pages, p) : isDraftPlace(p) || isNamedPlace(given, p) ? p : p.layout === "flow" ? firstFlow(given) : bareOf(p));
-  const [startPlace] = useState<Place>(() => normal(placeFromUrl(new URL(window.location.href), { layout: "brief" }, !!pages, !!engine.rows, !!engine.flow)));
+  const [startPlace] = useState<Place>(() => normal(placeFromUrl(new URL(window.location.href), firstPlace(given, opensAt), !!pages, !!engine.rows, !!engine.flow)));
   const [memory] = useState(() => placeMemory(tab));
   const [folds] = useState(() => {
     const f = foldMemory();
@@ -1699,6 +1750,11 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     flows.show(flowAt);
     return flows.hide;
   }, [flows, flowAt]);
+  // Step 2.65, item 102: one thing at a time in Needs you, in an app that offers it.
+  const [onesKept] = useState(() => oneStore(local));
+  const oneOffered = !!home.brief?.oneByOne;
+  const [oneNow, setOneNow] = useState<boolean>(() => onesKept.read(user) ?? home.brief?.oneByOne === "first");
+  useOneSoon(oneOffered, oneOffered && oneNow && places.place.layout === "brief", !!live.feed || live.feedFailed);
   const [flowWays] = useState(() => flowWayStore(local));
   const [flowWay, setFlowWay] = useState<FlowWay>(() => flowWays.read(user));
   useEffect(() => {
@@ -1800,9 +1856,51 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
       return ASKED_FIRST;
     }
     if (o.outcome === "refused") return notDone(o.why);
-    rows.acted(on, o.result, doneByYou(o.result.says));
+    rows.acted(on, actedOn(a, o.run, o.result, doneByYou(o.result.says)));
     return null;
   };
+  // Step 2.65, rows S5 and J4: a press on the button beside a group's name. It names the group and no row, since the page has not read them
+  // all. A refusal may mean that the group is not what its button says, so the list is read again.
+  const actOnGroup = async (g: Group, a: Action, inputs: Inputs, goesOn: boolean): Promise<Pressed> => {
+    const o = await engine.act(byGroup(asking, a.id, listRef, g.ask, "web", inputs));
+    showWork(o);
+    live.ask.feed();
+    if (o.outcome === "asks") {
+      setWaitsForYes({ card: null, proposal: o.proposal.id, says: waitManyWords(g.part.count), on: groupRef(listRef, g.by, g.part), action: a, group: { is: g, inputs, goesOn } });
+      return ASKED_FIRST;
+    }
+    if (o.outcome === "refused") {
+      rows.refresh();
+      return notDone(o.why);
+    }
+    rows.actedOnGroup(g, a, inputs, actedOn(a, o.run, o.result, o.result.says), goesOn);
+    return null;
+  };
+  // Nate's pick on undo-stays, Dec 31: Undo stands where the person pressed. What was taken back is told to the pane, the cards and the list.
+  const undoRuns = async (runs: readonly string[]): Promise<Sentence | null> => {
+    const t = await takeBack(engine, asking, runs);
+    for (const b of t.back) {
+      void work.heardUndone(b.run, b.result);
+      setMarks((m) => reopened(m, feed, b.act));
+    }
+    if (t.back.length) live.ask.feed();
+    rows.tookBack(t.back.map((b) => b.run));
+    isTakenBack(t.back.map((b) => b.run));
+    return t.why;
+  };
+
+  // Step 2.65: the run of each card's call that can be undone, for the visit, so Undo stands where it was pressed. Since step 2.67 on the page of cards too.
+  const [cardRuns, setCardRuns] = useState<Readonly<Record<string, string>>>({});
+  const keepRun = (card: string, a: Action | undefined, run: string) => (a?.takeBack.way === "undo" ? setCardRuns((m) => ({ ...m, [card]: run })) : undefined);
+  const undoCard = async (card: string): Promise<Sentence | null> => {
+    const run = cardRuns[card];
+    if (!run) return "It could not be undone from here. It is in the history, in the work.";
+    const why = await undoRuns([run]);
+    if (why === null) setMarks((m) => withoutDone(m, card));
+    return why;
+  };
+  const cardUndo = { can: (card: string) => !!cardRuns[card], run: undoCard };
+  const isTakenBack = (runs: readonly string[]) => setCardRuns((m) => (Object.values(m).some((r) => runs.includes(r)) ? Object.fromEntries(Object.entries(m).filter(([, r]) => !runs.includes(r))) : m));
 
   // The receipt. Row S21: a record its words name stays a mention. Step 2.22: a refusal is told from what was done.
   const call = async (card: FeedCard, c: Call, inputs: Inputs = {}): Promise<Sentence | { refused: Sentence } | null> => {
@@ -1812,6 +1910,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     if (o.outcome === "done") {
       // Step 2.22: counted once it is done. A press the app refused was counted too, and the rail said "You acted on it".
       if (first) tally("act", first);
+      keepRun(card.id, c.action, o.run);
       return doneByYou(o.result.says);
     }
     if (o.outcome === "refused") {
@@ -1833,19 +1932,23 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
       }
       if (yes && o?.outcome === "done") for (const c of work.proposal?.changes ?? []) tally("act", c.record);
       if (waitsForYes?.proposal !== proposal || o?.outcome !== "done") return;
-      if (waitsForYes.card !== null) stampedBy(setMarks, feed)(doneAs(waitsForYes.card, doneByYou(o.result.says)));
+      if (waitsForYes.card !== null) {
+        stampedBy(setMarks, feed)(doneAs(waitsForYes.card, doneByYou(o.result.says)));
+        keepRun(waitsForYes.card, waitsForYes.action, o.run);
+      }
       // Step 2.29, row S7a: the words of its form were kept while it waited, so a no brought them back. Now they are done with.
       if (waitsForYes.on && waitsForYes.action) letGo(waitsForYes.on, waitsForYes.action);
-      if (waitsForYes.ticked) rows.acted(waitsForYes.ticked, o.result, doneByYou(o.result.says));
+      doneInList(rows, waitsForYes, o.run, o.result);
       // The page of what it was pressed on is read again, as after a press on the page itself.
       setRecordTry((n) => n + 1);
     });
 
   // Step 2.26, row S7b: once an act is taken back in the pane, its card is a decision again, and the feed and the figures are read.
-  const takenBack = (act: Act | undefined) => {
-    setMarks((m) => reopened(m, feed, act));
+  const takenBack = (line: HistoryEntry) => {
+    setMarks((m) => reopened(m, feed, line.act));
     live.ask.feed();
-    rows.refresh();
+    rows.tookBack(line.run ? [line.run] : []);
+    isTakenBack(line.run ? [line.run] : []);
   };
 
   // Step 1.101, row J3: Undo on a filed card. What was done is taken back through the seam, by the line that did it, and the
@@ -2121,14 +2224,16 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   };
   // Step 2.22: where a form that holds words is: on its card, while the Brief has it, or on its record's own page.
   // Step 2.29: nor one that was sent and waits for a yes. Its words are kept, and they are not "not sent".
-  const formHere = (on: Ref, action: string) => waitsOn(waitingCard, on) || (layout === "brief" ? cardWithForm(feed, marks, on, action) !== null : layout === "collection" ? listKey === floatKeyOf(on) : layout === "record" && atKey === floatKeyOf(on));
+  const formHere = (on: Ref, action: string) => waitsOn(waitingCard, on) || (layout === "brief" ? cardWithForm(feed, marks, on, action) !== null : layout === "collection" ? listKey === floatKeyOf(listOfGroup(on)) : layout === "record" && atKey === floatKeyOf(on));
   const openForm = (on: Ref, action: string) => {
     // Step 2.20: one for ticked rows is on its list's own place.
-    const list = placeOfList(given, on);
+    const list = placeOfList(given, listOfGroup(on));
     if (list) return goTo(list);
     const id = cardWithForm(feed, marks, on, action);
     if (id === null) return places.go({ layout: "record", of: { app: on.app, type: on.type, id: on.id } });
     goTo(home);
+    // Step 2.65: one thing at a time goes to where a person is said to be.
+    if (oneOffered && oneNow) setHere(id);
     bringUp(id);
   };
   const waitingDrafts: RailItem[] = Object.entries(placed)
@@ -2220,7 +2325,21 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         filter={{ value: briefFilter, set: setBriefFilter }}
         calm={{ now: live.feed?.calm ?? null, drop: live.ask.drop }}
         split={chatAt === "split" ? { only: briefOnly, onOnly: setBriefOnly } : undefined}
+        undo={cardUndo}
         // Row S7e: the lines that name this person. Answering one opens its channel, replying to it.
+        one={
+          oneOffered
+            ? {
+                on: oneNow,
+                set: (on) => {
+                  setOneNow(on);
+                  onesKept.write(user, on);
+                },
+                undo: cardUndo,
+                toWork,
+              }
+            : undefined
+        }
         named={{
           lines: namedOf(talk.heard),
           answer: (l, from) => {
@@ -2274,6 +2393,9 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
             act: actOnTicked,
             asks: waitsOn(waitingCard, listRef) ? (waitingCard?.says ?? null) : null,
             toWork,
+            actOnGroup,
+            groupAsks: (on) => (waitsOn(waitingCard, on) ? (waitingCard?.says ?? null) : null),
+            undo: (did) => undoRuns(did.runs.map((r) => r.id)),
           }}
           onSet={places.setList}
           onOpen={open}
@@ -2500,7 +2622,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
   // which goes to another place, draws that one fresh.
   const placeOnStage = (
     <Stopped key={places.key} region="stage" back={away} plant={plant ? plant("stage") : null}>
-      {onPage ? <PageFrame page={page} away={away} /> : <Noted note={layout === "brief" ? undefined : placeHere?.note}>{waitsAt(placeHere) ? <WaitsLine waits={waitsAt(placeHere)} /> : (draftOnStage ?? stage[layout])}</Noted>}
+      {onPage ? <PageFrame page={page} away={away} /> : <Noted note={layout === "brief" ? undefined : placeHere?.note} above={layout === "brief" ? null : offer}>{waitsAt(placeHere) ? <WaitsLine waits={waitsAt(placeHere)} /> : (draftOnStage ?? stage[layout])}</Noted>}
     </Stopped>
   );
   const benchAt: BenchAt = { layout, go };
@@ -2564,6 +2686,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     phoneChat: chatScreen ? chatPanel : null,
     noChat,
     hasFlow,
+    hasOne: oneOffered,
     micKey,
     steps: { canBack: places.canBack, canForward: places.canForward, onBack: places.back, onForward: places.forward },
     floats: (
@@ -2607,7 +2730,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
     dock: (
       <Stopped region="dock" back={dockBack} plant={plant ? plant("dock") : null}>
         <div className="grid gap-2 pb-1 max-desk:pb-0">
-          <Tray context={shown} onChange={changeTray} start={startThread} />
+          <Tray context={shown} onChange={changeTray} start={anyoneElse ? startThread : undefined} />
           <AskBox
             value={askText}
             onChange={(v) => {
@@ -2652,7 +2775,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
             // Step 1.34, row A1: while the agent works on an ask, the line says so, with Stop.
             onStop={pending.length > 0 && portStatus?.stage === "working" ? () => void port.cancel(asking, portStatus.turn) : undefined}
             // Step 1.29: on a phone the tray lives in the ask sheet, every chip with its x, and Start a thread with it.
-            tray={{ context: shown, onChange: changeTray, start: startThread }}
+            tray={{ context: shown, onChange: changeTray, start: anyoneElse ? startThread : undefined }}
           />
         </div>
       </Stopped>
@@ -2711,7 +2834,7 @@ function Mount({ projects, project, app: appGiven, me, people, seam, plug, agent
         writing={!!answering && portStatus?.stage === "working"}
         plan={work.shown || work.run ? undefined : (planUsed ?? undefined)}
         onResume={() => void work.resume()}
-        onUndo={(line) => void work.undo(line, () => takenBack(line.act))}
+        onUndo={(line) => void work.undo(line, () => takenBack(line))}
         onOpenOutput={work.open}
         onOpen={open}
       />

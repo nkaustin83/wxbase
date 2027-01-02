@@ -12,6 +12,10 @@ export type FoldProps = {
   onOpenChange?: (open: boolean) => void;
   /** Row S20: a name for this fold, so a place it is in can bring it back open, as it was left. */
   keep?: string;
+  /** Step 2.65: what stands at the far end of the fold's own line, like a button for all that is in it. */
+  beside?: ReactNode;
+  /** Step 2.65: what stands under that line whether the fold is open or not, like what was just done to all of it. Row F4. */
+  under?: ReactNode;
   children: ReactNode;
 };
 
@@ -38,7 +42,7 @@ export function foldMemory(): FoldMemory & { opened: () => string[]; load: (ids:
  * Row F4: a warning, a block, an outside effect, or the verb never goes inside it. A lint and a lab case check that.
  * It opens and closes in a short ease out, and not at all under reduced motion. Row L6.
  */
-export function Fold({ label, openLabel, defaultOpen = false, open: shown, onOpenChange, keep, children }: FoldProps) {
+export function Fold({ label, openLabel, defaultOpen = false, open: shown, onOpenChange, keep, beside, under, children }: FoldProps) {
   const memory = use(FoldKeep);
   const [own, setOwn] = useState(() => (keep ? memory?.isOpen(keep) : undefined) ?? defaultOpen);
   const open = shown ?? own;
@@ -47,12 +51,23 @@ export function Fold({ label, openLabel, defaultOpen = false, open: shown, onOpe
     if (keep) memory?.set(keep, next);
     onOpenChange?.(next);
   };
+  // Row S21, Nate on Dec 5: "The fold gets a mark that says it opens in place." No line: a small triangle that turns.
+  const trigger = (
+    <Collapsible.Trigger className="wx-btn wx-fold-mark w-fit max-desk:min-h-[var(--wx-press-area)] text-sm text-text-2 hover:text-text">
+      {open ? openLabel : label}
+    </Collapsible.Trigger>
+  );
   return (
     <Collapsible.Root open={open} onOpenChange={change} className="grid gap-2" data-wx-fold="">
-      {/* Row S21, Nate on Dec 5: "The fold gets a mark that says it opens in place." No line: a small triangle that turns. */}
-      <Collapsible.Trigger className="wx-btn wx-fold-mark w-fit max-desk:min-h-[var(--wx-press-area)] text-sm text-text-2 hover:text-text">
-        {open ? openLabel : label}
-      </Collapsible.Trigger>
+      {beside ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          {trigger}
+          {beside}
+        </div>
+      ) : (
+        trigger
+      )}
+      {under}
       <Collapsible.Panel className="wx-fold-panel" data-wx-fold-panel="">
         {children}
       </Collapsible.Panel>

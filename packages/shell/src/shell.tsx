@@ -5,9 +5,10 @@ import { moreRef } from "./more-right";
 import { SwapButton } from "./bars";
 import { Edge } from "./edge";
 import { type Columns, columnLimits, fitColumns } from "./geometry";
+import { GlanceCorner, ROUND_THE_CORNER } from "./glance-corner";
 import { KeysPage } from "./keys";
 import { needsWords } from "./needs";
-import { usePhone } from "./phone";
+import { useOnPhone, usePhone } from "./phone";
 import { onLeaveRail, onShowRail, railView, useRailView } from "./rail-view";
 import { FilterMenu } from "./filter-menu";
 import type { MicKeyId, StripWay } from "./settings";
@@ -129,6 +130,8 @@ export type ShellProps = {
   noChat?: boolean;
   /** Step 2.51: this app has a Flow, so the page that lists the keys has a Flow's keys too. */
   hasFlow?: boolean | undefined;
+  /** Step 2.65: Needs you can show one thing at a time, so the page of keys lists its keys. */
+  hasOne?: boolean | undefined;
   /** Step 1.72, row A8: the key that holds the mic, for the keys page to list. None: the page lists none. */
   micKey?: MicKeyId;
   /**
@@ -223,12 +226,13 @@ export function ShellPage({ children }: { children: ReactNode }) {
   );
 }
 
-export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, hasFlow, micKey = "none", heading, headed = false, titled = false}: ShellProps) {
+export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPane, waiting = 0, strip: way, filter, floats, widths, onWidths, paneOpen = false, railOpen = true, onRail, needs = 0, steps, trade, sideFloats, chatAt = null, phoneChat = null, noChat = false, hasFlow, hasOne, micKey = "none", heading, headed = false, titled = false}: ShellProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const frame = useFrame(frameRef);
   // A phone's frame, Nate's Dec 7 handoff: a top row, the strip, the page, and a bottom row. The rail opens from the
   // bottom row's left button, as tall as what is in it. One panel at a time: opening the rail closes the work.
   const phone = usePhone();
+  const aPhone = useOnPhone();
   const chatScreen = phone ? phoneChat : null;
   // Step 1.62: the skip link's target, and the page's heading.
   const pageId = useId();
@@ -236,6 +240,8 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
   const h1 = shellHeading({ heading, headed, chatScreen: chatScreen != null });
   // Its title, drawn, where nothing else on a phone names the place. It comes under the glance, over what it names.
   const drawnTitle = phone && titled && !headed && !chatScreen;
+  // Step 2.60, row S4: a Flow on a phone has none. Nate's pick on glance-phone, Dec 30: "No glance there".
+  const glanceHere = phone && layout !== "flow";
   const pageHeading = h1 ? (
     <h1 data-page-heading="" data-page-title={drawnTitle ? "" : undefined} className={drawnTitle ? "m-0 mb-2 font-display text-xl font-label wrap-anywhere" : "sr-only"}>
       {h1}
@@ -244,6 +250,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
   const [drawer, setDrawer] = useState(false);
   const drawn = phone && drawer;
   const [strip, setStrip] = useState<HTMLElement | null>(null);
+  const [corner, setCorner] = useState<HTMLElement | null>(null);
   const [bottomEl, setBottomEl] = useState<HTMLElement | null>(null);
   const bottomH = useHeight(phone ? bottomEl : null);
   const openDrawer = (open: boolean) => {
@@ -480,8 +487,9 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
     />
   );
 
-  // Step 2.31, row S14: a phone's record scrolls as one page, by his pick on phone-report. A desktop's does not.
-  const pageScrolls = !chatAt && (layout === "brief" || (phone && layout === "record"));
+  // Step 2.31, row S14: a phone's record scrolls as one page, by his pick on phone-report. A desktop's does not. Step 2.60: nor did a phone's
+  // on its side, and there the record's own part had no height left at all.
+  const pageScrolls = !chatAt && (layout === "brief" || (layout === "record" && (phone || aPhone)));
 
   return (
     <StripSlot value={phone ? strip : null}>
@@ -581,8 +589,10 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
           // The strip: the place's own index, under the top row. It stays put, and is gone where a place has none.
           <div ref={setStrip} data-region="strip" className={cx("@container min-w-0 empty:hidden max-desk:col-start-1 max-desk:row-start-2", chatScreen ? "hidden" : null)} />
         ) : (
-          <div data-region="glance" className="min-w-0 border-b border-border max-desk:col-start-1 max-desk:row-start-2">
+          <div data-region="glance" className={cx("relative min-w-0 border-b border-border max-desk:col-start-1 max-desk:row-start-2", ROUND_THE_CORNER)}>
             {glance}
+            {/* Traded, the strip is over the work and not over the place. */}
+            {layout === "flow" && !traded ? <div ref={setCorner} data-glance-corner="" className="absolute top-1 right-4 empty:hidden" /> : null}
           </div>
         )}
         {/* Row S16: the stage is a container. On it, @wide: and @max-wide: follow the stage's width. */}
@@ -600,17 +610,17 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
             data-region="stage"
             data-scrolls={pageScrolls ? "" : undefined}
             data-chat-at={chatAt ?? undefined}
-            className={cx(pageScrolls ? "h-full min-h-0 overflow-y-auto overscroll-contain p-4 max-desk:p-3" : cx("h-full min-h-0 overflow-hidden p-4 max-desk:p-3", phone && (drawnTitle ? "grid grid-rows-[auto_auto_minmax(0,1fr)]" : "grid grid-rows-[auto_minmax(0,1fr)]")), "outline-none")}
+            className={cx(pageScrolls ? "h-full min-h-0 overflow-y-auto overscroll-contain p-4 max-desk:p-3" : cx("h-full min-h-0 overflow-hidden p-4 max-desk:p-3", phone && (glanceHere && drawnTitle ? "grid grid-rows-[auto_auto_minmax(0,1fr)]" : glanceHere || drawnTitle ? "grid grid-rows-[auto_minmax(0,1fr)]" : "grid grid-rows-[minmax(0,1fr)]")), "outline-none")}
           >
             {drawnTitle ? null : pageHeading}
             {/* On a phone the glance is the page's first line, and scrolls away with it. It still folds and opens, row S4. */}
-            {phone ? (
+            {glanceHere ? (
               <div data-region="glance" className="-mx-3 -mt-3 mb-1 min-w-0">
                 {glance}
               </div>
             ) : null}
             {drawnTitle ? pageHeading : null}
-            {stage}
+            <GlanceCorner value={corner}>{stage}</GlanceCorner>
           </main>
           )}
           {floats && !traded ? (
@@ -690,7 +700,7 @@ export function Shell({ layout, rail, top, glance, stage, dock, pane, tabs, onPa
           {sideShown ? edge("pane") : null}
         </>
       ) : null}
-      <KeysPage noChat={noChat} mic={micKey} flow={hasFlow} />
+      <KeysPage noChat={noChat} mic={micKey} flow={hasFlow} one={hasOne} />
     </div>
     </FilterDoor>
     </StripWays>

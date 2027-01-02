@@ -107,11 +107,11 @@ export function desktopSignIn({ app, path = "/desktop-sign-in", switchedOff = ()
         const session = await getSessionFromCtx(ctx, { disableCookieCache: true });
         if (session?.user.id !== ask.user) return no(SAYS.tooOld);
         if (await switchedOff(ask.user)) return no(SAYS.switchedOff);
-        if (say === "no") return { ok: true as const, to: wayBack(ask, { error: "no" }) };
+        if (say === "no") return { ok: true as const, to: wayBack(ask, new URL(baseURL).origin, { error: "no" }) };
 
         const code = makeToken();
         await internalAdapter.createVerificationValue({ identifier: CODE + (await sha(code)), value: JSON.stringify({ user: ask.user, challenge: ask.challenge }), expiresAt: new Date(Date.now() + CODE_MS) });
-        return { ok: true as const, to: wayBack(ask, { code }) };
+        return { ok: true as const, to: wayBack(ask, new URL(baseURL).origin, { code }) };
       }),
 
       /** The page in the window trades the code for a sign-in of its own. */

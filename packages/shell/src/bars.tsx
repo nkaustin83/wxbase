@@ -471,7 +471,7 @@ function PhoneTab({ t }: { t: Tab }) {
       className={cx(
         // As tall as the sketch's top row, for a thumb.
         "wx-btn relative flex min-h-[calc(var(--wx-space-6)+var(--wx-space-2))] shrink-0 items-center gap-1 px-3 text-sm whitespace-nowrap",
-        t.current ? "font-label text-text after:absolute after:inset-x-2 after:bottom-0 after:h-[calc(var(--wx-line)*3)] after:rounded-t-sm after:bg-text" : "text-text-2",
+        t.current ? "font-label text-text before:absolute before:inset-x-2 before:bottom-0 before:h-[calc(var(--wx-line)*3)] before:rounded-t-sm before:bg-text" : "text-text-2",
       )}
     >
       {t.pin ? (

@@ -1,0 +1,14 @@
+@import "tailwindcss";
+@import "@wxbase/shell/all.css";
+/* The page that asks for a yes, when a person signs in from the WX desktop window. */
+@source "../../wxbase/packages/sign-in/src";
+
+/* Words that stand in for a page that is still coming. They show when it takes longer than half a second. */
+.only-if-slow {
+  animation: only-if-slow 0s 0.5s both;
+}
+@keyframes only-if-slow {
+  from {
+    visibility: hidden;
+  }
+}

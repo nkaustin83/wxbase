@@ -1,0 +1,35 @@
+{
+  "name": "my-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node tools/dev.mjs",
+    "build": "next build",
+    "start": "next start",
+    "check": "node wxbase/check.mjs && tsc --noEmit",
+    "update-base": "node tools/pull.mjs --into . --at HEAD --from https://github.com/nkaustin83/wxbase.git"
+  },
+  "dependencies": {
+    "@wxbase/contracts": "file:wxbase/packages/contracts",
+    "@wxbase/seam": "file:wxbase/packages/seam",
+    "@wxbase/shell": "file:wxbase/packages/shell",
+    "@wxbase/sign-in": "file:wxbase/packages/sign-in",
+    "@wxbase/tokens": "file:wxbase/packages/tokens",
+    "@wxbase/ui": "file:wxbase/packages/ui",
+    "@better-auth/kysely-adapter": "1.7.32",
+    "better-auth": "1.7.32",
+    "kysely": "0.29.10",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2"
+  }
+}

@@ -9,7 +9,7 @@ In the WX desktop window, a password works with no work of yours. GitHub and Goo
 | A password | None |
 | A yes for another service, like a calendar, also through Vercel Connect's `startAuthorization` | None. It opens in the person's browser, and your server learns of it as it does today. Your page shows it by [reading again](#a-yes-for-another-service-read-again). Your page at the end of it may open where nobody is signed in to your app, so let it say only that they can close the tab |
 | Signing in with GitHub, Google or another maker, also through Vercel Connect's piece for better-auth | The three steps here |
-| The same, in an app that is not on better-auth | Your server builds it, as part 3 of [the note of release 0.11.0](https://github.com/nkaustin83/wxbase/blob/main/releases/0.11.0.md) says |
+| The same, in an app that is not on better-auth | Your server builds it, as part 3 of [the note of release 0.11.0](https://github.com/nkaustin83/wxbase/blob/main/releases/0.11.0.md) says, with the one field more that [the note of 0.14.0](https://github.com/nkaustin83/wxbase/blob/main/releases/0.14.0.md) adds |
 
 ## First, name two packages
 
@@ -114,6 +114,8 @@ This needs the WX window, which is not public yet.
 3. Open the address from the browser's history. It asks again, and gives nothing by itself.
 
 **If the page says that your app does not sign people in at this address,** the address in the browser is not the `baseURL` you gave better-auth. The page's own calls must come from that one.
+
+**If the window says "That page was another app's",** the address your app has in WX is not its `baseURL`. Since 0.14.0 a yes names the app it is for, by its `baseURL`, and the window gives a code to no other. `https://orders.example` and `https://www.orders.example` are two, and so are `localhost` and `127.0.0.1`.
 
 **If you have a content policy,** `connect-src 'self'` is enough. The page sends no form. Never show it in a frame: it asks nothing there.
 

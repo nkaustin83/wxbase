@@ -17,5 +17,7 @@ export const phoneNow = (): boolean => window.matchMedia(PHONE).matches;
  * a computer is no phone, and a phone held on its side still is.
  */
 export const onPhone = (): boolean => window.matchMedia("(pointer: coarse)").matches && Math.min(window.screen.width, window.screen.height) < Number.parseFloat(breakpoints.desk);
+/** The same, for what is drawn: true on a phone however it is held. */
+export const useOnPhone = () => useSyncExternalStore(watchPhone, onPhone, () => false);
 /** True on a phone's width, and drawn again when that changes. */
 export const usePhone = () => useSyncExternalStore(watchPhone, phoneNow, () => false);

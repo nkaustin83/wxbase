@@ -93,13 +93,21 @@ export type Step = z.infer<typeof Step>;
 export const Progress = z.object({ steps: z.array(Step).min(1, "progress has at least one step") });
 export type Progress = z.infer<typeof Progress>;
 
-/** What a run came back with: what it says, what it was built from, what it assumed, what it changed, and what really happened. Row A5. */
+/**
+ * What a run came back with: what it says, what it was built from, what it assumed, what it changed, and what really happened. Row A5.
+ * Step 2.65: `howMany` is how many of how many were done, for an app that does so many at a time. With 500 of 643 done, the page says
+ * that 143 are left, and offers them in one more press.
+ */
 export const Result = z.object({
   says: Sentence,
   evidence: z.array(Evidence).min(1, "a result shows what it was built from"),
   assumptions: z.array(Words),
   changes: z.array(Change),
   effect: EffectState,
+  howMany: z
+    .strictObject({ done: z.int().nonnegative(), of: z.int().positive() })
+    .refine((h) => h.done <= h.of, "says more were done than there were")
+    .optional(),
 });
 export type Result = z.infer<typeof Result>;
 
@@ -190,12 +198,17 @@ export type Section = z.infer<typeof Section>;
  * Step 2.49, row S5: one layer under a record's line. A person opens one, and the next only if they want to know more.
  * A layer holds what a record holds: rows, long words and pictures. One that is long may come `later`: the app says that it is there, and
  * the seam's `layer` reads it when a person opens it. One that was not kept says so, and why, in the app's words, and it can't be opened.
+ * Step 2.65: `kept` says beside its name whether all of it was kept, or a part, so a person knows before they open it.
  * One with nothing in it is refused, so it is never drawn as if it held something.
  */
 const layer = { id: Slug, name: Words };
-const FullLayer = z.strictObject({ ...layer, sections: z.array(Section).min(1, "a layer holds at least one section. One that was not kept says so in notKept") });
+/** Step 2.65: whether what is in a layer is all there was. In part says what was kept, in the app's words, like "The last 200 lines." */
+export const LayerKept = z.union([z.literal("whole"), z.strictObject({ part: Words })], { error: 'a layer was kept "whole", or in { part } with what was kept of it' });
+export type LayerKept = z.infer<typeof LayerKept>;
+const kept = { kept: LayerKept.optional() };
+const FullLayer = z.strictObject({ ...layer, ...kept, sections: z.array(Section).min(1, "a layer holds at least one section. One that was not kept says so in notKept") });
 const NotKeptLayer = z.strictObject({ ...layer, notKept: Words });
-export const Layer = z.union([FullLayer, z.strictObject({ ...layer, later: z.literal(true) }), NotKeptLayer], { error: "a layer has an id, a name, and one of three: its sections, later: true, or notKept with the reason" });
+export const Layer = z.union([FullLayer, z.strictObject({ ...layer, ...kept, later: z.literal(true) }), NotKeptLayer], { error: "a layer has an id, a name, and one of three: its sections, later: true, or notKept with the reason" });
 export type Layer = z.infer<typeof Layer>;
 /** What the seam's `layer` answers: what is in it, or that it was not kept. */
 export const OpenedLayer = z.union([FullLayer, NotKeptLayer], { error: "a layer that was opened has its sections, or notKept with the reason" });

@@ -1,5 +1,5 @@
 // The seam: the one way the shell talks to an app's engine. Every caller goes through act. Row A2.
-import { type Act, type Action, type Asking, type Changed, type Channel, type Context, type EntityView, type Flow, type FlowAsk, type Found, type Heard, type Output, type Post, type Posted, type Proposal, type Feed, type Glance, type HistoryEntry, type Landed, type OpenedLayer, type Outcome, type PageAsk, type PageRead, type Pointer, type ProgressEvent, Request, type RowsAsk, type RowsPage, type Run, type Search, type Surface } from "@wxbase/contracts";
+import { type Act, type Action, type Asking, type Changed, type Channel, type Context, type EntityView, type Flow, type FlowAsk, type Found, type Heard, type Output, type Post, type Posted, type Proposal, type Feed, type Glance, type GroupAsk, type HistoryEntry, type Landed, type OpenedLayer, type Outcome, type PageAsk, type PageRead, type Pointer, type ProgressEvent, Request, type RowsAsk, type RowsPage, type Run, type Search, type Surface } from "@wxbase/contracts";
 
 /**
  * Step 2.11, row A2, Nate's pick on reads-name-who: "Yes, reads and changes both". Every call says who is asking first, and the
@@ -16,7 +16,11 @@ export interface Seam {
    * here with what it already has. An app may leave this out, and the page asks for each part on its own.
    */
   open?(asking: Asking, ask: PageAsk, signal: AbortSignal): Promise<PageRead>;
-  /** What a pointer points at, as a view a float or the Record layout can show. Throw `Gone` for what is gone. */
+  /**
+   * What a pointer points at, as a view a float or the Record layout can show. Throw `Gone` for what is gone. The page may hand you more than
+   * a pointer's three parts, such as the words it shows. Across a wire, take the three and leave the rest: `Pointer.strip()`, since `Pointer`
+   * itself refuses what it does not know. The same holds for `history` and `actions`.
+   */
   resolve(asking: Asking, ref: Pointer): Promise<EntityView>;
   /**
    * Step 2.20, row S5: one page of a long list, as the person set it. The app does the filtering, the sorting and the grouping, and
@@ -40,7 +44,9 @@ export interface Seam {
   /**
    * Do it. The caller rides beside the request and is never optional, row A2. The act reads it for row J4. Step 2.20: when a person's
    * own press asks first, as on many things at once, the draft is the app's own: `draftedBy` names the system or a rule, never that
-   * person. Row S7c: nobody reviews their own draft, so with their name on it they could never say yes.
+   * person. Row S7c: nobody reviews their own draft, so with their name on it they could never say yes. Step 2.65: a request with a
+   * `group` is for every row of that group, and its one target is the list. An app that does so many at a time answers `howMany` in its
+   * result, and the page offers the rest in one more press. Only a group whose part has `acts` is ever asked for so.
    */
   act(act: Act): Promise<Outcome>;
   /** A run's events, numbered from 0, in the one list of stages, row A14. From the start, so a late listener misses nothing. */
@@ -110,6 +116,9 @@ export const byClick = (asking: Asking, action: string, target: Pointer, where: 
 
 /** A bulk edit: a person acting on many things at once. Bulk asks first, as Nate answered caller-bulk. Step 2.20: `inputs` is what they filled in. */
 export const byBulk = (asking: Asking, action: string, targets: readonly Pointer[], where: Surface, inputs: Record<string, unknown> = {}): Act => ({ request: request(action, targets, inputs), caller: { ...asking, how: "bulk", where } });
+
+/** Step 2.65, row S5: a bulk edit on one whole group of a list, which may hold more than the page has read. So it names the list and the group, and no row. */
+export const byGroup = (asking: Asking, action: string, list: Pointer, group: GroupAsk, where: Surface, inputs: Record<string, unknown> = {}): Act => ({ request: Request.parse({ ...request(action, [list], inputs), group }), caller: { ...asking, how: "bulk", where } });
 
 /** What an app reads out of plain English: an action and its targets, or nothing when it cannot tell. No model, row J10. */
 export type Reader = (text: string, context?: Context) => { action: string; targets: Pointer[] } | null;

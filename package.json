@@ -1,0 +1,17 @@
+{
+  "name": "wxbase",
+  "version": "0.14.0",
+  "description": "Makes a whole app on the WX base, with accounts, in one line.",
+  "license": "MIT",
+  "private": true,
+  "bin": {
+    "wxbase": "starter/start.cjs"
+  },
+  "files": [
+    "starter",
+    "tools/base/pull.mjs"
+  ],
+  "engines": {
+    "node": "^22.16.0 || >=23.11.0"
+  }
+}

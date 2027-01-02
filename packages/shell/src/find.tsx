@@ -1,7 +1,8 @@
-import { Found, findIn, type Hit, type KindFound, type Matched, prepare, type Ref, type Search, wordsOf } from "@wxbase/contracts";
-import { Button, cx } from "@wxbase/ui";
+import { Found, findIn, type Hit, type KindFound, type Matched, prepare, type Ref, wordsOf } from "@wxbase/contracts";
+import { cx } from "@wxbase/ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useNow } from "./ago";
+import { asksFind, findIsOpen, type FindProps, hideFind, keepWords, readWords, showFind, typedEarly, watchFind } from "./find-door";
 import { NoOneSays, useNoOne } from "./no-one";
 import { phoneNow } from "./phone";
 
@@ -10,77 +11,6 @@ import { phoneNow } from "./phone";
 // list". One box, two halves in one list. What a person kept, and the app's places, are searched here, on the device, at
 // once. The app's records come through the seam's search call, a moment after the last key. Doing things stays in the
 // dock: a question offers Ask in the dock, which puts the words in the ask box and sends nothing.
-
-/** Something a person kept, as Find lists it: the thing, where it is kept, and a line about it. */
-export type Kept = { ref: Ref; where: string; line?: string };
-/** A place to go, like Orders. */
-/** A place Find goes to. also: hidden words that find it too, never shown, like the Channels place's, row S27. */
-export type FindPlace = { id: string; label: string; go: () => void; also?: readonly string[] };
-
-/** Step 2.24: a place the person was on last. `says`: on which device, and how long ago. */
-export type FindLast = { id: string; label: string; says: (now: number) => string };
-
-export type FindProps = {
-  /** Step 2.24, Nate's pick on place-other-device: "The last place, and the last 20". They show before a word is typed. */
-  last?: readonly FindLast[] | undefined;
-  /** Goes to one of them, by its id. */
-  onLast?: ((id: string) => void) | undefined;
-  /** The app's name, for the line that says where Find is looking. */
-  app: string;
-  kept: readonly Kept[];
-  places: readonly FindPlace[];
-  /** The app's half, through the seam, for the person asking. The app shows only what they may see. */
-  search: (ask: Search, signal: AbortSignal) => Promise<Found>;
-  /** How much this person uses a thing, kept on the device, row S10. A tie goes to what is used more. */
-  use?: (r: Ref) => number;
-  /** Opens a thing as a float. `keep` says the box stays up. */
-  open: (r: Ref, keep: boolean) => void;
-  tray: { has: (r: Ref) => boolean; toggle: (r: Ref) => void };
-  /** Puts the words in the ask box. Nothing sends until the person presses Enter there. */
-  ask: (words: string) => void;
-  /** How many of each kind the app sends at first. */
-  per?: number;
-  /**
-   * Row S7e, Nate's pick on channel-more-ways, Dec 5: Shift Enter opens a result's float on its channel, and closes the
-   * box. A thing with no channel opens as Enter opens it. at: a line the app found by its words, row S27, so its channel
-   * opens at that line. keep: the box stays up, as Ctrl Enter keeps it.
-   */
-  talk?: { has: (r: Ref) => boolean; open: (r: Ref, at?: { line: string; keep: boolean }) => void } | undefined;
-};
-
-// Whether the box is open. One box for the shell, so the top bar's button and Ctrl K reach the same one.
-const box = { open: false, watchers: new Set<() => void>() };
-const tell = (open: boolean) => {
-  if (box.open === open) return;
-  box.open = open;
-  for (const w of box.watchers) w();
-};
-const watch = (w: () => void) => {
-  box.watchers.add(w);
-  return () => {
-    box.watchers.delete(w);
-  };
-};
-/** Opens Find anything. */
-export const showFind = () => tell(true);
-const hideFind = () => tell(false);
-
-// The words stay for the tab, so Find opens again on the list it showed.
-const WORDS = "wx.find.words";
-const readWords = () => {
-  try {
-    return window.sessionStorage.getItem(WORDS) ?? "";
-  } catch {
-    return "";
-  }
-};
-const keepWords = (w: string) => {
-  try {
-    window.sessionStorage.setItem(WORDS, w);
-  } catch {
-    // A browser that keeps nothing still finds.
-  }
-};
 
 /** Step 2.20: what the app's half is kept to: one kind of thing, and days. Nothing is, until a person picks. */
 type Narrow = { kind: string | null; from: string; to: string };
@@ -137,32 +67,20 @@ const rowOf = (h: Hit, inTray: boolean): Row =>
     ? { key: `app:${keyOf(h.ref)}#${h.said}`, label: h.ref.label, line: h.line, marks: h.matched, does: { kind: "line", ref: h.ref, line: h.said } }
     : { key: `app:${keyOf(h.ref)}`, label: h.ref.label, line: h.line, marks: h.matched, tag: inTray ? "In the tray" : undefined, does: { kind: "open", ref: h.ref } };
 
-/** The top bar's way in. On a phone too. Its height is the top bar's words, so the top bar never grows, row S19. */
-export function FindButton() {
-  return (
-    // On a phone its width is set, not drawn from its words, so a look's type never moves the top row. Row L2.
-    <Button tone="quiet" data-find-open="" aria-keyshortcuts="Control+K" aria-label="Find anything" onClick={showFind} className="h-[calc(var(--wx-text-sm)*var(--wx-leading))] shrink-0 max-desk:w-[calc(var(--wx-text-sm)*5)] max-desk:justify-center">
-      <span aria-hidden="true">⌕</span>
-      {/* Nate's Dec 7 handoff: a phone's top row holds the places, so its door to Find is one word. */}
-      <span>
-        Find<span className="max-desk:hidden"> anything</span>
-      </span>
-    </Button>
-  );
-}
-
 /**
  * The box. A dialog of the browser's own, so it holds focus while open and gives it back when it shuts. Esc closes the
  * box only: a float under it stays.
  */
-export function FindAnything(props: FindProps) {
-  const open = useSyncExternalStore(watch, () => box.open, () => false);
+export function FindBox(props: FindProps) {
+  const open = useSyncExternalStore(watchFind, findIsOpen, () => false);
   const now = useNow();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const listId = useId();
-  const [words, setWords] = useState(readWords);
+  // What was typed before this box was here is what they look for now.
+  const [early] = useState(typedEarly);
+  const [words, setWords] = useState(() => early || readWords());
   const [active, setActive] = useState<string | null>(null);
   // The app's answer, for the words it answered. It stays in view while the next one is on its way, so nothing vanishes.
   const [narrow, setNarrow] = useState<Narrow>(EVERYTHING);
@@ -180,7 +98,7 @@ export function FindAnything(props: FindProps) {
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !(e.key === "k" || e.key === "K")) return;
+      if (!asksFind(e)) return;
       e.preventDefault();
       showFind();
       input.current?.focus();
@@ -190,6 +108,7 @@ export function FindAnything(props: FindProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  const began = useRef(false);
   // As the keys page does: when this box shuts its dialog, the browser's late word that it shut is not a person closing it.
   const shutting = useRef(false);
   useEffect(() => {
@@ -197,12 +116,18 @@ export function FindAnything(props: FindProps) {
     if (!d) return;
     if (open && !d.open) {
       d.showModal();
-      input.current?.select();
+      // The next letter goes after what was just typed, and over the words of another time.
+      const box = input.current;
+      if (early && box?.value === early && !began.current) {
+        keepWords(early);
+        box.setSelectionRange(early.length, early.length);
+      } else box?.select();
+      began.current = true;
     } else if (!open && d.open) {
       shutting.current = true;
       d.close();
     }
-  }, [open]);
+  }, [open, early]);
   // Esc shuts the box at once, so Ctrl K in the moment after it opens the box again. The late word that it shut is
   // then not a person closing it: by then the box may be open again.
   const closed = () => {

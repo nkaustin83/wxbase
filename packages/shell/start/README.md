@@ -1,5 +1,13 @@
 # Start here
 
+**No app yet?** One line makes a whole one, with accounts:
+
+```
+npx -y github:nkaustin83/wxbase my-app
+```
+
+The steps here are for doing it by hand, or for an app you have already.
+
 **Does your app have pages already?** Then follow [its own guide](into-an-app-with-screens.md). The steps here are for a new app, and step 3 would break every page you have.
 
 This folder is the smallest app on the base. It draws the whole workspace, with three made-up jobs. Get it on your screen first, then swap its answers for your own.
@@ -14,7 +22,7 @@ Your app names four: `@wxbase/contracts`, `@wxbase/shell`, `@wxbase/tokens` and 
 
 It also needs `react` and `react-dom` from 19.2 on, and Tailwind 4: `tailwindcss` with `@tailwindcss/vite`, or `@tailwindcss/postcss` for Next.js. Tailwind 3 does not work.
 
-**No app yet?** `npm create vite@latest my-app -- --template react-ts` makes one that can hold it. Take out the CSS it comes with, and add `tailwindcss()` to the plugins in its `vite.config.ts`.
+**An empty app to do this in,** with no accounts: `npm create vite@latest my-app -- --template react-ts`. Take out the CSS it comes with, and add `tailwindcss()` to the plugins in its `vite.config.ts`.
 
 ## 2. Leave the copy out of your own tools
 
@@ -62,7 +70,7 @@ Your page's head needs this viewport tag. In Next.js, give the same four parts t
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 ```
 
-**You should see** a rail with Needs you and Jobs, three cards, the first saying "Finish it by Friday.", and the line "3 open jobs." Press Finish it on a card, and the card says "Done by you." Open Work, at the right, and Undo brings the card back.
+**You should see** a rail with Needs you and Jobs, three cards, the first saying "Finish it by Friday.", and the line "3 open jobs." Press Finish it on a card, and the card says "Done by you." with Undo beside it. Undo brings the card back. Open Work, at the right, and it is there too.
 
 ## 5. The look a person kept, from the first moment
 
@@ -138,17 +146,17 @@ It is not required. The base is written for it, so turn it on if you can. In Nex
 | A row that leads out | `opens: { address }`, https only. Any other address fails the whole page of rows. |
 | A row that opens one of your app's own pages from before WX | `opens: { page: "/boats/12" }`. It begins with one slash and stays on your app's own address. Any other fails the whole page of rows. It opens in the same tab and can't be ticked. Give that page a link back to WX. |
 | What an act, a run or a history line `says` | A whole sentence, with its full stop. The page puts "Done by you." before an act's. |
-| Undo | The Work pane shows it beside a history line that has its `act` and a `takeBack` of undo. Once it is undone, answer that line with a `takeBack` of none. |
+| Undo | It stands on the line of a card that was done here, and in the Work pane beside its history line. The line needs its `run`, its `act` and a `takeBack` of undo. Once it is undone, answer that line with a `takeBack` of none. |
 | `refused` from an act | The page says why. The card stays, with no tick. |
 | A throw from `act`, `decide`, `undo` or `resume` | The page says the app did not answer. To say no in your own words, give `refused`. |
 | `notRead` on the feed | What you could not read this time, by how its cards' ids begin. Fill it. A card left out of a feed with no `notRead` is taken for finished, and what a person marked on it goes. |
 
-**Signing in, in the desktop window.** From release 0.11.0. These four lines are the whole of it:
+**Signing in, in the desktop window.** From release 0.11.0:
 
 - A password works, with no work of yours.
 - So does a yes for another service, like a calendar. It opens in the person's own browser. Read again on `focus`, and every few seconds while you wait for it: [how, and why](../../sign-in/README.md#a-yes-for-another-service-read-again).
 - GitHub, Google and any other maker of sign-ins need three steps: [All three ways to sign in, in the window](../../sign-in/README.md).
-- Those steps are for an app on better-auth. Any other app builds its server's half as part 3 of [the note of release 0.11.0](https://github.com/nkaustin83/wxbase/blob/main/releases/0.11.0.md) says.
+- Those steps are for an app on better-auth. Any other app builds its server's half as part 3 of [the note of release 0.11.0](https://github.com/nkaustin83/wxbase/blob/main/releases/0.11.0.md) says, and sends one field more, `from`, as part 1 of [the note of release 0.14.0](https://github.com/nkaustin83/wxbase/blob/main/releases/0.14.0.md) says. Without that field the window refuses the sign-in.
 
 **With no agent.** Leave out `plug` and `agent`. There is no chat then. Everything that asks stays, and each says "No agent to ask yet" when pressed. `noAgent` is what stands under the ask box. When you have an agent, give its port as `plug` and its name as `agent`.
 
@@ -186,10 +194,10 @@ async flow(_asking, ask) {
 - `line`, a second line for an item, says what the thing is, not where it stands. An item has one for all time, so a line about today would be wrong when a person goes back.
 - When something moves, tell the page through `changed`, with the pointer its place has: `tell({ flow: { app: "start", type: "flow", id: "yard" } })`. It reads that Flow again.
 
-**What draws a Flow comes later than the rest.** It is the one part of the base that is not in your page's first load, so an app with no Flow never fetches it. You do nothing for it. Your bundler makes a file of its own from it, under a name it picks, and Vite and Next.js both do. The page asks for that file once it is up and at rest, or when a pointer or the focus is on the Flow's place. Two things to know:
+**Some parts come later than the rest:** what draws a Flow, Find anything's box, the list of keys, a person's own settings, and one thing at a time. You do nothing for it. Your bundler makes files of their own from them, under names it picks, and Vite and Next.js both do. The page asks for them once it is up and at rest, in every app, or when a person goes to one before that. Two things to know:
 
-- Serve that file as you serve your other scripts. A guard that sends people who are not signed in to a login page has to let it through, as it does the rest of your build.
-- After you put a new version up, a tab that was open before asks for the old file. If it is gone, the page says the Flow could not be shown, with Try again, and then with a press that reloads the page. Many hosts keep the last version's files for a while, and then nobody sees that. If you put a build folder up yourself, add the new files first, and take the old ones away later.
+- Serve those files as you serve your other scripts. A guard that sends people who are not signed in to a login page has to let them through, as it does the rest of your build.
+- After you put a new version up, a tab that was open before asks for the old file. If it is gone, the page says so where that part would be, with Try again, and then with a press that reloads the page. Many hosts keep the last version's files for a while, and then nobody sees that. If you put a build folder up yourself, add the new files first, and take the old ones away later.
 
 **A record that opens in layers, and words said two ways.** From release 0.13.0. Give what `resolve` answers `layers`, up to six, and a person opens one at a time:
 

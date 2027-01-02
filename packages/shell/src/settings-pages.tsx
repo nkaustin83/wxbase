@@ -147,10 +147,13 @@ export function useRecordWaits(key: string, now: RecordWaits | null, unread: boo
 }
 
 /** What a place shows, under the app's line when it has one. */
-export const Noted = ({ note, children }: { note: PlaceNote | undefined; children: ReactNode }) =>
-  note ? (
+export const Noted = ({ note, above, children }: { note: PlaceNote | undefined; above?: ReactNode; children: ReactNode }) =>
+  note || above ? (
     <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
-      <NoteLine note={note} />
+      <div className="grid gap-3">
+        {above}
+        {note ? <NoteLine note={note} /> : null}
+      </div>
       {children}
     </div>
   ) : (

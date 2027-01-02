@@ -30,7 +30,8 @@ export { FromHost, HostEnd, type HostShow, HostWho, type ToHost, Used, type WxHo
 export { Band, Call, Card, decisionCount, Feed, Glance, needsYou } from "./feed";
 export { type Findable, Found, findIn, Hit, KindFound, type Match, Matched, type Prepared, prepare, Search, wordsOf } from "./find";
 export { FEWEST_STEPS, Flow, FlowAsk, FlowItem, FlowStep, keptStay, MOST_FLOW_ITEMS, MOST_STAYS, MOST_STEPS, Stay, staysSince } from "./flow";
-export { type Changed, DayRange, ListFilter, ListPart, ListRow, ListSet, RowsAsk, RowsPage } from "./list";
+export { type Changed, ListFilter, ListPart, ListRow, MOST_GROUP_ACTS, RowsAsk, RowsPage } from "./list";
+export { DayRange, GroupAsk, ListSet } from "./list-set";
 export { Annotation, isNote, NoteComment, NoteShared, noteRef, sharedWords } from "./note";
 export { commentKeys, entriesOf, KEPT_AHEAD_MS, KEPT_GONE_DAYS, KeptAnswer, keptAt, KeptAt, keptCount, KeptEntry, keptFor, KeptKind, keptLater, keptMemory, keptName, keptRef, keptTime, keptToSave, ofPerson, oldPlace } from "./kept";
 export { PageAsk, PageRead } from "./page-read";
@@ -42,6 +43,7 @@ export {
   HistoryEntry,
   isPictureSource,
   Layer,
+  LayerKept,
   MOST_LAYERS,
   OpenedLayer,
   Outcome,

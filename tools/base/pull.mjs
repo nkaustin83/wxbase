@@ -119,7 +119,7 @@ export function describe(dir, r) {
   for (const f of r.changed) lines.push(`  changed: ${f}`);
   for (const f of r.added) lines.push(`  added:   ${f}`);
   for (const f of r.gone) lines.push(`  gone:    ${f}`);
-  lines.push("What an app needs goes through a door. If a door is missing, put it on the door missing list for the base. Then pull the base again.");
+  lines.push("What your app needs goes in where the base lets an app give it something. Its guides name each such place. If none fits, write down what is missing, for the people who make the base. Then pull the base again, with --discard-edits.");
   return lines;
 }
 // ---- The end mark. ----

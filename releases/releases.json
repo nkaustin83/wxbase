@@ -1,6 +1,6 @@
 {
   "kind": "wxbase-releases",
-  "about": "The base's releases, oldest first. Each has its upgrade note, releases/<version>.md, and the hash of what the copy ships. Written by node tools/base/release.mjs.",
+  "about": "The base's releases, oldest first. Each has its upgrade note, releases/<version>.md, and the hash of what the copy ships. From 0.14.0 it has a second hash, beside, of what else the public copy ships. Written by node tools/base/release.mjs.",
   "releases": [
     {
       "version": "0.1.0",
@@ -241,6 +241,12 @@
       "version": "0.13.0",
       "date": "2026-12-29",
       "packages": "sha256:6186ead552c128f9e973953635596986c5676d73acb99b22ea96209a1c09efff"
+    },
+    {
+      "version": "0.14.0",
+      "date": "2027-01-01",
+      "packages": "sha256:204cba2d8eca2aec3d12c8f10f2a261d4a8906a73537435752a3d50e9a47a7f0",
+      "beside": "sha256:a354d4e3fa41dfbc58e6c5d47551f97f834500e3de7bfc9ec6537ad193f1ed3c"
     }
   ]
 }

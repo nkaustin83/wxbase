@@ -241,6 +241,11 @@ export function useWork(engine: Seam, asking: Asking, port: AgentPort, was: { ru
         return o;
       });
     },
+    /** Step 2.65: a run was taken back where it was pressed, and not here. The pane says so too, when it shows that run. */
+    async heardUndone(id: string, result: Result) {
+      keepResult(id, result);
+      if (id === runId) await readTrail(id);
+    },
     /** A line can be taken back when it was an act with Undo, and nothing since has undone it. */
     canUndo(line: HistoryEntry) {
       return Boolean(line.act && line.takeBack.way === "undo" && !trail.some((t) => textOf(t.did) === `Undid: ${textOf(line.did)}`));

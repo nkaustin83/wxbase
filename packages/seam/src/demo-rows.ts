@@ -1,7 +1,7 @@
 // Step 2.20, row S5: the demo app's long lists, and how it answers a page of rows. Everything in them is made up. The app filters,
 // sorts, groups and counts. The page only asks.
-import { type ListFilter, type ListRow, type ListSet, type Pointer, type Ref, type RowsAsk, RowsPage, type RunStage } from "@wxbase/contracts";
-import type { Item } from "./example";
+import { type Action, type GroupAsk, type ListFilter, type ListRow, type ListSet, type Pointer, type Ref, type RowsAsk, RowsPage, type RunStage } from "@wxbase/contracts";
+import { actions as ACTIONS, type Item } from "./example";
 
 const APP = "demo";
 /** Every order: several thousand, each one a record with something to do to it. */
@@ -103,6 +103,28 @@ function known(asked: ListSet, filters: readonly ListFilter[]): ListSet {
   };
 }
 
+/**
+ * Step 2.65: what can be done to a whole group at once, when all of it is open. Each is one of the app's own acts with the bare verb, since
+ * the page puts the number after it. Closing many says why, so the reason is in the history beside how many.
+ */
+/** Step 2.65: the demo app does this many of a group in one go, as an app with a limit does, and says what is left. */
+export const MOST_AT_ONCE = 500;
+const GROUP_ACTS: Action[] = ACTIONS.flatMap((a): Action[] =>
+  a.id === "close-item"
+    ? [{ ...a, verb: "Close", form: { fields: [{ kind: "words", id: "why", label: "Why are they closed?", required: true }] } }]
+    : a.id === "send-reminder"
+      ? [{ ...a, verb: "Send a reminder about" }]
+      : [],
+);
+export const groupAct = (id: string): Action | undefined => GROUP_ACTS.find((a) => a.id === id);
+/** Every group that is all open can be closed. A reminder is for what waits on somebody: a person's own group, and what needs you. */
+const actsOf = (group: string | undefined, id: string): Action[] => GROUP_ACTS.filter((a) => a.id === "close-item" || (group === "owner" ? id !== "nobody" : id === "needs-you"));
+/** Every order in one group, in the list's own order: the same ones its rows are read from. */
+export function ordersIn(all: readonly Item[], g: GroupAsk): Item[] {
+  const used = known(g.set, FILTERS(all));
+  return all.filter((i) => fits(i, used) && underOf(used.group, i)?.id === g.within).sort(BY[used.sort ?? "new"]);
+}
+
 const rowOf = (i: Item, group: string | undefined): ListRow => {
   const under = underOf(group, i);
   return {
@@ -124,14 +146,14 @@ export function orderRows(all: readonly Item[], ask: RowsAsk): RowsPage {
   const fit = all.filter((i) => fits(i, used)).sort(BY[used.sort ?? "new"]);
   // Two of its groups it can count at once. What was ordered it does not count, so the page draws those from the rows it has.
   const counted = group === "stage" || group === "owner";
-  const by = new Map<string, { id: string; name: string; count: number }>();
+  const by = new Map<string, { id: string; name: string; count: number; open: boolean }>();
   if (counted)
     for (const i of fit) {
       const u = underOf(group, i);
-      if (u) by.set(u.id, { ...u, count: (by.get(u.id)?.count ?? 0) + 1 });
+      if (u) by.set(u.id, { ...u, count: (by.get(u.id)?.count ?? 0) + 1, open: (by.get(u.id)?.open ?? true) && i.open });
     }
   const rank = (id: string) => (ORDER_STAGES as readonly string[]).indexOf(id);
-  const parts = [...by.values()].sort((a, b) => (group === "stage" ? rank(a.id) - rank(b.id) : a.name.localeCompare(b.name)));
+  const parts = [...by.values()].sort((a, b) => (group === "stage" ? rank(a.id) - rank(b.id) : a.name.localeCompare(b.name))).map(({ open, ...p }) => (open ? { ...p, acts: actsOf(group, p.id), atOnce: MOST_AT_ONCE } : p));
   const order = (a: Item, b: Item) => (group === "goods" ? goodsOf(a).localeCompare(goodsOf(b)) : 0) || (BY[used.sort ?? "new"] ?? (() => 0))(a, b);
   const inOrder = group === "goods" ? [...fit].sort(order) : fit;
   const here = ask.within === undefined ? inOrder : inOrder.filter((i) => underOf(group, i)?.id === ask.within);

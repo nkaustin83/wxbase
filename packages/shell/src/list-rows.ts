@@ -1,7 +1,7 @@
 // Step 2.20, rows S5, S20 and J4: a long list as the page holds it. It reads one page at a time, keeps what a person ticked, and when
 // the app says the list changed it reads again and moves no row: it says what is new, with a press that shows it. Planning's change C1.
 // This is all of its rules, with no React in it. long-list.tsx draws it.
-import { type Asking, type Count, type EntityView, type ListPart, ListRow, ListSet, opensRecord, type Pointer, type Ref, type Result, RowsPage, type Sentence } from "@wxbase/contracts";
+import { type Action, type Asking, type Count, type EntityView, type GroupAsk, type ListPart, ListRow, ListSet, opensRecord, type Pointer, type Ref, type Result, RowsPage, type Sentence } from "@wxbase/contracts";
 import type { Seam } from "@wxbase/seam";
 import { partsOf, sameSet } from "./list-set";
 import { opensKey } from "./opens";
@@ -48,6 +48,31 @@ export function keptRows(v: unknown): KeptRows | undefined {
   };
 }
 
+/**
+ * Step 2.65, rows S5 and J4: one whole group a person acts on. `by` is what the list was grouped by, `at` where the group stood among the
+ * others, and `ask` how a request names it. It is kept as it was pressed, since its last row may leave the list with the act.
+ */
+export type Group = { by: string; at: number; part: ListPart; ask: GroupAsk };
+/**
+ * What the last act in this list did. Nate's pick on undo-stays, Dec 31: "Until you do the next thing in that list, or leave it". So only the
+ * next act, or leaving, takes it away.
+ */
+export type Did = {
+  says: Sentence;
+  /** Done in part, with no word of how many, so it is said as a warning. */
+  part: boolean;
+  /** Each run it took, in the order they were pressed, and how many it did. Undo takes back the last one first. */
+  runs: readonly { id: string; did: number }[];
+  /** Whether the act has Undo at all. */
+  undo: boolean;
+  /** It was taken back, here or in the work. */
+  back?: true;
+  /** For a whole group: which one, how many were done of how many it held, the most one press did, and what a press for the rest sends. */
+  group?: { is: Group; done: number; of: number; most: number; action: Action; inputs: Readonly<Record<string, string>> };
+};
+/** What an act came back with, as the list needs it. */
+export type Acted = { run: string; result: Pick<Result, "effect" | "changes" | "howMany">; says: Sentence; undo: boolean };
+
 export type ListNow = {
   /** The list this is about, so a place never shows another list's rows. */
   of: string;
@@ -68,8 +93,7 @@ export type ListNow = {
   /** Fewer rows are here than the person had read when they left. */
   short: Short | null;
   ticked: ReadonlyMap<string, ListRow>;
-  /** What the last act on ticked rows did, until a person ticks again. */
-  did: { says: Sentence; part: boolean } | null;
+  did: Did | null;
 };
 export const NO_LIST: ListNow = { of: "", asked: undefined, page: null, whole: null, parts: {}, open: [], busy: false, failed: false, long: false, gone: new Set(), news: null, short: null, ticked: new Map(), did: null };
 
@@ -99,6 +123,8 @@ export function fitsOnePage(p: Pick<RowsPage, "count" | "parts">): boolean {
   const inGroups = (p.parts ?? []).reduce((n, g) => n + (typeof g.count === "number" ? g.count : Infinity), 0);
   return typeof p.count === "number" && Math.max(p.count, inGroups) <= PER;
 }
+/** Step 2.65: whether a group starts open: the whole list fits on one page, or the app says that this one does. */
+const startsOpen = (page: RowsPage, id: string): boolean => fitsOnePage(page) || page.parts?.find((p) => p.id === id)?.open === true;
 /** A group's rows, when the page of the whole list has every one of them already. Then the app is not asked for them again. */
 function carried(page: RowsPage, group: ListPart, most: number): Sent | null {
   const rows = page.rows.filter((r) => r.under?.id === group.id);
@@ -152,6 +178,36 @@ export function heldAgainst(was: Stretch, fresh: Stretch): { now: Stretch; added
 export const rowsShown = (n: ListNow): readonly ListRow[] => (n.page?.parts ? n.open.flatMap((id) => n.parts[id]?.rows ?? []) : (n.whole?.rows ?? []));
 /** Which group this is, for a person's own press on it: what the list is grouped by, and its id. */
 const foldKey = (page: RowsPage, id: string): string => `${page.used.group ?? ""}/${id}`;
+/** Step 2.65: a group as an act names it, with the number its button said. */
+export const groupOf = (page: RowsPage, part: ListPart, after?: string): Group => ({
+  by: page.used.group ?? "",
+  at: page.parts?.findIndex((p) => p.id === part.id) ?? 0,
+  part,
+  ask: { set: page.used, within: part.id, saw: part.count, ...(after ? { after } : {}) },
+});
+export const IN_LIST = "::group::";
+/** A group by a name of its own, for the words typed in a form about it. */
+export const groupRef = (list: Ref, by: string, part: Pick<ListPart, "id" | "name">): Ref => ({ ...list, id: `${list.id}${IN_LIST}${by}/${part.id}`, label: part.name });
+/** The list such a name is in. Any other pointer is given back as it is. */
+export const listOfGroup = (p: Pointer): Pointer => ({ app: p.app, type: p.type, id: p.id.split(IN_LIST)[0] as string });
+/** What is left of a group after a press that did so many of it. When the act took them out of the group, what it holds now is what is left. */
+export function leftOf(did: Did, now: ListPart | undefined): number {
+  if (!did.group || did.back) return 0;
+  const { is, done, of } = did.group;
+  const fewer = typeof now?.count === "number" && typeof is.part.count === "number" && now.count < is.part.count;
+  return done < of ? (fewer ? (now.count as number) : of - done) : 0;
+}
+/** Whether what was done was done to this group, as the list is grouped now. */
+export const didTo = (n: ListNow, id: string): Did | null => (n.did?.group && n.page?.parts && n.did.group.is.by === (n.page.used.group ?? "") && n.did.group.is.part.id === id ? n.did : null);
+/** The groups as they are drawn: the app's own, and the one a person just emptied, where it stood, so what was done to it is still said there. */
+export function partsShown(n: ListNow): readonly ListPart[] {
+  const parts = n.page?.parts ?? [];
+  const was = n.did?.group?.is;
+  if (!was || !n.page?.parts || was.by !== (n.page.used.group ?? "") || parts.some((p) => p.id === was.part.id)) return parts;
+  return [...parts.slice(0, was.at), { id: was.part.id, name: was.part.name, count: 0 }, ...parts.slice(was.at)];
+}
+/** Whether an act did less than it was asked to. */
+const didLess = (r: Acted["result"]): boolean => (r.howMany ? r.howMany.done < r.howMany.of : r.effect === "partly" || r.effect === "failed" || r.effect === "none");
 /** The records that are ticked, as an act names them. */
 export const tickedRefs = (n: ListNow): Ref[] => [...n.ticked.values()].flatMap((r) => (opensRecord(r.opens) ? [r.opens] : []));
 
@@ -325,8 +381,8 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
     waiting = null;
     wanted = { reach, back };
     wake();
-    // A person's own press on a group stands. With none, a group is as it was left, and one of a list that fits on a page is open.
-    const opens = (page: RowsPage, id: string) => folds.get(foldKey(page, id)) ?? (Object.hasOwn(reach.parts, id) || fitsOnePage(page));
+    // A person's own press on a group stands. With none, a group is as it was left, or as it starts.
+    const opens = (page: RowsPage, id: string) => folds.get(foldKey(page, id)) ?? (Object.hasOwn(reach.parts, id) || startsOpen(page, id));
     read(of, set, reach, { onward: back, opens }, stop.signal).then(
       (f) => {
         if (mine !== turn) return;
@@ -357,7 +413,7 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
     const of = stop;
     const reach = shownNow();
     const had = now.page?.parts ?? [];
-    const opens = (page: RowsPage, id: string) => Object.hasOwn(reach.parts, id) || (!had.some((p) => p.id === id) && (folds.get(foldKey(page, id)) ?? fitsOnePage(page)));
+    const opens = (page: RowsPage, id: string) => Object.hasOwn(reach.parts, id) || (!had.some((p) => p.id === id) && (folds.get(foldKey(page, id)) ?? startsOpen(page, id)));
     const here = () => of === stop && !of?.signal.aborted;
     try {
       const f = await read(list, now.asked, reach, { onward: how.onward, opens }, of?.signal);
@@ -395,9 +451,14 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
       if (at === turn && s) keep({ ...s, state: "failed" });
     }
   };
-  const setTicks = (t: ReadonlyMap<string, ListRow>, did: ListNow["did"] = null) => {
+  const setTicks = (t: ReadonlyMap<string, ListRow>, did: ListNow["did"] = now.did) => {
     ticks.set(now.of, t);
     put({ ticked: t, did });
+  };
+  /** Reads the list as it is after a person's own act. A row past what one ask brings would stand there as it was before, so it goes on to it. */
+  const readAfter = (did: ReadonlySet<string>) => {
+    const onward = [now.whole, ...Object.values(now.parts)].some((s) => s?.rows.slice(MOST).some((r) => did.has(opensKey(r.opens))));
+    void reread({ calm: () => false, own: true, onward });
   };
 
   return {
@@ -429,6 +490,10 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
       const to = scrollTo;
       scrollTo = 0;
       return to;
+    },
+    /** They left the page and came back to it, as they left it. What the last act did is over. */
+    wasLeft() {
+      if (now.did) put({ did: null });
     },
     /** The place was left. What was ticked stays for the visit. */
     hide() {
@@ -476,15 +541,51 @@ export function listStore(engine: Pick<Seam, "rows" | "resolve">, asking: Asking
      * A person's own act on ticked rows was done. The ticks go from what it changed. One that was done in part keeps the ticks of what
      * is left, so a second press is for those alone. Then the list is read as it is now.
      */
-    acted(on: readonly Pointer[], result: Pick<Result, "effect" | "changes">, says: Sentence) {
-      const part = result.effect === "partly" || result.effect === "failed" || result.effect === "none";
+    acted(on: readonly Pointer[], { run, result, says, undo }: Acted) {
+      const part = didLess(result);
       const did = new Set((part ? result.changes.map((c) => c.record) : on).map(listKey));
-      setTicks(new Map([...now.ticked].filter(([, r]) => !did.has(opensKey(r.opens)))), { says, part });
-      // A row past what one ask brings would stand there as it was before the act, so this read goes on to it.
-      const onward = [now.whole, ...Object.values(now.parts)].some((s) => s?.rows.slice(MOST).some((r) => did.has(opensKey(r.opens))));
-      void reread({ calm: () => false, own: true, onward });
+      setTicks(new Map([...now.ticked].filter(([, r]) => !did.has(opensKey(r.opens)))), { says, part, runs: [{ id: run, did: did.size }], undo });
+      readAfter(did);
     },
-    /** Something was done elsewhere that may have changed the list, by this person. */
+    /**
+     * Step 2.65: a person's own act on a whole group was done. An app that does so many at a time says how many of how many. `goesOn` is a
+     * press for the rest, so it counts on from what was done before it. The ticks go from what it changed.
+     */
+    actedOnGroup(is: Group, action: Action, inputs: Readonly<Record<string, string>>, { run, result, says, undo }: Acted, goesOn = false) {
+      const before = goesOn && now.did?.group ? { ...now.did.group, runs: now.did.runs } : null;
+      const held = typeof is.part.count === "number" ? is.part.count : is.part.count.atLeast;
+      const here = result.howMany ?? (didLess(result) ? null : { done: held, of: held });
+      const done = (before?.done ?? 0) + (here?.done ?? 0);
+      const changed = new Set(result.changes.map((c) => listKey(c.record)));
+      const all = here !== null && here.done === here.of;
+      const inIt = new Set((now.parts[is.part.id]?.rows ?? []).map((r) => r.id));
+      const stays = ([id, r]: [string, ListRow]) => !changed.has(opensKey(r.opens)) && !(all && (inIt.has(id) || r.under?.id === is.part.id));
+      setTicks(new Map([...now.ticked].filter(stays)), {
+        says,
+        part: !here,
+        runs: [...(before?.runs ?? []), { id: run, did: here?.done ?? 0 }],
+        undo,
+        group: { is: before?.is ?? is, done, of: done + (here ? here.of - here.done : 0), most: here?.done ?? 0, action, inputs },
+      });
+      readAfter(changed);
+    },
+    /** Step 2.65: what was ticked in a list that is not on the screen was done, by a yes that came after the person left it. */
+    doneAway(of: Pointer, on: readonly Pointer[]) {
+      const was = ticks.get(listKey(of));
+      const did = new Set(on.map(listKey));
+      if (was) ticks.set(listKey(of), new Map([...was].filter(([, r]) => !did.has(opensKey(r.opens)))));
+    },
+    /** Step 2.65: these runs were taken back, by Undo here or in the work. What could not be stays said as done, with Undo beside it. */
+    tookBack(ids: readonly string[]) {
+      const { did } = now;
+      if (did && !did.back && did.runs.some((r) => ids.includes(r.id))) {
+        const left = did.runs.filter((r) => !ids.includes(r.id));
+        const fewer = did.group ? { ...did.group, done: left.reduce((n, r) => n + r.did, 0) } : undefined;
+        put({ did: left.length ? { ...did, runs: left, ...(fewer ? { group: fewer } : {}) } : { ...did, back: true } });
+      }
+      void reread({ calm: () => false, own: true, onward: false });
+    },
+    /** Something was done elsewhere that may have changed the list, by this person, or a press found it is not as it stands here. */
     refresh: () => void reread({ calm: () => false, own: true, onward: false }),
     /** Ticks rows, or takes their ticks off. No more than the most at once, and only what opens a record can be ticked. */
     tick(rows: readonly ListRow[], on: boolean) {

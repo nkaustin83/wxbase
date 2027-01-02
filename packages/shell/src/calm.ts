@@ -2,7 +2,7 @@
 // a person is reading does not move under them." So the cards in view stay where they are, in the order they stood. What is new
 // goes over them, where it is out of sight, or under them. A card the app no longer sends stays while it is in view, and says so.
 // Once a person moves on, by a scroll, another place or another window, the cards take the app's own order.
-import type { Card, Feed } from "@wxbase/contracts";
+import type { Card, Feed, Sentence } from "@wxbase/contracts";
 import type { BriefMarks } from "./brief";
 
 /** Where one thing was on the screen, by its name there, and what had the focus. */
@@ -65,6 +65,37 @@ export function keepSpot(spot: Spot | null | undefined) {
   if (spot.focus && spot.focus.isConnected && document.activeElement === document.body) spot.focus.focus({ preventScroll: true });
 }
 
+/** A card that was just pressed, and the first other thing in view: one over it, or else one under it. */
+export type PressedAt = { id: string; stays: { id: string; top: number } | null };
+/** Where a thing is once it is at rest, though it may be gliding there now. */
+const restsAt = (el: HTMLElement) => el.getBoundingClientRect().top - new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;
+
+/** Read as a card is marked done or set aside, before it changes. */
+export function pressedAt(id: string): PressedAt {
+  const box = scroller();
+  const all = box ? things(box) : [];
+  const edge = box?.getBoundingClientRect();
+  const el = edge && all.find((t) => nameOf(t) !== id && restsAt(t) + t.offsetHeight > edge.top + 1 && restsAt(t) < edge.bottom);
+  return { id, stays: el ? { id: nameOf(el), top: restsAt(el) } : null };
+}
+
+/**
+ * Step 2.67, row S14: a card that becomes one line pulls up all that is under it. The first other card in view stays where it is, and the line,
+ * with its Undo, is in view. Chrome did the first by itself, and Safari since 27 holds on to another thing: the line went out of sight over
+ * the page's top, and the next card's name with it. It is done before the page is painted, so a browser has nothing left to put right.
+ */
+export function keepPressed({ id, stays }: PressedAt) {
+  const box = scroller();
+  if (!box) return;
+  const all = things(box);
+  const other = stays && all.find((t) => nameOf(t) === stays.id);
+  const moved = other ? restsAt(other) - stays.top : 0;
+  if (Math.abs(moved) >= 0.5) box.scrollTop += moved;
+  const line = all.find((t) => nameOf(t) === id && t.dataset["receipt"] !== undefined);
+  const over = line ? box.getBoundingClientRect().top + (Number.parseFloat(getComputedStyle(box).scrollPaddingTop) || 0) + Number.parseFloat(getComputedStyle(line).scrollMarginTop) - restsAt(line) : 0;
+  if (over > 0) box.scrollTop -= over;
+}
+
 /** The cards that stay, from the feed on the screen and those that stayed before, in the order they are seen. */
 export const holdOf = (sight: Sight, feed: Feed, before: Calm | null, marks: BriefMarks): Calm => {
   const left = goneOf(feed.cards, before);
@@ -87,6 +118,41 @@ function marksOf(marks: BriefMarks, calm: Calm | null | undefined, gone: readonl
 export function calmly(feed: Feed, marks: BriefMarks, calm: Calm | null | undefined): { cards: Card[]; gone: ReadonlySet<string>; marks: BriefMarks } {
   const gone = goneOf(feed.cards, calm);
   return { cards: [...feed.cards, ...gone].sort((a, b) => a.rank - b.rank), gone: new Set(gone.map((c) => c.id)), marks: marksOf(marks, calm, gone) };
+}
+
+/** A card whose call was done here and can be taken back, what was said of it, and the cards that stood under it then. */
+export type Left = { card: Card; says: Sentence; under: readonly string[] };
+/** How a card stands once its call was taken back, and the app has not sent it again yet. */
+export const UNDONE: Sentence = "Undone. It is as it was before.";
+/** The cards whose lines stay, with what is new among them. The same list when nothing is. */
+export function leftWith(left: readonly Left[], feed: Feed, done: BriefMarks["done"], can: (card: string) => boolean): readonly Left[] {
+  const inOrder = [...feed.cards].sort((a, b) => a.rank - b.rank);
+  const more = inOrder.flatMap((card, i) => {
+    const says = done[card.id];
+    return says && can(card.id) && !left.some((l) => l.card.id === card.id) ? [{ card, says, under: inOrder.slice(i + 1).map((c) => c.id) }] : [];
+  });
+  return more.length ? [...left, ...more] : left;
+}
+/**
+ * Nate's pick on card-undo, Jan 1, 2027: "each line has its own Undo until you leave the page". An app stops sending a card once its job is
+ * done. So its line is held here, or it went with the next feed as soon as it was out of view, and its Undo with it.
+ */
+export function withLeft(seen: ReturnType<typeof calmly>, feed: Feed, left: readonly Left[], done: BriefMarks["done"], can: (card: string) => boolean): ReturnType<typeof calmly> {
+  const out = left.filter((l) => !feed.cards.some((c) => c.id === l.card.id));
+  if (!out.length) return seen;
+  const says = Object.fromEntries(out.map((l) => [l.card.id, done[l.card.id] ?? (can(l.card.id) ? l.says : UNDONE)]));
+  const cards = seen.cards.filter((c) => !out.some((l) => l.card.id === c.id));
+  for (const { card, under } of out) {
+    // Over the first of those it stood over. An app that counts its ranks from the top gives the others a new one as a card goes.
+    const over = cards.findIndex((c) => under.includes(c.id));
+    const at = over < 0 ? cards.findIndex((c) => c.rank > card.rank) : over;
+    cards.splice(at < 0 ? cards.length : at, 0, card);
+  }
+  return {
+    cards,
+    gone: new Set([...seen.gone, ...out.map((l) => l.card.id)]),
+    marks: { ...seen.marks, done: { ...seen.marks.done, ...says } },
+  };
 }
 
 /** One list with the things in view where they stood. The rest keep their order, over them or under them. */

@@ -1,11 +1,13 @@
 import { type Flow, keptStay } from "@wxbase/contracts";
 import { Button, cx } from "@wxbase/ui";
-import { type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useState, useSyncExternalStore } from "react";
+import { type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, use, useCallback, useState, useSyncExternalStore } from "react";
 import { MoreOfThem, NotFurther, WaySwitch } from "./flow-bits";
 import { ByStep, ByTime, sizeFor, TIME_COLUMNS } from "./flow-drawn";
 import { changesSince, type Drawn, type FlowReads, goToRow, itemOf, missedSince, nextItem, rowIn, rowNamed, useDrawn, useFlowTime } from "./flow-hold";
-import { NarrowFlow } from "./flow-narrow";
+import { FADES, NarrowFlow } from "./flow-narrow";
 import { cameFrom, type FlowTimes, flowTimes, placesOf, saidAt, type Shown, standing } from "./flow-time";
+import { GlanceCorner } from "./glance-corner";
+import { moreRef } from "./more-right";
 import { NotRead } from "./not-read";
 import { usePhone } from "./phone";
 import { BasicOrDetail, saidTwoWays } from "./reads";
@@ -17,6 +19,8 @@ import { PlayButton, TimeHandle, useWide } from "./time-handle";
 
 /** A step narrower than this has no room for a name, so by step it is drawn as on a phone. */
 const STEP_ROOM = 120;
+/** On a phone it starts right under the top row. Under a title that is drawn on the page it stays under that. */
+const PHONE_EDGE = "-mx-3 -mt-3 h-[calc(100%+var(--wx-space-3)*2)] px-3 pb-3 [[data-page-title]+*>&]:mt-0 [[data-page-title]+*>&]:h-[calc(100%+var(--wx-space-3))]";
 const whole = new Intl.NumberFormat("en");
 export function FlowPlace(p: FlowReads) {
   const { store } = p;
@@ -79,15 +83,26 @@ const boxOf = (el: HTMLElement): Box => ({ wide: el.clientWidth, tall: el.client
 function FlowHere({ flow, further, ...p }: FlowReads & { flow: Flow; further: Drawn["further"] }) {
   const f = flowTimes(flow);
   const phone = usePhone();
-  const [wide, frame] = useWide();
+  const [wide, measured] = useWide();
+  const atEdge = use(GlanceCorner) !== null || phone;
   const t = useFlowTime(f, p);
   const d = { ...p, flow, further, f, t };
   // A phone, and a stage too narrow for a name in each step, get the narrow drawing. Until the stage is measured the wide one stands here with
   // nothing drawn in it, so both are measured at once and the first drawing takes one pass less.
   const narrow = phone || (wide > 0 && wide / f.steps.length < STEP_ROOM);
   return (
-    <div ref={frame} className="h-full min-h-0">
-      {narrow ? <NarrowFlow {...d} /> : <WideFlow {...d} />}
+    // What is measured is as wide in both drawings. The narrow one goes to the stage's edges, and measured there it was 32 wider, so on some
+    // widths each drawing asked for the other, for ever.
+    <div ref={measured} className="h-full min-h-0">
+      {narrow ? (
+        // The stage of a Flow does not scroll. Where Flashback makes it taller than a phone on its side, this does. What moved goes to the top of
+        // the list as time goes back, and the browser scrolled to keep the old first one still. That took the arrows from under the thumb.
+        <div ref={moreRef} data-flow-frame="" className={cx("min-h-0", atEdge ? cx(FADES, "overflow-x-hidden overflow-y-auto [overflow-anchor:none]", phone ? PHONE_EDGE : "-m-4 h-[calc(100%+var(--wx-space-4)*2)] px-4 pb-4") : "h-full")}>
+          <NarrowFlow {...d} wide={wide} />
+        </div>
+      ) : (
+        <WideFlow {...d} />
+      )}
     </div>
   );
 }

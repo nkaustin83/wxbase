@@ -116,8 +116,8 @@ export function ChannelsPlace({
           <ul className="m-0 grid list-none p-0 text-sm">
             {[tree.top, ...tree.records].map((r, i) => (
               <li key={`${r.type}/${r.id}`} data-tree-row={`${r.type}/${r.id}`} className="flex items-center">
-                <button type="button" onClick={(e) => open(r, e.currentTarget.getBoundingClientRect())} className={`wx-btn min-w-0 flex-1 truncate rounded-sm py-1 pr-2 text-left hover:bg-bg-2 ${i ? "pl-5" : "pl-2 font-label"}`}>
-                  {r.label}
+                <button type="button" onClick={(e) => open(r, e.currentTarget.getBoundingClientRect())} className={`wx-btn min-w-0 flex-1 rounded-sm py-1 pr-2 text-left hover:bg-bg-2 ${i ? "pl-5" : "pl-2 font-label"}`}>
+                  <span className="block truncate">{r.label}</span>
                 </button>
                 <TalkMark of={r} className="mr-2" />
               </li>

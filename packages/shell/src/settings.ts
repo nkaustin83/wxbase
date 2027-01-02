@@ -160,6 +160,18 @@ export function flowWayStore(store: KeyStore) {
   };
 }
 
+/**
+ * Step 2.65, item 102: whether Needs you shows one thing at a time, for each person on this device. Null until they pick: then it is the
+ * app's own start. What was picked holds, whatever the app says later.
+ */
+const oneKeyOf = (user: string) => `wx.one.${user}`;
+export function oneStore(store: KeyStore) {
+  return {
+    read: (user: string): boolean | null => ({ one: true, all: false })[store.getItem(oneKeyOf(user)) ?? ""] ?? null,
+    write: (user: string, one: boolean) => store.setItem(oneKeyOf(user), one ? "one" : "all"),
+  };
+}
+
 /** The room a part took when it was last drawn, by its name and how wide it was. */
 export type HeldRooms = { read: (at: string) => number | undefined; write: (at: string, height: number) => void };
 const roomsKeyOf = (user: string) => `wx.rooms.${user}`;

@@ -1,6 +1,7 @@
 // What the app can do, who asks for it, and how a change is proposed and reviewed.
 import { z } from "zod";
 import { Actor, Id, Pointer, Ref, sameActor, Sentence, Slug, When, Words } from "./base";
+import { GroupAsk } from "./list-set";
 
 /**
  * What an action reaches. Row J4, as amended Dec 4.
@@ -121,13 +122,17 @@ export type Context = z.infer<typeof Context>;
 /**
  * The one request every caller makes: a click, a bulk edit, or a plain English ask. Row A2.
  * It names no caller, and its targets carry no words, so two callers make the same request for the same intent.
- * A caller inside it fails. The caller rides beside it, in the act.
+ * A caller inside it fails. The caller rides beside it, in the act. Step 2.65: `group` is one whole group of a list, for a press on the
+ * button beside its name. The list is then the one target, since the page has not read every row of the group and names none of them.
  */
-export const Request = z.strictObject({
-  action: Id,
-  targets: z.array(Pointer).min(1, "a request names at least one target"),
-  inputs: z.record(z.string(), z.unknown()),
-});
+export const Request = z
+  .strictObject({
+    action: Id,
+    targets: z.array(Pointer).min(1, "a request names at least one target"),
+    inputs: z.record(z.string(), z.unknown()),
+    group: GroupAsk.optional(),
+  })
+  .refine((r) => !r.group || r.targets.length === 1, { path: ["targets"], message: "an act on a whole group names its list, and nothing else" });
 export type Request = z.infer<typeof Request>;
 
 /**

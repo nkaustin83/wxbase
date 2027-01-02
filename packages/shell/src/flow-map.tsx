@@ -5,15 +5,15 @@ import type { FlowOpens } from "./flow-drawn";
 import { type FlowTimes, needsPerson, type Shown, type Standing, type Stood } from "./flow-time";
 import { travels } from "./glide";
 import { RowOpens } from "./outside";
-import { readAs, useReads } from "./reads";
-import { useWide } from "./time-handle";
+import { BasicOrDetail, readAs, useReads } from "./reads";
 import { StageTag } from "./work";
 
-// Step 2.56, rows S14 and S12: every step of a Flow on top with a mark for each item, and under it one list. It opens on what needs a person
-// and what moved, by name. A press on a step, or a swipe, makes it that step. Nate's pick on phone-flow, Dec 29.
+// Step 2.60, rows S14 and S12: a Flow too narrow for its steps side by side, in two parts. The map has every step with a mark for each item, and
+// stands in the fold named Steps. The list has the rest of the stage. It opens on what needs a person and what moved, by name, and a press on a
+// step, or a swipe, makes it that step. Nate's picks on phone-flow, Dec 29, and on rows-built, Dec 30.
 
 export type NarrowStood = Standing;
-type Draws = {
+export type Draws = {
   f: FlowTimes;
   stood: NarrowStood;
   shown: Shown;
@@ -25,6 +25,16 @@ type Draws = {
   onEvery: () => void;
   name: string;
   onOpen: FlowOpens;
+  /** How wide the map is. It is measured where it always stands, so the fold opens at its right height at once. */
+  wide: number;
+  /** By time, a press on a step goes to its orders in the list, and no step is the one that is open. */
+  goes?: ((step: string) => void) | undefined;
+  /** Some item says itself two ways, so a step's list has the switch for it. */
+  twoWays: boolean;
+  /** Opens the fold with the steps in it, from a line in the list that speaks of them. */
+  toSteps: () => void;
+  /** Going back in time is on the page. A step then keeps room for a second line of marks, so the list does not move as time does. */
+  plays: boolean;
 };
 
 const HOUR = 3_600_000;
@@ -66,8 +76,9 @@ function Item({ i, d, children }: { i: Stood; d: Draws; children?: ReactNode }) 
 }
 const countOf = (n: number, step: FlowStep) => `${step.name}, ${n}`;
 
-/** A step on the map is never narrower than this. With more of them than fit, the map takes a second line, so every step stays on the screen. */
-const STEP_LEAST = 72;
+/** A step on the map is never narrower than this. With more of them than fit, the map takes a second line, so every step stays on the screen.
+ * At this five steps take one line on the smallest phone, 320 wide, and a long name its second line. */
+const STEP_LEAST = 59;
 /** The biggest mark with which the fullest step still fits its part of the map. */
 function markFor(most: number, room: number, tall: number): number {
   for (const s of [11, 8, 6, 4]) if (Math.ceil(most / Math.max(1, Math.floor((room + 2) / (s + 2)))) * (s + 2) <= tall) return s;
@@ -162,59 +173,68 @@ function useTurned(page: number, last: number, turn: (to: number) => void) {
   return { sheet, hand };
 }
 
-/** The map, and the page under it. */
-export function FlowMap(d: Draws) {
-  const { stood, page, onPage } = d;
+/** Every step with its count and a mark for each item. */
+export function StepMap(d: Draws) {
+  const { stood, page, onPage, wide, goes } = d;
   const { steps } = stood;
-  const [wide, mapRef] = useWide();
-  const { sheet, hand } = useTurned(page, steps.length, onPage);
   const lines = Math.ceil(steps.length / Math.max(1, Math.floor(wide / STEP_LEAST)));
   const across = Math.ceil(steps.length / lines);
   const room = wide / across - 12;
   const s = markFor(Math.max(...steps.map((x) => x.items.length)), room, lines > 1 ? 32 : 60);
   const count = steps.reduce((sum, x) => sum + x.items.length, 0);
   const kind = (i: Stood): MarkKind => (needsPerson(i.stay) ? "needs" : d.moved(i) ? "moved" : "plain");
+  return (
+    <div role="group" aria-label={`${d.name}, every step`} data-map-lines={lines} style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }} className="grid max-h-[calc(var(--wx-space-7)*4)] overflow-y-auto">
+      {steps.map(({ step, items }, n) => {
+        const needs = items.filter((i) => needsPerson(i.stay)).length;
+        const on = !goes && n + 1 === page;
+        const bare = !!goes && !items.length;
+        return (
+          <button key={step.id} type="button" data-map-step={step.id} aria-pressed={goes ? undefined : on} aria-disabled={bare || undefined} aria-label={`${countOf(items.length, step)}${needs ? `, ${needs} ${needs === 1 ? "needs" : "need"} a person` : ""}`} onClick={() => (bare ? undefined : goes ? goes(step.id) : onPage(on ? 0 : n + 1))} className={cx("wx-ring-in row-span-3 grid min-w-0 grid-rows-subgrid gap-0 rounded-sm border px-1 pt-1 pb-2 text-left text-xs", on ? "border-border-2 bg-surface text-text" : "border-transparent text-text-2")}>
+            {/* A name takes a second line before it is cut, and then the counts beside it still stand in one line. */}
+            <span className={cx("line-clamp-2 break-words", on && "font-label")}>{step.name}</span>
+            <span className="font-num text-sm">{items.length}</span>
+            <span aria-hidden="true" className={cx("mt-1 flex flex-wrap content-start gap-[calc(var(--wx-line)*2)]", lines === 1 && d.plays && "min-h-[calc(var(--wx-space-5)+var(--wx-space-1))]")}>
+              {count > EACH_ITS_OWN ? <Marks kinds={items.map((i) => kind(i)[0]).join("")} size={s} across={Math.max(1, Math.floor((room + 2) / (s + 2)))} /> : items.map((i) => <Mark key={i.item.id} id={i.item.id} kind={kind(i)} size={s} />)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The list: what needs a person and what moved, or one step. A swipe goes to the next. */
+export function StepList(d: Draws) {
+  const { stood, page, onPage } = d;
+  const { steps } = stood;
+  const { sheet, hand } = useTurned(page, steps.length, onPage);
+  const count = steps.reduce((sum, x) => sum + x.items.length, 0);
   const open = steps[page - 1];
   return (
-    <div data-flow-drawn="map" className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2">
-      <div ref={mapRef} role="group" aria-label={`${d.name}, every step`} data-map-lines={lines} style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }} className="grid max-h-[calc(var(--wx-space-7)*4)] overflow-y-auto border-b border-border-2">
-        {steps.map(({ step, items }, n) => {
-          const needs = items.filter((i) => needsPerson(i.stay)).length;
-          const on = n + 1 === page;
-          return (
-            <button key={step.id} type="button" data-map-step={step.id} aria-pressed={on} aria-label={`${countOf(items.length, step)}${needs ? `, ${needs} ${needs === 1 ? "needs" : "need"} a person` : ""}`} onClick={() => onPage(on ? 0 : n + 1)} className={cx("wx-ring-in row-span-3 grid min-w-0 grid-rows-subgrid gap-0 border px-1 pt-1 pb-2 text-left text-xs", lines > 1 ? "rounded-sm" : "rounded-t-sm border-b-0", on ? "border-border-2 bg-surface text-text" : "border-transparent text-text-2")}>
-              {/* A name takes a second line before it is cut, and then the counts beside it still stand in one line. */}
-              <span className={cx("line-clamp-2 break-words", on && "font-label")}>{step.name}</span>
-              <span className="font-num text-sm">{items.length}</span>
-              <span aria-hidden="true" className={cx("mt-1 flex flex-wrap content-start gap-[calc(var(--wx-line)*2)]", lines === 1 && "min-h-[calc(var(--wx-space-5)+var(--wx-space-1))]")}>
-                {count > EACH_ITS_OWN ? <Marks kinds={items.map((i) => kind(i)[0]).join("")} size={s} across={Math.max(1, Math.floor((room + 2) / (s + 2)))} /> : items.map((i) => <Mark key={i.item.id} id={i.item.id} kind={kind(i)} size={s} />)}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <div data-map-pages="" {...hand} className="min-h-0 touch-pan-y overflow-hidden">
-        <div ref={sheet} className="h-full">
-          {open ? (
-            <section aria-label={countOf(open.items.length, open.step)} className="grid h-full grid-rows-[auto_minmax(0,1fr)] gap-1">
-              <div className="flex items-center gap-2">
-                <h3 className="m-0 min-w-0 truncate text-sm font-label">
-                  {open.step.name} <span className="font-num text-xs font-normal text-text-2">{open.items.length}</span>
-                </h3>
-                <Button className="ml-auto shrink-0" onClick={d.onEvery}>
-                  Every step
-                </Button>
-              </div>
-              <ul key={open.step.id} data-flow-step={open.step.id} data-scroll-region="" className="m-0 grid min-h-0 touch-pan-y list-none content-start gap-1 overflow-y-auto p-0">
-                {open.items.length ? open.items.map((i) => <Item key={i.item.id} i={i} d={d} />) : <li className="py-2 text-sm text-text-2">Nothing is here.</li>}
-              </ul>
-            </section>
-          ) : (
-            <div data-flow-step="" data-scroll-region="" className="h-full touch-pan-y overflow-y-auto">
-              <ByNeed d={d} short={count > SHORT} />
+    <div data-flow-drawn="map" data-map-pages="" {...hand} className="h-full min-h-0 touch-pan-y overflow-hidden">
+      <div ref={sheet} className="h-full">
+        {open ? (
+          <section aria-label={countOf(open.items.length, open.step)} className="grid h-full grid-rows-[auto_minmax(0,1fr)] gap-1">
+            <div className="flex items-center gap-2">
+              <h3 className="m-0 min-w-0 flex-1 truncate text-sm font-label">
+                {open.step.name} <span className="font-num text-xs font-normal text-text-2">{open.items.length}</span>
+              </h3>
+              {/* Row L1: the two names stand on the words they change. On a phone only a step's list shows those words. */}
+              {d.twoWays ? <BasicOrDetail of="the items" /> : null}
+              <Button className="shrink-0" onClick={d.onEvery}>
+                Every step
+              </Button>
             </div>
-          )}
-        </div>
+            <ul key={open.step.id} data-flow-step={open.step.id} data-scroll-region="" className="m-0 grid min-h-0 touch-pan-y list-none content-start gap-1 overflow-y-auto p-0">
+              {open.items.length ? open.items.map((i) => <Item key={i.item.id} i={i} d={d} />) : <li className="py-2 text-sm text-text-2">Nothing is here.</li>}
+            </ul>
+          </section>
+        ) : (
+          <div data-flow-step="" data-scroll-region="" className="h-full touch-pan-y overflow-y-auto">
+            <ByNeed d={d} short={count > SHORT} />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -254,9 +274,11 @@ function ByNeed({ d, short }: { d: Draws; short: boolean }) {
   const named = short ? came.slice(0, MOST_MOVED) : came;
   const left = short ? rest.length + came.length - named.length : 0;
   const lost = d.stood.unknown;
+  const first = { name: "Needs a person", mark: "needs" as const, n: needs.length, of: needs };
+  const then = { name: "Moved", mark: "moved" as const, n: came.length, of: named };
+  // At now, what needs a person is first. A person who goes back looks for what moved, and under the rest it was out of sight on a phone.
   const groups = [
-    { name: "Needs a person", mark: "needs" as const, n: needs.length, of: needs },
-    { name: "Moved", mark: "moved" as const, n: came.length, of: named },
+    ...(d.shown === null ? [first, then] : [then, first]),
     { name: needs.length || came.length ? "The rest" : "All of them", mark: "plain" as const, n: rest.length, of: short ? [] : rest },
     { name: "Not known then", mark: null, n: lost.length, of: lost.map((i): Row => ({ i, n: -1, name: keptStay(i.stay) ? "" : i.stay.notKept })) },
   ].filter((g) => g.of.length);
@@ -265,13 +287,14 @@ function ByNeed({ d, short }: { d: Draws; short: boolean }) {
     <>
       {groups.map((g) => (
         <section key={g.name} aria-label={`${g.name}, ${g.n}`} className="pb-3">
-          <h3 className="sticky top-0 z-10 m-0 flex items-center gap-2 bg-bg pb-2 pl-px text-xs font-label text-text-2">
+          <h3 className="sticky top-0 z-10 m-0 -mb-px flex items-center gap-2 bg-bg pb-2 pl-px text-xs font-label text-text-2">
             {g.mark ? <Mark kind={g.mark} /> : null}
             <span>
               {g.name} <span className="font-num">{g.n}</span>
             </span>
           </h3>
-          <ul className="m-0 grid list-none gap-1 p-0">
+          {/* A line of its own over the first card, so the name that stays over the list never covers its edge between two pixels. */}
+          <ul className="m-0 grid list-none gap-1 p-0 pt-[calc(var(--wx-line)*2)]">
             {g.of.map((row) => (
               <Item key={row.i.item.id} i={row.i} d={d}>
                 {row.n < 0 ? <span className="text-xs text-text-2">{row.name}</span> : <HowFar row={row} d={d} />}
@@ -280,7 +303,12 @@ function ByNeed({ d, short }: { d: Draws; short: boolean }) {
           </ul>
         </section>
       ))}
-      {left ? <p className="m-0 pb-3 text-sm text-text-2">{left} more, each in its step above.</p> : null}
+      {left ? (
+        <p className="m-0 flex flex-wrap items-center gap-x-2 pb-3 text-sm text-text-2">
+          {left} more, each in its step.
+          <Button onClick={d.toSteps}>Steps</Button>
+        </p>
+      ) : null}
     </>
   );
 }

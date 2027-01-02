@@ -16,6 +16,7 @@ import {
   type EntityView,
   type Evidence,
   Feed,
+  formProblem,
   Found,
   findIn,
   Glance,
@@ -41,7 +42,7 @@ import laneLines from "./demo-lane/lines.json";
 import laneQuestions from "./demo-lane/questions.json";
 import { demoTalk, type Sayable, type TalkStore } from "./demo-talk";
 import { actions as ACTIONS, type ExampleData, type Item } from "./example";
-import { isList, madeOrder, ORDERS, orderRows, SHIPPED, shippedRows } from "./demo-rows";
+import { groupAct, isList, madeOrder, MOST_AT_ONCE, ORDERS, orderRows, ordersIn, SHIPPED, shippedRows } from "./demo-rows";
 import { type Reader, request, type Seam } from "./seam";
 
 export const conditions = ["normal", "stale", "interrupted", "partly-failed"] as const;
@@ -205,6 +206,8 @@ type Held = {
   filed?: true;
   /** Each target's status before the run, by its id, so the result says where each one came from. */
   was: Readonly<Record<string, string>>;
+  /** Step 2.65: how many the whole group held, for an act on all of it. */
+  of?: number | undefined;
 };
 
 /** What the demo engine is: the seam, its reader, its lane, and which things have a channel. */
@@ -242,6 +245,8 @@ export function demoEngine(o: DemoOptions): DemoEngine {
   const since = (i: Item) => i.since ?? new Date(startedAt - i.waitingDays * DAY_MS).toISOString();
   const held = new Map<string, Held>();
   const proposals = new Map<string, Proposal>();
+  /** Step 2.65: a draft for a whole group, by its proposal: the request it came from, and how many the group held. */
+  const groupDrafts = new Map<string, { act: Act; of: number }>();
   const trail: HistoryEntry[] = [];
   /** Which items each trail line is about. */
   const lineAbout = new Map<string, Set<string>>();
@@ -285,8 +290,15 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     if (done.some((i) => !few.has(i.id))) listChanged();
   };
 
+  /** Step 2.65: what was done to a whole group, with why, when the person said it. */
+  const groupSays = (h: Held, of: number): Sentence => {
+    const why = h.act.request.inputs["why"];
+    const n = `${whole.format(h.done.length)}${h.done.length < of ? ` of ${whole.format(of)}` : ""} ${of === 1 ? "order" : "orders"}`;
+    return `${h.action.id === "close-item" ? `Closed ${n}` : `Sent a reminder about ${n}`}.${typeof why === "string" ? ` Why: ${why.replace(/[.\s]+$/, "")}.` : ""}`;
+  };
   const resultOf = (h: Held): Result => ({
-    says: h.done.length === h.targets.length ? `${h.action.verb}: done for ${things(h.done.length)}.` : `${h.action.verb}: done for ${things(h.done.length)} of ${whole.format(h.targets.length)}.`,
+    ...(h.of === undefined ? {} : { howMany: { done: h.done.length, of: h.of } }),
+    says: h.of !== undefined ? groupSays(h, h.of) : h.done.length === h.targets.length ? `${h.action.verb}: done for ${things(h.done.length)}.` : `${h.action.verb}: done for ${things(h.done.length)} of ${whole.format(h.targets.length)}.`,
     evidence: evidence(),
     assumptions: stale ? ["The item list is three days old. Something may have changed since."] : [],
     changes: h.done.map((i) => change(h.action, i, h.was[i.id])),
@@ -297,7 +309,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
   const told = (h: Held): Run => ({ ...h.run, effect: h.result.effect });
 
   /** Plays one run under the engine's condition. Row A14: one list of stages. Row A6: what went wrong. */
-  function play(a: Action, act: Act, targets: Item[], at: string): Held {
+  function play(a: Action, act: Act, targets: Item[], at: string, of?: number): Held {
     const id = next("r");
     const total = targets.length;
     const events: ProgressEvent[] = [];
@@ -334,7 +346,7 @@ export function demoEngine(o: DemoOptions): DemoEngine {
     const run: Run = { id, title: doneTo(a, targets), stage: events.at(-1)?.stage ?? "queued", trouble };
     const was = Object.fromEntries(targets.map((i) => [i.id, statusOf(i)]));
     apply(a, done);
-    const h: Held = { run, events, listeners: new Set(), action: a, act, targets, done, remaining: o.condition === "interrupted" ? targets.slice(stopAt) : [], outputs: [], result: undefined as unknown as Result, line: "", undone: false, was };
+    const h: Held = { run, events, listeners: new Set(), action: a, act, targets, done, remaining: o.condition === "interrupted" ? targets.slice(stopAt) : [], outputs: [], result: undefined as unknown as Result, line: "", undone: false, was, of };
     h.result = resultOf(h);
     h.outputs = done.length ? madeBy(outputOf(next("o"), a, done, at, act)) : [];
     // Row A2: the trail records the caller with the request. Row S7b: the line names who did it, and how to take it back.
@@ -498,7 +510,19 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       const a = Act.parse(input);
       const act = ACTIONS.find((x) => x.id === a.request.action);
       if (!act) return Outcome.parse({ outcome: "refused", why: `This app has no action called ${a.request.action}.` });
-      const found = a.request.targets.map((t) => items.get(t.id));
+      const { group } = a.request;
+      const inGroup = group && o.backlog && a.request.targets.every((t) => isList(t, ORDERS)) ? ordersIn(orders(), group) : undefined;
+      if (group) {
+        // Row J4: what a page sends is never proof, so the app asks again whether this can be done to a whole group, and whether it says why.
+        const can = groupAct(act.id);
+        if (!inGroup || !can) return Outcome.parse({ outcome: "refused", why: "That can't be done to a whole group here." });
+        const no = formProblem(can.form, a.request.inputs);
+        if (no) return Outcome.parse({ outcome: "refused", why: no.says });
+        if (!inGroup.length) return Outcome.parse({ outcome: "refused", why: "Nothing is left in that group." });
+        // Those that came in since were never on the button the person read.
+        if (typeof group.saw === "number" && inGroup.length > group.saw) return Outcome.parse({ outcome: "refused", why: `The group holds ${whole.format(inGroup.length)} now. Look at it again first.` });
+      }
+      const found = inGroup ? inGroup.slice(0, MOST_AT_ONCE) : a.request.targets.map((t) => items.get(t.id));
       if (found.some((i) => !i)) return Outcome.parse({ outcome: "refused", why: "One of the things it names is not here." });
       const targets = found.filter((i): i is Item => i !== undefined);
       const at = o.now();
@@ -520,9 +544,10 @@ export function demoEngine(o: DemoOptions): DemoEngine {
           review: { state: "waiting", draftedBy: a.caller.who.kind === "person" ? { kind: "system", name: "The demo app" } : a.caller.who, at },
         });
         proposals.set(proposal.id, proposal);
+        if (inGroup) groupDrafts.set(proposal.id, { act: a, of: inGroup.length });
         return Outcome.parse({ outcome: "asks", proposal });
       }
-      const h = play(act, a, targets, at);
+      const h = play(act, a, targets, at, inGroup?.length);
       return Outcome.parse({ outcome: "done", run: h.run.id, result: h.result });
     },
 
@@ -541,7 +566,15 @@ export function demoEngine(o: DemoOptions): DemoEngine {
       // Row S7c: one drafts, another decides. The yes is that person's own click, so it is a yes for row J4.
       const ok = Proposal.parse({ ...p, review: { state: "approved", draftedBy: p.review.draftedBy, decidedBy: who, at } });
       proposals.set(id, ok);
-      const outcome = await engine.act({ request: request(p.action.id, p.changes.map((c) => c.record), {}), caller: { ...asking, how: "click", where: "web" } });
+      const caller = { ...asking, how: "click" as const, where: "web" as const };
+      const drafted = groupDrafts.get(id);
+      if (drafted) {
+        // The ones the draft named, and no others, though the group may hold more by now.
+        const targets = p.changes.flatMap((c) => items.get(c.record.id) ?? []);
+        const h = play(p.action, { ...drafted.act, caller }, targets, at, drafted.of);
+        return { proposal: ok, outcome: Outcome.parse({ outcome: "done", run: h.run.id, result: h.result }) };
+      }
+      const outcome = await engine.act({ request: request(p.action.id, p.changes.map((c) => c.record), {}), caller });
       return { proposal: ok, outcome };
     },
 

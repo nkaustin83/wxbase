@@ -1,4 +1,4 @@
-import { type EntityView, type Layer, OpenedLayer, type Ref } from "@wxbase/contracts";
+import { type EntityView, type Layer, type LayerKept, OpenedLayer, type Ref } from "@wxbase/contracts";
 import { cx, Fold, FoldKeep } from "@wxbase/ui";
 import { createContext, use, useEffect, useState } from "react";
 import { NotRead } from "./not-read";
@@ -51,6 +51,9 @@ function Holds({ layer, view, onOpen }: { layer: OpenedLayer; view: EntityView; 
   );
 }
 
+/** Step 2.65: whether all of a layer was kept, as the app says it. What was read says it over what was said before it was read. */
+const keptOf = (...of: (Layer | OpenedLayer | "failed" | undefined)[]): LayerKept | undefined => of.flatMap((l) => (l && l !== "failed" && "kept" in l && l.kept ? [l.kept] : []))[0];
+
 type OneProps = { layer: Layer; view: EntityView; onOpen: (r: Ref, from: DOMRect) => void; page?: OpenLayers | undefined };
 
 function OneLayer({ layer, view, onOpen, page }: OneProps) {
@@ -83,6 +86,7 @@ function OneLayer({ layer, view, onOpen, page }: OneProps) {
       </div>
     );
   const is = later ? got?.is : layer;
+  const kept = keptOf(is, layer);
   return (
     <Fold
       label={layer.name}
@@ -93,8 +97,20 @@ function OneLayer({ layer, view, onOpen, page }: OneProps) {
         page?.set(toggled(page.ids, id, next));
       }}
       {...(page ? {} : { keep })}
+      beside={
+        kept ? (
+          <span data-layer-kept={kept === "whole" ? "whole" : "part"} className="mr-auto text-xs text-text-2">
+            {kept === "whole" ? "Kept whole" : "Kept in part"}
+          </span>
+        ) : null
+      }
     >
       <div data-layer-holds="" className="grid gap-3 pl-[calc(var(--wx-space-3)+var(--wx-line)*2)] text-sm">
+        {kept && kept !== "whole" ? (
+          <p data-layer-part="" className="m-0 text-text-2 wrap-anywhere">
+            <Sentences words={kept.part} />
+          </p>
+        ) : null}
         {is === undefined ? (
           <p role="status" className="m-0 text-text-2">
             Opening.

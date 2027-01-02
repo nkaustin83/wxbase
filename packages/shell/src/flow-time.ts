@@ -118,6 +118,8 @@ const hourOf = new Intl.DateTimeFormat("en", { hour: "numeric" });
 const dayOf = new Intl.DateTimeFormat("en", { weekday: "short" });
 const dateOf = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
 const monthOf = new Intl.DateTimeFormat("en", { month: "short", year: "numeric" });
+/** How wide a letter of a mark is at most, in px, since its words are not drawn yet. */
+const LETTER = 8;
 /**
  * The marks along a line of time: hours, days, dates or months, by how much it covers, and as many as fit. They fall on the reader's own
  * midnights, so a day that is 23 hours long keeps its place.
@@ -139,7 +141,9 @@ export function marksOf(at: { from: number; now: number }, room: number): Mark[]
   for (let n = 0; d.getTime() < at.now && n < 5_000; next()) {
     const fits = every === HOUR ? d.getHours() % by === 0 : n % by === 0;
     if (d.getTime() < at.from) continue;
-    if (fits) marks.push({ at: d.getTime(), says: words.format(d) });
+    const says = words.format(d);
+    // The last one is left out where the line ends before its words do. It was cut to one letter there.
+    if (fits && (!room || !marks.length || (d.getTime() - at.from) / long <= 1 - (says.length * LETTER) / room)) marks.push({ at: d.getTime(), says });
     n += 1;
   }
   return marks;

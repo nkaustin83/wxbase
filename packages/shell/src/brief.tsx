@@ -1,8 +1,9 @@
 import { around, type Call, type Card, type Feed, type Line, type Ref, type Sentence, textOf } from "@wxbase/contracts";
-import { Button, Card as Box, cx, Fold, FoldKeep, Notice, StartHere, Tag } from "@wxbase/ui";
+import { Button, Card as Box, cx, Fold, FoldKeep, Notice, StartHere, Tag, Tip } from "@wxbase/ui";
 import { type FocusEvent, type MouseEvent, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type BriefFilter, briefFilterNames, briefFilterOn, briefMatches, briefSort, type BriefThing, briefTypes, NAMED_TYPE, noBriefFilter } from "./brief-filter";
-import { type Calm, calmly, inPlace, keepSpot } from "./calm";
+import { type Calm, calmly, inPlace, keepPressed, keepSpot, type Left, leftWith, type PressedAt, pressedAt, UNDONE, withLeft } from "./calm";
+import { type DecideCard, leadOf, madeBy, ONE_CARD, type OneWay, refusal, WAITS_ON_YOU, Work } from "./card-parts";
 import { EndsTogether } from "./ends-together";
 import { BriefFrame, type BriefOnly } from "./layouts";
 import { ActionForm, ASKED_FIRST, type Inputs, NotDone, type Pressed, usePress } from "./form";
@@ -10,9 +11,8 @@ import { glider } from "./glide";
 import { Mention, Said } from "./mention";
 import { moreRef } from "./more-right";
 import { NoteSpot } from "./notes";
-import { RowName, RowOpens, RowValue, rowKey } from "./outside";
 import { useNoOne } from "./no-one";
-import { BasicOrDetail, readAs, saidTwoWays, useReads } from "./reads";
+import { OneAtATime } from "./one-late";
 import { Sentences, Whole } from "./sentences";
 import { NoteLine, type PlaceNote } from "./settings-pages";
 import { useStripWay } from "./strip";
@@ -22,7 +22,6 @@ import { LineWords, saidBy } from "./talk";
 // The feed is the main surface. Decisions come first, each leading with its call. Then one folded section for
 // what was filed for you, and one for what needs nothing from you. Then the end, which says so.
 
-type DecideCard = Extract<Card, { section: "decide" }>;
 export type FiledCard = Extract<Card, { section: "filed" }>;
 type NothingCard = Extract<Card, { section: "nothing" }>;
 
@@ -48,7 +47,7 @@ export const noMarks: BriefMarks = { done: {}, later: {}, unfiled: {}, first: nu
  * that came back open says so.
  */
 const CHANGED = "Changed since you marked it done.";
-/** Done's receipt. Only a card marked done this way gets Undo: a call that ran went through the app. */
+/** Done's receipt. Its Undo only takes the mark away. One for a call that ran goes through the app. */
 const MARKED_DONE = "Marked done by you.";
 /** Row S10: the Brief's presses, kept on the device. back is Put it back, and undo is Undo on Done. */
 export type BriefUse = "first" | "later" | "done" | "back" | "undo";
@@ -83,9 +82,6 @@ export const nothingWords = (left: number, seen: number): string =>
 export const quietWords = (someLeft: boolean, notRead: boolean): string =>
   someLeft ? (notRead ? "No decisions left in what I could read." : "No decisions left.") : notRead ? "Nothing needs you in what I could read." : "Nothing needs you right now.";
 export const endWords = (notRead: boolean): string => (notRead ? "That is all I could read." : "That is all of it.");
-
-/** Who made a card. Step 2.50, item 89: the app itself goes by its name. "The app" said nothing beside a card that a rule made. */
-const byWords = { person: "A person", agent: "The agent", model: "A model", rule: "A rule" } as const;
 
 export type BriefProps = {
   feed: Feed;
@@ -151,45 +147,17 @@ export type BriefProps = {
   filter?: { value: BriefFilter; set: (f: BriefFilter) => void } | undefined;
   /** Step 2.13: the cards that stay where they are while a new feed comes in, and a way to let them take the app's order. */
   calm?: { now: Calm | null; drop: () => void } | undefined;
+  /**
+   * Nate's pick on card-undo, Jan 1, 2027: Undo for what a card's call did, on the line that says so. Left out, only Done has it there, and
+   * the way back from a call is in the work.
+   */
+  undo?: OneWay["undo"] | undefined;
+  /**
+   * Step 2.65, item 102: one thing at a time, in place of the page of cards, in an app that offers it. The person's own choice, kept by
+   * the page, and Undo for what a call did. Left out, the Brief is the page of cards, and says nothing of the other way.
+   */
+  one?: OneWay | undefined;
 };
-
-function Work({ card, call, onOpen }: { card: Card; call: Call | null; onOpen: (r: Ref, from?: DOMRect) => void }) {
-  const way = useReads();
-  return (
-    <Fold label="Show the work" openLabel="Hide the work" keep={`${card.id}.work`}>
-      <div className="grid gap-2 border-t border-border pt-2 text-sm">
-        {card.rows.length ? (
-          <ul className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] gap-y-1 p-0">
-            {card.rows.map((r) => (
-              <li key={rowKey(r)} className="col-span-full grid grid-cols-subgrid">
-                <RowOpens opens={r.opens} says={`${r.label}: ${readAs(way, r.value, r.detail)}`} plain onOpen={onOpen} className="col-span-full grid grid-cols-subgrid hover:text-text">
-                  <RowName label={r.label} line={r.line} className="pr-4 text-text-2 wrap-anywhere" />
-                  <RowValue words={readAs(way, r.value, r.detail)} opens={r.opens} />
-                </RowOpens>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {card.rows.some((r) => saidTwoWays(r.value, r.detail)) ? <BasicOrDetail of="the work" /> : null}
-        {call ? (
-          <p className="m-0 text-text-2">
-            <Sentences words={call.action.takeBack.way === "undo" ? `Undo: ${call.action.takeBack.how}` : call.action.takeBack.way === "compensate" ? `It cannot be undone. ${call.action.takeBack.how}` : "It cannot be taken back."} />
-          </p>
-        ) : null}
-        <p className="m-0 text-xs text-text-2" data-evidence="">
-          From:{" "}
-          {card.evidence.map((e, i) => (
-            <span key={`${e.source}${i}`}>
-              {i ? ", " : ""}
-              {e.source}, as of {new Date(e.asOf).toLocaleString("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-              {e.stale ? <b className="font-normal text-attn"> Check how fresh it is.</b> : null}
-            </span>
-          ))}
-        </p>
-      </div>
-    </Fold>
-  );
-}
 
 /** Step 1.95, row S16: the button with a box that starts a row that hangs, .wx-hang, steps back in to where the rest starts. */
 const STEPS_IN = "ml-[calc(var(--wx-space-3)+var(--wx-line))]";
@@ -211,6 +179,11 @@ function Pin({ card, pin }: { card: Card; pin: BriefProps["pin"] }) {
  * What a card's own row can do beside its verb, rows F9 and F10. Each is there or not, by the card's state: no Do this
  * first on the outlined card or on one set aside, and no Later on one set aside, whose way back is Put it back.
  */
+/**
+ * Nate's pick on done-finish, Jan 1, 2027: a card's own verb may finish the job, and Done stands beside it. So Done says what it does where it
+ * is pointed at, or reached by the keyboard.
+ */
+const DONE_SAYS = "Takes this off your list. The job stays open.";
 type Acts = { first?: (() => void) | undefined; later?: (() => void) | undefined; done?: (() => void) | undefined };
 
 function Footer({ card, acts, onAsk, tray, children }: { card: Card; acts: Acts; onAsk: (c: Card) => void; tray: BriefProps["tray"]; children?: ReactNode }) {
@@ -236,9 +209,11 @@ function Footer({ card, acts, onAsk, tray, children }: { card: Card; acts: Acts;
             </Button>
           ) : null,
           acts.done ? (
-            <Button key="done" tone="quiet" onClick={acts.done}>
-              Done
-            </Button>
+            <Tip key="done" says={DONE_SAYS}>
+              <Button tone="quiet" aria-description={DONE_SAYS} onClick={acts.done}>
+                Done
+              </Button>
+            </Tip>
           ) : null,
         ]}
         end={
@@ -254,19 +229,35 @@ function Footer({ card, acts, onAsk, tray, children }: { card: Card; acts: Acts;
 }
 
 /**
- * A card or a line once it is done. Nate's answer on later-done-back, Dec 6: "Done gets Undo, as a filed card has". Only
- * Done's receipt has it. A call that ran went through the app, and its own words say how to take it back.
+ * A card or a line once it is done. Nate's answer on later-done-back, Dec 6: "Done gets Undo, as a filed card has". And his pick on
+ * card-undo, Jan 1, 2027: so has what a call did, where the app can take it back. That one is asked of the app, and it may say no.
  */
-function Receipt({ id, says, undo, gone = false, waits = false }: { id: string; says: Sentence; undo?: (() => void) | undefined; gone?: boolean; waits?: boolean }) {
+function Receipt({ id, says, undo, gone = false, waits = false }: { id: string; says: Sentence; undo?: (() => void | Promise<Sentence | null>) | undefined; gone?: boolean; waits?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState<Sentence | null>(null);
+  const press = async () => {
+    setBusy(true);
+    setWhy((await undo?.()) ?? null);
+    setBusy(false);
+  };
   return (
     <p id={`card-${id}`} data-card={id} data-receipt="" data-glide={id} className="m-0 flex scroll-mt-3 items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm text-text-2">
       {/* Step 2.22: one that waits for a yes is not done, so it has no tick. */}
-      {waits ? null : <span aria-hidden="true">✓</span>}
+      {waits || says === UNDONE ? null : (
+        <span aria-hidden="true" className={cx(why && "self-start")}>
+          ✓
+        </span>
+      )}
       <span className="min-w-0 flex-1 wrap-anywhere">
         <Said s={says} />
+        {why ? (
+          <span role="alert" data-undo-why="" className="block text-attn">
+            <Said s={why} />
+          </span>
+        ) : null}
       </span>
       {undo ? (
-        <Button tone="quiet" edge="end" data-undo="" disabled={gone} className={cx(gone && "invisible")} onClick={undo}>
+        <Button tone="quiet" edge="end" data-undo="" disabled={gone || busy} className={cx(gone && "invisible")} onClick={() => void press()}>
           Undo
         </Button>
       ) : null}
@@ -335,12 +326,10 @@ type CardState = {
   gone: boolean;
   /** Step 2.22: its call asked first, and waits for a yes in the work. */
   waits: boolean;
-  acts: { first: () => void; later: () => void; done: () => void; back: () => void; undo: () => void; decided: (says: Sentence) => void; here: () => void };
+  /** What its call did can be taken back. */
+  takes: boolean;
+  acts: { first: () => void; later: () => void; done: () => void; back: () => void; undo: () => void; takeBack: () => Promise<Sentence | null>; decided: (says: Sentence) => void; here: () => void };
 };
-
-/** Row F1: what a card that waits on the person says when the app gives it no words of its own. */
-const WAITS_ON_YOU = "It waits on you. Open it.";
-const refusal = (r: Sentence | { refused: Sentence } | null): r is { refused: Sentence } => typeof r === "object" && r !== null && "refused" in r;
 
 function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "onCall" | "onAsk" | "onOpen" | "tray" | "pin" | "me" | "app">) {
   const { card, s, onCall, onAsk, onOpen, tray, pin, me, app = "The app" } = props;
@@ -357,14 +346,11 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
   };
   const calls = [...(card.waitsOn?.call ? [card.waitsOn.call] : []), card.call, ...card.alternates];
   const press = usePress(card.about[0], calls, send);
-  if (s.done) return <Receipt id={card.id} says={s.done} undo={s.done === MARKED_DONE ? s.acts.undo : undefined} gone={s.gone} waits={s.waits} />;
+  // A card the app no longer sends has no Done to take back. What a call did is there to take back either way: then the app sends it again.
+  if (s.done) return <Receipt id={card.id} says={s.done} undo={s.takes ? s.acts.takeBack : s.done === MARKED_DONE ? s.acts.undo : undefined} gone={s.gone && !s.takes} waits={s.waits} />;
   const off = press.busy || s.gone;
   const filling = press.filling;
-  // Row F1, Nate's answer on waits-on-me: a card that waits on the person looking leads with the app's call for them, or
-  // with Open it, the floor. Null is Open it. It opens what the card names, step 1.94, or what the card is about, where its
-  // own actions are.
-  const theirs = !!card.waitsOn && me !== undefined && card.waitsOn.who === me;
-  const lead: Call | null = theirs ? (card.waitsOn?.call ?? null) : card.call;
+  const lead = leadOf(card, me);
   const openIt = (e: MouseEvent<HTMLElement>) => {
     const to = card.opens ?? card.about[0];
     if (to) onOpen(to, e.currentTarget.getBoundingClientRect());
@@ -376,9 +362,7 @@ function Decision(props: { card: DecideCard; s: CardState } & Pick<BriefProps, "
   );
   const sure = card.band === "likely";
   const outside = lead?.action.effect.reach === "outside" ? lead.action.effect : null;
-  // Only a model can be not sure. An unsure card a rule prepared, as a job's floor with the model off, says the rule did.
-  const madeBy = card.evidence[0]?.by ?? "system";
-  const by = card.band === "unsure" && card.evidence[0]?.by === "model" ? "A model was not sure" : madeBy === "system" ? app : byWords[madeBy];
+  const by = madeBy(card, app);
   return (
     <Box
       startHere={current}
@@ -638,7 +622,13 @@ export function Brief(props: BriefProps) {
   // Step 2.13: what stays where it is, while a person has it in view. With nothing to hold, this is the feed as it came.
   const calm = props.calm?.now ?? null;
   const drop = props.calm?.drop;
-  const { cards, gone, marks } = calmly(feed, props.marks, calm);
+  // Step 2.67: and the line of what was done here, though the app no longer sends its card.
+  const { undo } = props;
+  const can = (card: string) => !!undo?.can(card);
+  const [left, setLeft] = useState<readonly Left[]>([]);
+  const nowLeft = leftWith(left, feed, props.marks.done, can);
+  if (nowLeft !== left) setLeft(nowLeft);
+  const { cards, gone, marks } = withLeft(calmly(feed, props.marks, calm), feed, nowLeft, props.marks.done, can);
   const still = (c: Card) => !gone.has(c.id);
   // Step 1.24: the filed fold can be opened from its pill in the strip, so the Brief holds it, and the place keeps it.
   // Step 1.25: so can Later's own fold.
@@ -713,7 +703,9 @@ export function Brief(props: BriefProps) {
   const [inView, setInView] = useState<ReadonlySet<string>>(() => new Set());
   // On a narrow stage the strip of circles stays at the top. What sits under it is not in view.
   const [cover, setCover] = useState(0);
-  const watched = `${ids.map((id) => (marks.done[id] ? `${id}+` : id)).join(" ")} ${nothingOpen} ${laterIsOpen}`;
+  // Step 2.65: with one thing at a time the card on the page changes with no change to the list, so it says which it is.
+  const [oneAt, setOneAt] = useState<string | null>(null);
+  const watched = `${ids.map((id) => (marks.done[id] ? `${id}+` : id)).join(" ")} ${nothingOpen} ${laterIsOpen} ${oneAt}`;
   useEffect(() => {
     const seen = new Set<string>();
     const io = new IntersectionObserver(
@@ -739,7 +731,11 @@ export function Brief(props: BriefProps) {
   const [glide] = useState(() => glider("data-glide"));
   /** Whether the press now being drawn takes the feed to its top. Null when there is none. */
   const goesUp = useRef<boolean | null>(null);
+  /** The card that is being marked done or set aside. */
+  const pressed = useRef<PressedAt | null>(null);
   useLayoutEffect(() => {
+    if (pressed.current) keepPressed(pressed.current);
+    pressed.current = null;
     const up = goesUp.current;
     if (up === null) return;
     goesUp.current = null;
@@ -750,12 +746,17 @@ export function Brief(props: BriefProps) {
   const press = (did: BriefUse, what: { card: Card } | { line: Line }, change: (m: BriefMarks) => BriefMarks, top = false) => {
     glide.from(document.body);
     goesUp.current = top;
+    if (did === "done" || did === "later") pressed.current = pressedAt("card" in what ? what.card.id : lineMark(what.line));
     // Step 2.13: a press that says where a card goes puts every card in its place. Done and Later only take one out.
     if (did === "first" || did === "back") drop?.();
     setMarks(change);
     use?.(did, what);
   };
   const notFirst = (m: BriefMarks, id: string) => (m.first === id ? null : m.first);
+  const decided = (id: string, says: Sentence) => {
+    pressed.current = pressedAt(id);
+    setMarks((m) => ({ ...m, done: { ...m.done, [id]: says }, first: notFirst(m, id) }));
+  };
   const stateOf = (id: string, what: { card: Card } | { line: Line }): CardState => ({
     current: id === current,
     moved,
@@ -768,13 +769,15 @@ export function Brief(props: BriefProps) {
     canFirst: "card" in what && id !== current && !marks.later[id],
     gone: gone.has(id),
     waits: id === props.waits,
+    takes: can(id),
     acts: {
       first: () => press("first", what, (m) => ({ ...m, first: id }), true),
       later: () => press("later", what, (m) => ({ ...m, later: { ...m.later, [id]: true }, first: notFirst(m, id) })),
       done: () => press("done", what, (m) => ({ ...m, done: { ...m.done, [id]: MARKED_DONE }, first: notFirst(m, id) })),
       back: () => press("back", what, (m) => (m.later[id] ? { ...m, later: without(m.later, id) } : { ...m, first: notFirst(m, id) })),
       undo: () => press("undo", what, (m) => ({ ...m, done: without(m.done, id) })),
-      decided: (says) => setMarks((m) => ({ ...m, done: { ...m.done, [id]: says }, first: notFirst(m, id) })),
+      takeBack: async () => (undo ? undo.run(id).catch((): Sentence => NOT_UNDONE) : null),
+      decided: (says) => decided(id, says),
       here: () => here?.set(id),
     },
   });
@@ -789,7 +792,9 @@ export function Brief(props: BriefProps) {
   const nothingSays = nothingWords(nothingIn, nothing.length - nothingIn);
   const rest = nothingLeft ? ` ${countWords(nothingLeft)} ${nothingLeft === 1 ? "needs" : "need"} nothing from you.` : "";
 
-  const jump = (id: string) => document.getElementById(`card-${id}`)?.scrollIntoView({ block: "start" });
+  // Step 2.65: with one thing at a time there is only one card to go to, and `here` has said which.
+  const one = props.one;
+  const jump = (id: string) => document.getElementById(one?.on && mainCards.some((c) => c.id === id) ? ONE_CARD : `card-${id}`)?.scrollIntoView({ block: one?.on ? "nearest" : "start" });
   const openNothing = () => {
     setNothingOpen(true);
     memory?.set("nothing", true);
@@ -826,7 +831,8 @@ export function Brief(props: BriefProps) {
     const asked = id === props.waits;
     const done = Boolean(marks.done[id]) && !asked;
     const off = gone.has(id);
-    const start = id === current;
+    // With one thing at a time, Next beside one that was just passed over reads as wrong.
+    const start = id === current && (!one?.on || !oneAt || oneAt === id);
     const seen = inView.has(id);
     return (
       // Step 1.27, Nate's note on strip-pill-words: past its cap a pill's title is cut with three dots. Step 1.30, his note
@@ -908,6 +914,7 @@ export function Brief(props: BriefProps) {
     </ol>
   );
 
+  const all = mainCards.map((c) => <Decision key={c.id} card={c} s={stateOf(c.id, { card: c })} onCall={onCall} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} me={me} app={app} />);
   const feedColumn = (
     <>
       {above}
@@ -937,9 +944,21 @@ export function Brief(props: BriefProps) {
           ) : null}
         </p>
       ) : null}
-      {mainCards.map((c) => (
-        <Decision key={c.id} card={c} s={stateOf(c.id, { card: c })} onCall={onCall} onAsk={onAsk} onOpen={onOpen} tray={tray} pin={pin} me={me} app={app} />
-      ))}
+      {one && !one.on && waiting.length > 1 ? (
+        <p className="m-0 flex justify-end">
+          <Button tone="quiet" edge="end" data-one-on="" className="py-0" onClick={() => one.set(true)}>
+            One at a time
+          </Button>
+        </p>
+      ) : null}
+      {one?.on ? (
+        // A filter is another round: what it hides is not passed over, and not gone.
+        <OneAtATime key={JSON.stringify(f)} way={one} cards={mainCards.filter(still)} done={marks.done} waits={props.waits ?? null} start={current} here={here} me={me} app={app} onCall={onCall} onOpen={onOpen} decided={decided} shows={setOneAt}>
+          {all}
+        </OneAtATime>
+      ) : (
+        all
+      )}
       {filtering && total && !showing ? (
         <p data-filter-none="" className="m-0 text-text-2">
           Nothing here matches the filter.

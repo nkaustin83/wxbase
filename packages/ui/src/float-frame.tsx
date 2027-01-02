@@ -37,13 +37,15 @@ export type FloatFrameProps = {
  */
 export function FloatFrame({ narrow = false, crumb, title, onClose, controls, drag, footer, grows = true, lasts, className, children }: FloatFrameProps) {
   const titleId = useId();
+  // Step 2.60: its body keeps a line or two. Where a phone on its side has no room for that with the head and the foot, the whole of it scrolls.
+  // The foot was cut off there, with Open the full record in it.
   return (
     <section
       role="dialog"
       aria-modal="false"
       aria-labelledby={titleId}
       data-grows={grows ? "" : undefined}
-      className={cx("wx-float grid max-h-full grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-lg border border-border-2 bg-surface shadow-lifted wrap-anywhere", className)}
+      className={cx("wx-float grid max-h-full grid-rows-[auto_minmax(var(--wx-space-6),1fr)_auto] overflow-x-hidden overflow-y-auto rounded-lg border border-border-2 bg-surface shadow-lifted wrap-anywhere", className)}
     >
       <header
         data-float-header=""

@@ -80,8 +80,16 @@ const HALF_LIFE_DAYS = 14;
 /** Below this weight, something has not been used in so long that it is no longer suggested. */
 const FADED = 0.1;
 const weekdays = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
-/** The weekday where the event happened, from the date it carries. Not the device's own time zone. */
-const weekdayOf = (at: string) => new Date(`${at.slice(0, 10)}T00:00:00Z`).getUTCDay();
+/**
+ * The weekday where the event happened, from the date it carries. Step 2.63: the page writes its times in UTC, and then it is the person's own
+ * day. On a Thursday night in Chicago the rail said "most Fridays".
+ */
+const weekdayOf = (at: string) => (at.endsWith("Z") ? new Date(at).getDay() : new Date(`${at.slice(0, 10)}T00:00:00Z`).getUTCDay());
+/** Step 2.63: three uses in one evening are no habit. It takes two different weeks to say "most Fridays". */
+const daysApart = (uses: readonly UsageEvent[], weekday: number) => {
+  const times = uses.filter((e) => weekdayOf(e.at) === weekday).map((e) => Date.parse(e.at));
+  return Math.max(...times) - Math.min(...times);
+};
 
 /**
  * The ranking step, with no model. Counts and recency order what a user opens and acts on. Something already in reach,
@@ -111,7 +119,7 @@ export function rankSuggested(events: readonly UsageEvent[], now: string, o: { i
     const ago = Math.floor((at - last) / DAY);
     const did = didWords(uses);
     const why =
-      uses.length >= 3 && top && top.n / uses.length >= 0.6
+      uses.length >= 3 && top && top.n / uses.length >= 0.6 && daysApart(uses, top.d) > 2 * DAY
         ? `You ${did.now} most ${weekdays[top.d]}.`
         : thisWeek >= 2
           ? `You ${did.was} ${thisWeek}\u00a0times this week.`

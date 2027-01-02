@@ -106,12 +106,14 @@ type ActionFormProps = {
   opened: boolean;
   /** Whether what it reaches is already said beside it, as a card says it. */
   noticed?: boolean | undefined;
+  /** Step 2.65: whether it can be taken back, for an act on a whole group. */
+  after?: string | undefined;
   onSend: (inputs: Inputs) => void;
   onClose: () => void;
 };
 
 /** The fields of an action that has a form, its verb, and a way to leave it for now. */
-export function ActionForm({ action, on, busy, opened, noticed, onSend, onClose }: ActionFormProps) {
+export function ActionForm({ action, on, busy, opened, noticed, after, onSend, onClose }: ActionFormProps) {
   const id = useId();
   const key = formKey(on, action.id);
   const at = useRef<HTMLFormElement>(null);
@@ -163,6 +165,7 @@ export function ActionForm({ action, on, busy, opened, noticed, onSend, onClose 
         <Field key={f.id} f={f} id={`${id}-${f.id}`} box={unsentKey(key, f.id)} value={values[f.id] ?? ""} no={wrong?.field === f.id ? wrong.says : null} set={(words) => set(f.id, f.starts, words)} />
       ))}
       {action.effect.reach === "outside" && !noticed ? <Notice kind="outside">Outside effect: {action.effect.what}.</Notice> : null}
+      {after ? <p className="m-0 text-sm text-text-2">{after}</p> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" tone="primary" verb disabled={busy} className="@max-wide:pointer-coarse:w-full">
           {action.verb}

@@ -436,8 +436,8 @@ export function RecordFrame({
     <article data-frame-layout="record" aria-labelledby={titleId} className={scrolls ? "min-w-0" : "grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3"}>
       {scrolls ? (
         // It takes no room of its own, so nothing moves as it comes and goes.
-        <div className="sticky -top-3 z-10 -mx-3 h-0">
-          <button ref={titleStays} type="button" data-record-line="" aria-label={`Back to the top of ${view.title}`} onClick={toTheTop} className="wx-btn wx-ring-in invisible absolute inset-x-0 top-0 flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] items-center gap-3 border-b border-border bg-bg px-3 text-left data-[on]:visible">
+        <div className="sticky -top-3 z-10 -mx-3 h-0 desk:-top-4 desk:-mx-4">
+          <button ref={titleStays} type="button" data-record-line="" aria-label={`Back to the top of ${view.title}`} onClick={toTheTop} className="wx-btn wx-ring-in invisible absolute inset-x-0 top-0 flex h-[calc(var(--wx-space-6)+var(--wx-space-2))] items-center gap-3 border-b border-border bg-bg px-3 text-left data-[on]:visible desk:px-4">
             <span className="min-w-0 flex-1 truncate font-display font-label">{view.title}</span>
             <span className="shrink-0 text-sm text-text-2">Back to top</span>
           </button>
@@ -479,8 +479,8 @@ export function RecordFrame({
           {view.crumb.map((c, i) => (
             <span key={`${c.app}/${c.type}/${c.id}`} className="flex max-w-full min-w-0 gap-1">
               {i ? <span aria-hidden="true">/</span> : null}
-              <button type="button" ref={opensRef(c)} onClick={(e) => onOpen(c, e.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens min-w-0 truncate hover:text-text">
-                {c.label}
+              <button type="button" ref={opensRef(c)} onClick={(e) => onOpen(c, e.currentTarget.getBoundingClientRect())} className="wx-btn wx-opens min-w-0 hover:text-text">
+                <span className="block truncate">{c.label}</span>
               </button>
             </span>
           ))}

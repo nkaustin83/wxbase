@@ -24,8 +24,9 @@ export function numberOf(challenge: string): string {
   return `${six.slice(0, 3)} ${six.slice(3)}`;
 }
 
-/** The way back to the window. It is made from a number, so it leads to this computer and to nowhere else. */
-export const wayBack = ({ port, state }: Try, said: { code: string } | { error: "no" }): string => `http://127.0.0.1:${port}/signed-in?${new URLSearchParams({ ...said, state })}`;
+/** The way back to the window. It is made from a number, so it leads to this computer and to nowhere else. `from` is this app's own address,
+ *  by its server's word: another app in the window can send its person here, and by this the window sees that the code is not that app's. */
+export const wayBack = ({ port, state }: Try, from: string, said: { code: string } | { error: "no" }): string => `http://127.0.0.1:${port}/signed-in?${new URLSearchParams({ ...said, state, from })}`;
 
 /** Every refusal, in the words a person reads. */
 export const SAYS = {

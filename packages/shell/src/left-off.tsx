@@ -4,7 +4,7 @@
 import { Button } from "@wxbase/ui";
 import { useEffect, useRef, useState } from "react";
 import { useNow } from "./ago";
-import type { FindLast } from "./find";
+import type { FindLast } from "./find-door";
 import { deviceMark } from "./kept-book";
 import type { AppStore } from "./kept-keys";
 import { type Follow, useKept } from "./kept-state";
